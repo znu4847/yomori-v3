@@ -1,0 +1,219 @@
+// 에이전트 페이지(v3, ?view=agent). 카드 파일을 방식(v2/A/B)을 골라 넣고, 넣기마다의 숫자를 견주고, 결과의 표본을
+// "맞음"/"틀림"으로 판정한다. 문법 페이지처럼 따로 여는 전체 화면 페이지다. specs/screens/agent.md
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { ApiError } from "../api/fetch";
+import { useExperimentRuns, useImportProgress, useJudge, useRunSample, useUploadImport } from "../api/experiment";
+import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
+import { QueryError } from "../parts/Feedback";
+import { viewUrl } from "../state/view";
+import {
+  chosenRun, COLUMNS, compareCells, fileProblem, judgedCount, MODE_NOTES, MODES, progressText, runLabel,
+  TARGET_NAMES, TARGETS,
+} from "./agentPage";
+import "../styles/agent.css";
+
+const VERDICTS: Verdict[] = ["맞음", "틀림"];
+
+function messageOf(error: unknown): string {
+  return error instanceof ApiError ? error.message : "하지 못했다";
+}
+
+export function AgentLayout({ importer, compare, judge, back = "/" }: {
+  importer: ReactNode;
+  compare: ReactNode;
+  judge: ReactNode;
+  back?: string;
+}) {
+  return <div className="agent-page">
+    <header className="agent-bar">
+      <a className="agent-back" href={back}><span aria-hidden="true">‹</span> 돌아가기</a>
+      <span className="agent-name">에이전트 비교</span>
+    </header>
+    <main className="agent-body">
+      <section className="agent-section"><h2>가져오기</h2>{importer}</section>
+      <section className="agent-section"><h2>비교</h2>{compare}</section>
+      <section className="agent-section"><h2>판정</h2>{judge}</section>
+    </main>
+  </div>;
+}
+
+// 가져오기: 파일, 방식, "분석 시작", 지금 넣기의 진행
+export function ImportForm({ file, mode, busy, error, progress, onFile, onMode, onStart }: {
+  file: File | null;
+  mode: Mode;
+  busy: boolean;
+  error: string | null;
+  progress: { label: string; text: string } | null;
+  onFile: (file: File | null) => void;
+  onMode: (mode: Mode) => void;
+  onStart: () => void;
+}) {
+  const problem = fileProblem(file?.name ?? null);
+  return <div className="agent-import">
+    <label className="agent-file">
+      <input type="file" accept=".md,.txt" onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
+      <span className="agent-file-name">{file ? file.name : "카드 파일(.md, .txt) 고르기"}</span>
+    </label>
+    {file && problem && <p className="agent-hint">{problem}</p>}
+    <div className="agent-modes" role="group" aria-label="방식">
+      {MODES.map((option) => <button key={option} type="button" aria-pressed={option === mode}
+        className={"agent-mode" + (option === mode ? " on" : "")} onClick={() => onMode(option)}>{option}</button>)}
+    </div>
+    <p className="agent-hint">{MODE_NOTES[mode]}</p>
+    <button type="button" className="agent-start" disabled={busy || problem !== null} onClick={onStart}>
+      {busy ? "올리는 중" : "분석 시작"}</button>
+    {error && <p className="agent-error" role="alert">{error}</p>}
+    {progress && <p className="agent-progress" role="status">
+      <span className="agent-progress-run">{progress.label}</span> {progress.text}</p>}
+  </div>;
+}
+
+// 비교 표. 좁은 화면에서는 옆으로 스크롤하고 첫 칸(넣기)은 붙어 있다
+export function CompareTable({ runs }: { runs: ExperimentRun[] }) {
+  if (runs.length === 0) return <p className="agent-empty">아직 넣기가 없다</p>;
+  return <div className="agent-table-scroll">
+    <table className="agent-table">
+      <thead><tr>{COLUMNS.map(({ key, label, title }) => <th key={key} scope="col" title={title}>{label}</th>)}</tr></thead>
+      <tbody>{runs.map((run) => <tr key={run.run_id}>
+        {compareCells(run).map((cell, index) => index === 0
+          ? <th key={cell.key} scope="row">{cell.value}</th>
+          : <td key={cell.key}>{cell.value}</td>)}
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+type Pending = { target: Target; id: number } | null;
+
+function VerdictButtons({ target, id, verdict, pending, onJudge }: {
+  target: Target;
+  id: number;
+  verdict: Verdict | null;
+  pending: Pending;
+  onJudge: (target: Target, id: number, verdict: Verdict) => void;
+}) {
+  const busy = pending?.target === target && pending.id === id;
+  return <div className="agent-verdicts">
+    {VERDICTS.map((option) => <button key={option} type="button" disabled={busy} aria-pressed={verdict === option}
+      className={"agent-verdict" + (verdict === option ? (option === "맞음" ? " right" : " wrong") : "")}
+      onClick={() => onJudge(target, id, option)}>{option}</button>)}
+  </div>;
+}
+
+function rowBody(target: Target, sample: Sample, index: number): ReactNode {
+  if (target === "fix") {
+    const fix = sample.fix[index];
+    return <>
+      <p className="agent-row-head"><span lang="ja">{fix.label}</span> <span className="agent-tag">{fix.field}</span></p>
+      <p lang="ja">{fix.current ?? "(없음)"} → {fix.suggestion ?? "(제안 없음)"}</p>
+      <p className="agent-row-note">{fix.reason}</p>
+    </>;
+  }
+  if (target === "relation") {
+    const relation = sample.relation[index];
+    return <>
+      <p className="agent-row-head"><span lang="ja">{relation.label}</span> <span className="agent-tag">{relation.kind}</span></p>
+      {relation.note && <p className="agent-row-note">{relation.note}</p>}
+    </>;
+  }
+  const example = sample.example[index];
+  return <>
+    <p className="agent-row-head"><span lang="ja">{example.label}</span>
+      {example.unsure && <span className="agent-tag">확인 필요</span>}</p>
+    <p lang="ja" className="agent-sentence">{example.sentence}</p>
+    <p lang="ja" className="agent-row-note">{example.reading}</p>
+    <p>{example.korean}</p>
+  </>;
+}
+
+// 판정할 표본. 종류마다 판정한 수를 머리에 적는다
+export function SampleList({ sample, pending, error, onJudge }: {
+  sample: Sample;
+  pending: Pending;
+  error: string | null;
+  onJudge: (target: Target, id: number, verdict: Verdict) => void;
+}) {
+  return <div className="agent-sample">
+    {!sample.finished && <p className="agent-hint">넣기가 끝난 뒤에 판정한다. 지금은 결과가 늘면 표본이 바뀐다</p>}
+    {error && <p className="agent-error" role="alert">{error}</p>}
+    {TARGETS.map((target) => {
+      const rows = sample[target];
+      const { done, total } = judgedCount(rows);
+      return <div key={target} className="agent-group">
+        <h3>{TARGET_NAMES[target]} <span className="agent-count">{done}/{total}</span></h3>
+        {rows.length === 0 ? <p className="agent-empty">없다</p> : <ul className="agent-rows">
+          {rows.map((row, index) => <li key={row.target_id} className="agent-row">
+            <div className="agent-row-body">{rowBody(target, sample, index)}</div>
+            <VerdictButtons target={target} id={row.target_id} verdict={row.verdict} pending={pending} onJudge={onJudge} />
+          </li>)}
+        </ul>}
+      </div>;
+    })}
+  </div>;
+}
+
+function ImportSection({ runs }: { runs: ExperimentRun[] }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<Mode>("A");
+  const [started, setStarted] = useState<number | null>(null);
+  const upload = useUploadImport();
+  // 이 페이지에서 시작한 넣기, 없으면 아직 도는 넣기의 진행을 보인다
+  const watching = started ?? runs.find((run) => run.finished_at === null)?.run_id ?? null;
+  const progress = useImportProgress(watching);
+  const watched = runs.find((run) => run.run_id === watching);
+
+  function start() {
+    if (!file) return;
+    upload.mutate({ file, mode }, { onSuccess: (result) => setStarted(result.id) });
+  }
+
+  return <ImportForm file={file} mode={mode} busy={upload.isPending}
+    error={upload.error ? messageOf(upload.error) : progress.error ? messageOf(progress.error) : null}
+    progress={progress.data ? {
+      label: watched ? runLabel(watched) : `#${progress.data.id}`, text: progressText(progress.data),
+    } : null}
+    onFile={(next) => { upload.reset(); setFile(next); }}
+    onMode={setMode} onStart={start} />;
+}
+
+function JudgeSection({ runs }: { runs: ExperimentRun[] }) {
+  const [chosen, setChosen] = useState<number | null>(null);
+  const id = chosenRun(runs, chosen);
+  const sample = useRunSample(id);
+  const judge = useJudge();
+  const [pending, setPending] = useState<Pending>(null);
+
+  if (id === null) return <p className="agent-empty">판정할 넣기가 없다</p>;
+  return <div className="agent-judge">
+    <select className="agent-picker" aria-label="판정할 넣기" value={id}
+      onChange={(event) => { judge.reset(); setChosen(Number(event.target.value)); }}>
+      {runs.map((run) => <option key={run.run_id} value={run.run_id}>{runLabel(run)}</option>)}
+    </select>
+    {sample.error ? <QueryError error={sample.error} retry={() => void sample.refetch()} missing="그런 넣기가 없다" />
+      : sample.data ? <SampleList sample={sample.data} pending={pending}
+          error={judge.error ? messageOf(judge.error) : null}
+          onJudge={(target, targetId, verdict) => {
+            setPending({ target, id: targetId });
+            judge.mutate({ run_id: id, target, target_id: targetId, verdict }, { onSettled: () => setPending(null) });
+          }} />
+      : <p className="agent-empty" role="status">불러오는 중</p>}
+  </div>;
+}
+
+export function AgentPage() {
+  const runs = useExperimentRuns();
+  const back = useRef(viewUrl(window.location.href, "sphere"));
+
+  useEffect(() => {
+    document.title = "에이전트 · yomori";
+  }, []);
+
+  const list = runs.data?.runs ?? [];
+  const failed = runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null;
+  const loading = !runs.data && !runs.error ? <p className="agent-empty" role="status">불러오는 중</p> : null;
+  return <AgentLayout back={back.current}
+    importer={<ImportSection runs={list} />}
+    compare={failed ?? loading ?? <CompareTable runs={list} />}
+    judge={failed ?? loading ?? <JudgeSection runs={list} />} />;
+}

@@ -1,0 +1,337 @@
+/* 에이전트 페이지(v3, ?view=agent). 화면 전체를 쓰고 위 띠는 붙어 있고 아래가 스크롤된다. specs/screens/agent.md */
+.agent-page {
+  --agent-width: 960px;
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.agent-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s8);
+  height: 52px;
+  padding: 0 var(--s12);
+  border-bottom: var(--stroke) solid var(--line);
+}
+
+.agent-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s4);
+  min-height: var(--touch-large);
+  padding: 0 var(--s8);
+  border-radius: var(--s6);
+  color: var(--muted);
+  font-size: var(--font-15);
+  text-decoration: none;
+}
+
+.agent-back span {
+  font-size: var(--font-22);
+  line-height: 1;
+}
+
+.agent-name {
+  font-size: var(--font-16);
+  font-weight: 700;
+}
+
+.agent-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.agent-section {
+  max-width: var(--agent-width);
+  margin: 0 auto;
+  padding: var(--s20) var(--s16);
+  border-bottom: var(--stroke) solid var(--light-line);
+}
+
+.agent-section h2 {
+  margin: 0 0 var(--s12);
+  font-size: var(--font-18);
+  font-weight: 700;
+}
+
+.agent-hint,
+.agent-empty {
+  margin: var(--s6) 0 0;
+  color: var(--muted);
+  font-size: var(--font-13);
+}
+
+.agent-error {
+  margin: var(--s8) 0 0;
+  color: var(--red);
+  font-size: var(--font-13);
+}
+
+/* 가져오기 */
+.agent-import {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s8);
+}
+
+.agent-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 480px;
+  min-height: var(--touch-large);
+  padding: 0 var(--s12);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s8);
+  background: var(--gray);
+  cursor: pointer;
+}
+
+.agent-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.agent-file-name {
+  overflow: hidden;
+  font-size: var(--font-15);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-modes {
+  display: flex;
+  gap: var(--s8);
+}
+
+.agent-mode {
+  min-width: 56px;
+  min-height: var(--touch-target);
+  padding: 0 var(--s14);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--pill-radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--font-15);
+  font-weight: 600;
+}
+
+.agent-mode.on {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.agent-start {
+  min-height: var(--touch-large);
+  padding: 0 var(--s20);
+  border-radius: var(--s10);
+  background: var(--blue);
+  color: var(--paper);
+  font-size: var(--font-16);
+  font-weight: 600;
+}
+
+.agent-start:disabled {
+  background: var(--light-line);
+  color: var(--muted);
+}
+
+.agent-progress {
+  margin: 0;
+  font-size: var(--font-14);
+}
+
+.agent-progress-run {
+  font-weight: 700;
+}
+
+/* 비교 표. 좁은 화면에서는 옆으로 스크롤하고 넣기 칸은 붙어 있다 */
+.agent-table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: var(--stroke) solid var(--line);
+  border-radius: var(--s8);
+}
+
+.agent-table {
+  border-collapse: collapse;
+  font-size: var(--font-14);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agent-table th,
+.agent-table td {
+  padding: var(--s8) var(--s10);
+  border-bottom: var(--stroke) solid var(--light-line);
+  text-align: right;
+}
+
+.agent-table thead th {
+  background: var(--gray);
+  color: var(--secondary);
+  font-size: var(--font-12);
+  font-weight: 600;
+}
+
+.agent-table tbody tr:last-child th,
+.agent-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.agent-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+  box-shadow: inset calc(-1 * var(--stroke)) 0 var(--line);
+}
+
+.agent-table tbody th {
+  background: var(--paper);
+  font-weight: 700;
+}
+
+/* 판정 */
+.agent-picker {
+  min-height: var(--touch-target);
+  max-width: 100%;
+  padding: 0 var(--s8);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s6);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-16);
+  font-weight: 700;
+}
+
+.agent-group h3 {
+  margin: var(--s20) 0 var(--s8);
+  font-size: var(--font-16);
+  font-weight: 700;
+}
+
+.agent-count {
+  margin-left: var(--s4);
+  color: var(--muted);
+  font-size: var(--font-13);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s12);
+  padding: var(--s12) 0;
+  border-top: var(--stroke) solid var(--light-line);
+}
+
+.agent-row-body {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-14);
+  overflow-wrap: anywhere;
+}
+
+.agent-row-body p {
+  margin: 0 0 var(--s4);
+}
+
+.agent-row-body [lang="ja"] {
+  font-family: var(--font-ja);
+}
+
+.agent-row-head {
+  font-weight: 700;
+}
+
+.agent-sentence {
+  font-size: var(--font-16);
+}
+
+.agent-row-note {
+  color: var(--secondary);
+  font-size: var(--font-13);
+}
+
+.agent-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--s4);
+  padding: 0 var(--s6);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--pill-radius);
+  color: var(--secondary);
+  font-size: var(--font-12);
+  font-weight: 500;
+}
+
+.agent-verdicts {
+  flex: none;
+  display: flex;
+  gap: var(--s6);
+}
+
+.agent-verdict {
+  min-width: 52px;
+  min-height: var(--touch-target);
+  padding: 0 var(--s10);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--pill-radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--font-14);
+  font-weight: 600;
+}
+
+.agent-verdict.right {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--paper);
+}
+
+.agent-verdict.wrong {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--paper);
+}
+
+.agent-verdict:disabled {
+  opacity: 0.6;
+}
+
+/* 좁은 화면(폰): 판정 단추는 줄 아래로 */
+@media (max-width: 520px) {
+  .agent-section {
+    padding: var(--s16) var(--s12);
+  }
+
+  .agent-row {
+    flex-direction: column;
+    gap: var(--s8);
+  }
+}
