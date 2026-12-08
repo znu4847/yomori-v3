@@ -941,6 +941,66 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 - 시각은 서버의 시간대로 준다
 - `GET /api/imports/latest`는 가장 최근 것을 같은 모양으로 준다. 넣은 적이 없으면 404다
 
+## 비교 실험 (v3)
+
+에이전트 페이지(`?view=agent`)가 부른다. 카드 파일을 올려 방식을 골라 넣고, 넣기마다의 숫자를 견주고, 결과의 표본을 판정한다.
+
+| 방식 | 주소 | 하는 일 |
+| --- | --- | --- |
+| POST | `/api/imports/upload` | 카드 파일 하나를 노트 폴더에 두고 넣기를 시작한다 |
+| GET | `/api/experiment/runs` | 넣기마다의 숫자 |
+| GET | `/api/experiment/runs/{run_id}/sample` | 판정할 표본 |
+| POST | `/api/experiment/judgments` | 판정 하나를 저장한다 |
+
+`POST /api/imports/upload`
+
+- multipart. `file`은 `.md`나 `.txt`(UTF-8, BOM 허용), `mode`는 `v2`/`A`/`B`이고 없으면 `v2`다
+- 파일에 카드가 하나도 없으면 400 `no_cards`이고 파일을 두지 않는다. 확장자가 다르거나 UTF-8이 아니면 400 `bad_file`, 방식이 다르면 400 `bad_mode`
+- 노트 폴더(`YOMORI_NOTES_DIR`) 맨 위에 NFC 이름으로 둔다. 넣기는 숫자로 시작하는 `.md`만 카드 파일로 읽으므로 `.txt`는 `.md`로 바꾸고, 숫자로 시작하지 않는 이름은 앞에 `0000-`을 붙인다. 같은 이름이 있으면 덮어쓴다
+- 그 뒤는 `POST /api/imports`와 같다. 응답 모양도, 409와 500도 같다. 사전 파일이 없어 409가 나면 파일은 이미 두었다
+
+`GET /api/experiment/runs`
+
+```json
+{ "runs": [
+  { "run_id": 3, "mode": "A", "started_at": "2026-12-08T20:00:00+09:00", "finished_at": null,
+    "cards": 20, "tokens": 412000, "seconds": 1830, "tool_calls": 512, "tool_refused": 9,
+    "fixes": 13, "examples": 120, "examples_rejected": 7, "relations": 44,
+    "judged": { "fix": [9, 13], "relation": [7, 10], "example": [10, 10] } }
+] }
+```
+
+- 최근 넣기가 위다
+- `cards`는 그 넣기가 새로 넣거나 고친 한자 카드의 수, `seconds`는 끝난 때까지(안 끝났으면 지금까지) 걸린 초다
+- `tool_calls`는 그 넣기의 작업이 부른 도구의 수, `tool_refused`는 그 가운데 거절된 것이다
+- 고칠 후보, 관련어, 예문에는 넣기의 id가 없다. 그 넣기가 시작한 때부터 다음 넣기가 시작한 때 전까지 만들어진 것을 그 넣기의 것으로 센다. 고칠 후보는 단어와 한자의 것(찾은 쪽은 가리지 않는다), 관련어와 예문은 에이전트가 쓴 것이다
+- `examples_rejected`: v2와 A는 그 넣기의 끝난 예문 작업의 답 가운데 서버의 검사에 어긋나 넣지 않은 문장의 수, B는 거절된 `add_example`의 수
+- `judged`는 대상마다 `[맞음, 판정한 수]`다
+
+`GET /api/experiment/runs/{run_id}/sample`
+
+```json
+{ "run_id": 3, "mode": "A", "finished": true,
+  "fix": [ { "target_id": 41, "label": "波及 がきゅう", "field": "읽기", "current": "がきゅう", "suggestion": "はきゅう",
+             "reason": "...", "found_by": "에이전트", "verdict": null } ],
+  "relation": [ { "target_id": 7, "label": "勘案 かんあん ↔ 考慮 こうりょ", "kind": "유의", "note": "...", "verdict": "맞음" } ],
+  "example": [ { "target_id": 12, "label": "勘案 かんあん", "sentence": "...", "reading": "...", "korean": "...",
+                 "unsure": false, "verdict": null } ] }
+```
+
+- 고칠 후보는 전부, 관련어와 예문은 열 개씩이다. `random.Random(run_id)`로 종류마다 따로 골라 id 순으로 준다. 다시 불러도 같다. 넣기가 안 끝났으면 결과가 늘어 표본이 바뀔 수 있다(`finished`)
+- `verdict`는 지금의 판정(맞음/틀림)이고 없으면 `null`이다
+- 없는 넣기는 404
+
+`POST /api/experiment/judgments`
+
+```json
+{ "run_id": 3, "target": "example", "target_id": 12, "verdict": "맞음" }
+```
+
+- 받은 것을 그대로 돌려준다. 같은 넣기와 대상이면 덮어쓴다
+- `target`이 `fix`/`relation`/`example`이 아니거나 `verdict`가 맞음/틀림이 아니거나 id가 정수가 아니면 400 `bad_request`, 넣기나 대상이 없으면 404
+
 ## 에이전트가 부르는 것
 
 에이전트에게 맡기는 일은 모두 "작업"으로 큐에 쌓인다. 에이전트 쪽은 작업을 하나 받아 가서 처리하고 결과를 돌려준다. 작업의 종류와, 종류마다의 입력과 출력은 [yomori 에이전트 지시문](agent-prompts.md)에 있다.

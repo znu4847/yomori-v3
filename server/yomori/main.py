@@ -10,6 +10,7 @@ from yomori.admin import mount_admin
 from yomori.api.agent import router as agent_router
 from yomori.api.browse import router as browse_router
 from yomori.api.categories import router as categories_router
+from yomori.api.experiment import router as experiment_router
 from yomori.api.expressions import router as expressions_router
 from yomori.api.fixes import router as fixes_router
 from yomori.api.grammar import router as grammar_router
@@ -75,6 +76,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="yomori", lifespan=lifespan, openapi_url=None,
     )
     app.state.sessions = sessions
+    # 올리기(POST /api/imports/upload)를 넣기의 주소보다 먼저 둔다
+    app.include_router(experiment_router)
     app.include_router(imports_router)
     app.include_router(agent_router)
     mount_admin(app, sessions)
