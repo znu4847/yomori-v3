@@ -29,6 +29,8 @@ KANJI_MEANING_BATCH = 20
 CHECK_WORDS_BATCH = 5
 # kanji_meaning에서 한자 하나에 딸려 보내는 단어의 수
 MEANING_WORDS = 3
+# v3: 방식 A의 check_words는 단어마다 lookup_word를 부른다. 도구 호출의 위(60번) 안에 들게 단어 수로도 자른다.
+CHECK_WORDS_A_WORDS = 30
 
 
 def close_finished_runs(session: Session, now: datetime | None = None) -> None:
@@ -143,6 +145,58 @@ def pack_checks(groups: list[CheckGroup]) -> tuple[dict[str, Any], dict[str, lis
     if chars:
         target["kanji"] = chars
     return {"cards": cards, "words": number_words(rows)}, target
+
+
+def check_word_chunks(groups: list[CheckGroup], mode: str) -> list[list[CheckGroup]]:
+    """check_words 작업 하나에 묶을 카드들. 카드 CHECK_WORDS_BATCH장까지다.
+
+    v3: 방식 A는 단어 CHECK_WORDS_A_WORDS개까지로도 자른다. 한 카드가 그보다 많으면 그 카드만 한 작업이다.
+    """
+    if mode != "A":
+        return [list(chunk) for chunk in batched(groups, CHECK_WORDS_BATCH)]
+    chunks: list[list[CheckGroup]] = []
+    words = 0
+    for group in groups:
+        size = len(group[1])
+        if not chunks or len(chunks[-1]) == CHECK_WORDS_BATCH or words + size > CHECK_WORDS_A_WORDS:
+            chunks.append([])
+            words = 0
+        chunks[-1].append(group)
+        words += size
+    return chunks
+
+
+# v3: 방식 A에서 입력에서 빼는 키. 에이전트가 도구(lookup_word, find_related)로 찾는다.
+A_DROPPED_WORD_KEYS = {"check_words": ("in_dict", "dict_en")}
+A_DROPPED_CANDIDATE_KEYS = ("glosses",)
+
+
+def mode_a_input(kind: str, task_input: dict[str, Any], target: dict[str, Any] | None) -> dict[str, Any]:
+    """방식 A로 내줄 입력. 저장된 입력(v2 모양)은 바꾸지 않고 새 값을 돌려준다.
+
+    - check_words: 줄의 사전 정보(`in_dict`, `dict_en`)를 뺀다.
+    - relate: 후보의 뜻(`glosses`)을 빼고, 줄에 그 단어의 `id`를 더한다(find_related에 준다).
+    - example: 줄에 그 단어의 `id`를 더한다(check_example에 준다).
+    그 밖의 종류는 그대로 돌려준다. `id`는 `target["word"]`에서 `ref`의 차례로 온다.
+    """
+    if kind == "check_words":
+        dropped = A_DROPPED_WORD_KEYS[kind]
+        return {**task_input, "words": [
+            {key: value for key, value in row.items() if key not in dropped} for row in task_input["words"]
+        ]}
+    if kind not in ("relate", "example"):
+        return task_input
+    ids = (target or {}).get("word", [])
+    rows = []
+    for word_id, row in zip(ids, task_input["words"]):
+        shaped = {"ref": row["ref"], "id": word_id, **{key: value for key, value in row.items() if key != "ref"}}
+        if kind == "relate":
+            shaped["candidates"] = [
+                {key: value for key, value in candidate.items() if key not in A_DROPPED_CANDIDATE_KEYS}
+                for candidate in row["candidates"]
+            ]
+        rows.append(shaped)
+    return {**task_input, "words": rows}
 
 
 def prepare_check_words(session: Session, task: Task) -> None:
@@ -343,8 +397,8 @@ def enqueue_tasks(
             if "task_id" not in task.input:
                 task.input = {"task_id": task.id, **task.input}
 
-    for chunk in batched(groups.values(), CHECK_WORDS_BATCH):
-        queue("check_words", *pack_checks(list(chunk)))
+    for chunk in check_word_chunks(list(groups.values()), run.mode or "v2"):
+        queue("check_words", *pack_checks(chunk))
 
     for items in batched([item for item in unknown if item.word.id not in agent_words], READING_TYPE_BATCH):
         rows = [reading_type_row(item.word, readings) for item in items]

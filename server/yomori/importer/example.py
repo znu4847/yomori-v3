@@ -35,6 +35,8 @@ EXAMPLES_PER_WORD = 3
 # 모자란 만큼 여럿(29)은 20개(예문 50)에 10.3k와 11.0k, 30개(예문 75)에 13.3k였다.
 # 답의 모양(키, ref)이 틀리면 묶음을 통째로 다시 시키므로 30에 두었다.
 EXAMPLE_BATCH = 30
+# v3: 방식 A는 예문마다 check_example을 부른다. 단어 10개면 예문 30개, 고쳐 쓴 것까지 도구 호출 60번 안에 든다.
+EXAMPLE_BATCH_A = 10
 # 어림 토큰. 29에서 잰 세 값에 맞춘 것이다. 호출마다 늘 실리는 것(Hermes의 글과 지시문), 단어마다의 입력,
 # 예문마다의 답과 추론이다.
 TOKENS_PER_TASK = 4400
@@ -209,7 +211,8 @@ def enqueue_examples(
     if report is not None:
         report.tasks.setdefault(KIND, 0)
     session.flush()
-    batches = example_batches(waiting_words(session, words))
+    size = EXAMPLE_BATCH_A if run is not None and run.mode == "A" else None
+    batches = example_batches(waiting_words(session, words), size)
     for ids, payload in batches:
         task = Task(kind=KIND, input=payload, target={"word": ids}, status="대기", origin=origin, run=run)
         if now is not None:

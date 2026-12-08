@@ -95,7 +95,7 @@ def test_claim_order_and_empty(session, client, clock):
     later_kind = add_task(session, "no_such_kind", created_at=clock.now - timedelta(days=1))
 
     got = claim(client)
-    assert got == {"task": {"id": from_screen.id, "kind": "merge_glosses", "input": from_screen.input}}
+    assert got == {"task": {"id": from_screen.id, "kind": "merge_glosses", "input": from_screen.input, "mode": "v2"}}
     assert [claim(client)["task"]["id"] for _ in range(2)] == [first.id, second.id]
     assert claim(client)["reason"] == "empty"
     session.expire_all()
