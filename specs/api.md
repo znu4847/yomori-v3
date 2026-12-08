@@ -965,7 +965,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 
 ```json
 { "runs": [
-  { "run_id": 3, "mode": "A", "model": "gpt-5.5", "provider": null, "models_used": ["gpt-5.5"],
+  { "run_id": 3, "mode": "A", "model": "gpt-6-luna", "provider": null, "models_used": ["gpt-6-luna"],
     "prompt_version": "A-1", "memo": "모델만 바꿔 본다",
     "started_at": "2026-12-08T20:00:00+09:00", "finished_at": null,
     "active_tasks": 4, "error": null,

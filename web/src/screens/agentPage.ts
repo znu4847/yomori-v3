@@ -8,7 +8,7 @@ export const MODE_NOTES: Record<Mode, string> = {
   B: "카드 한 장을 에이전트 하나가 맡는다",
 };
 // 모델 칸의 datalist. 아무것도 고르지 않으면(빈칸) 기본값이다. 이미 넣은 넣기의 모델도 더한다(knownModels)
-export const MODEL_NAMES = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.5", "gpt-6-astra"];
+export const MODEL_NAMES = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"];
 export const TARGETS: Target[] = ["fix", "relation", "example"];
 export const TARGET_NAMES: Record<Target, string> = { fix: "고칠 후보", relation: "관련어", example: "예문" };
 

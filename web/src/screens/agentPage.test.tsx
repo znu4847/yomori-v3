@@ -71,7 +71,7 @@ describe("글 만들기", () => {
   it("앞 넣기가 남아 있으면 새 넣기를 막는다", () => {
     expect(blockedBy([run({ run_id: 5 }), run({ run_id: 4, finished_at: null, active_tasks: 7 })]))
       .toBe("넣기 #4 A가 돌고 있다(남은 작업 7개). 끝난 뒤에 넣는다");
-    expect(blockedBy([run({ run_id: 4, finished_at: null, model: "gpt-5.5" })])).toContain("넣기 #4 A gpt-5.5가 돌고 있다");
+    expect(blockedBy([run({ run_id: 4, finished_at: null, model: "gpt-6-luna" })])).toContain("넣기 #4 A gpt-6-luna가 돌고 있다");
     expect(blockedBy([run()])).toBeNull();
   });
   it("비교 표의 칸", () => {
@@ -90,19 +90,19 @@ describe("실험실: 모델과 메모", () => {
   it("모델 칸", () => {
     expect(modelLabel(run())).toBe("기본값");
     expect(modelLabel(run({ models_used: ["gpt-5.6-luna", "gpt-5.6-terra"] }))).toBe("기본값(gpt-5.6-luna, gpt-5.6-terra)");
-    expect(modelLabel(run({ model: "gpt-5.5", models_used: ["gpt-5.5"] }))).toBe("gpt-5.5");
-    expect(modelLabel(run({ model: "gpt-5.5", provider: "openai-api" }))).toBe("gpt-5.5 (openai-api)");
+    expect(modelLabel(run({ model: "gpt-6-luna", models_used: ["gpt-6-luna"] }))).toBe("gpt-6-luna");
+    expect(modelLabel(run({ model: "gpt-6-luna", provider: "openai-api" }))).toBe("gpt-6-luna (openai-api)");
   });
   it("비교 표의 모델, 프롬프트 버전, 메모", () => {
     const cells = Object.fromEntries(compareCells(run({
-      mode: "B", model: "gpt-6-astra", prompt_version: "B-2", memo: "예문 셋",
+      mode: "B", model: "gpt-5.6-terra", prompt_version: "B-2", memo: "예문 셋",
     })).map((cell) => [cell.key, cell.value]));
-    expect(cells).toMatchObject({ mode: "B", model: "gpt-6-astra", prompt_version: "B-2", memo: "예문 셋" });
+    expect(cells).toMatchObject({ mode: "B", model: "gpt-5.6-terra", prompt_version: "B-2", memo: "예문 셋" });
     expect(compareCells(run({ prompt_version: null })).find((cell) => cell.key === "prompt_version")?.value).toBe("-");
   });
   it("datalist의 모델: 정해 둔 이름 뒤에 넣기에 쓴 이름", () => {
     const names = knownModels([run({ model: "my-model" }), run({ models_used: ["gpt-5.6-luna", "other"] })]);
-    expect(names.slice(0, 2)).toEqual(["gpt-5.6-luna", "gpt-5.6-terra"]);
+    expect(names.slice(0, 3)).toEqual(["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"]);
     expect(names.filter((name) => name === "gpt-5.6-luna")).toHaveLength(1);
     expect(names).toContain("my-model");
     expect(names).toContain("other");
@@ -168,11 +168,11 @@ describe("AgentPage", () => {
   });
 
   it("가져오기: 모델(datalist, 비우면 기본값)과 메모", () => {
-    const html = render(<ImportForm file={null} mode="B" model="" memo="" models={["gpt-5.6-luna", "gpt-5.5"]}
+    const html = render(<ImportForm file={null} mode="B" model="" memo="" models={["gpt-5.6-luna", "gpt-6-luna"]}
       busy={false} blocked={null} error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(html).toContain("list=\"agent-models\"");
     expect(html).toContain("placeholder=\"기본값\"");
-    expect(html).toContain("<datalist id=\"agent-models\"><option value=\"gpt-5.6-luna\"></option><option value=\"gpt-5.5\"></option></datalist>");
+    expect(html).toContain("<datalist id=\"agent-models\"><option value=\"gpt-5.6-luna\"></option><option value=\"gpt-6-luna\"></option></datalist>");
     expect(html).toContain(">메모</span>");
     expect(html).toContain("maxLength=\"200\"");
   });
