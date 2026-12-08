@@ -33,7 +33,7 @@
 - 동의어에는 쓰임의 차이를 설명하지 않는다(예 牛舎와 牛小屋)
 - 단어 줄만 있는 노트, 손글씨 사진 인식, 로그인과 여러 사용자는 하지 않는다
 - 공개 데모 서버는 없다. 받아서 자기 Hermes와 API 키로 돌린다(아래 "설치"와 "Hermes 준비")
-- v2에서 가져온 퀴즈, 문법, 메모, 카테고리, 추천, 검색 같은 기능은 코드에서 지웠다. 데이터베이스 마이그레이션에는 그 표가 남아 있고, `specs/`에는 v2 전체의 명세가 그대로 있다
+- v2에서 가져온 퀴즈, 문법, 메모, 카테고리, 추천, 검색 같은 기능은 코드에서 지웠다. 데이터베이스 마이그레이션에는 그 표가 남아 있다. `specs/`는 남은 기능만 다루게 줄였다
 
 ## 무엇인가
 
@@ -59,6 +59,46 @@ yomori-v3은 yomori-v2의 코드를 이어 쓴다. v2의 에이전트는 판단�
 - 구현 계획: [docs/superpowers/plans/2026-12-08-yomori-v3.md](docs/superpowers/plans/2026-12-08-yomori-v3.md)
 - 비교 실험의 결과: [docs/experiment.md](docs/experiment.md)
 - 노트의 형식: [specs/note-format.md](specs/note-format.md), 에이전트 페이지: [specs/screens/agent.md](specs/screens/agent.md), API: [specs/api.md](specs/api.md)
+
+## 폴더 구조
+
+```
+yomori-v3/
+├── server/            서버, 작업꾼, MCP 서버 (Python, FastAPI, SQLite)
+│   ├── yomori/
+│   │   ├── main.py        API 서버
+│   │   ├── worker.py      작업꾼. 작업 큐에서 하나씩 꺼내 Hermes를 CLI로 부른다
+│   │   ├── mcp/           MCP 서버. 에이전트가 쓰는 도구를 준다
+│   │   ├── agent/         작업 종류(card_agent, example 등)와 프롬프트, 작업 큐, 토큰 기록
+│   │   ├── api/           화면과 도구가 부르는 HTTP API
+│   │   ├── importer/      노트를 읽어 단어장에 넣고 작업을 만든다
+│   │   ├── jmdict/ kanjidic/ kanjirel/ kanjisound/   사전과 한자 관계 자료를 받아 넣는다
+│   │   ├── models.py      데이터베이스 표
+│   │   └── experiment.py lab.py   비교 실험의 숫자와 판정, 실험실 허브
+│   ├── alembic/       데이터베이스 마이그레이션
+│   └── tests/         서버 테스트 (pytest)
+├── web/               화면 (React, TypeScript, Vite)
+│   └── src/
+│       ├── sphere/        한자 구체 (WebGL)
+│       ├── frame/         구체 틀, 메뉴, 모달
+│       ├── screens/       한자 상세, 단어 상세, 확인, 노트 넣기, 실험실
+│       ├── parts/         화면들이 같이 쓰는 조각
+│       ├── graph/         되돌아보기 그래프의 자리 잡기
+│       ├── state/         지나온 길 등 이 기기에 저장하는 상태
+│       ├── api/           서버 API 호출
+│       └── styles/
+├── tools/             명령 도구
+│   ├── install-dictionaries   사전을 받아 데이터 폴더에 넣는다
+│   ├── experiment             비교 실험과 실험실을 띄우고 숫자를 모은다
+│   ├── yomori-service         사용자 단위 systemd 서비스로 띄운다
+│   └── yomori-sync            옵시디언 노트를 서버로 보내고 승인한 고침을 노트에 적용한다
+├── deploy/            환경 파일 예시와 서비스 단위 파일 틀 (값은 git 밖에 둔다)
+├── docs/              기획안, 설계, 구현 계획, 비교 실험 결과
+├── specs/             화면, API, 데이터, 작업 흐름, 프롬프트, 노트 형식의 명세
+└── spikes/hermes/     본 구현 전에 작업 큐와 Hermes 호출을 시험한 코드
+```
+
+단어장, 사전, 노트 같은 실행 데이터는 저장소 밖의 데이터 폴더에 둔다. `.gitignore`가 `data/`와 `*.sqlite3`를 막는다.
 
 ## 설치
 
