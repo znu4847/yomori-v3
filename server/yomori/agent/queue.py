@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from yomori.agent.kinds import HANDLERS, OutputError
 from yomori.agent.tokens import next_reset, record_tokens, tokens_today
 from yomori.config import Settings
-from yomori.importer.tasks import ACTIVE_STATUSES, BACKGROUND_KINDS, HOLDING_TASKS, close_finished_runs
+from yomori.agent.tool_prompts import prompt_version, uses_tools
+from yomori.importer.tasks import ACTIVE_STATUSES, BACKGROUND_KINDS, HOLDING_TASKS, close_finished_runs, mode_a_input
 from yomori.intake.steps import task_settled
 from yomori.models import Task, Word
 
@@ -104,8 +105,13 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
     prepare = HANDLERS[task.kind].prepare
     if prepare is not None:
         prepare(session, task)
+    # v3: 방식과 지시문의 판을 적는다. A에서 도구를 쓰는 종류는 입력을 A의 모양으로 내준다.
+    # 저장된 입력은 v2 모양 그대로 둔다. 결과를 넣는 코드가 그것을 읽는다.
+    mode = task.mode or "v2"
+    task.prompt_version = prompt_version(task.kind, mode)
+    given = mode_a_input(task.kind, task.input, task.target) if uses_tools(task.kind, mode) else task.input
     session.commit()
-    return {"task": {"id": task.id, "kind": task.kind, "input": task.input}}
+    return {"task": {"id": task.id, "kind": task.kind, "input": given, "mode": mode}}
 
 
 def result(session: Session, task_id: int, output: Any, tokens: int, now: datetime) -> Outcome:

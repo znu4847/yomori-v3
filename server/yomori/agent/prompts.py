@@ -15,6 +15,7 @@ from yomori.agent import kanji_readings_prompt
 from yomori.agent import memo_prompt
 from yomori.agent import recheck_prompt
 from yomori.agent import recommend_prompt
+from yomori.agent import tool_prompts
 
 MODEL = "gpt-5.6-luna"
 PROVIDER = "openai-api"
@@ -170,7 +171,10 @@ EXAMPLES: dict[str, Any] = {
 TOOLSETS = {"verify_word": "web"}
 
 
-def toolset(kind: str) -> str:
+def toolset(kind: str, mode: str = "v2") -> str:
+    # v3: 방식 A에서 도구를 쓰는 종류는 그 방식의 MCP 도구 모음만 싣는다.
+    if tool_prompts.uses_tools(kind, mode):
+        return tool_prompts.mode_toolset(mode)
     return TOOLSETS.get(kind, "todo")
 
 
@@ -194,8 +198,18 @@ def reasoning(kind: str) -> str | None:
     return REASONING.get(kind)
 
 
-def build_prompt(kind: str, task_input: Any) -> str:
-    """공통 지시문, 그 종류의 지시문, "출력"과 예, "입력"과 값의 순서로 잇는다."""
+def build_prompt(kind: str, task_input: Any, mode: str = "v2", task_id: int | None = None) -> str:
+    """공통 지시문, 그 종류의 지시문, "출력"과 예, "입력"과 값의 순서로 잇는다.
+
+    v3: 방식 A에서 도구를 쓰는 종류는 공통 지시문 뒤에 도구 머리글(`task_id`가 든다)을 붙이고 A의 지시문을 쓴다.
+    출력의 예는 v2와 같다. 입력은 큐가 이미 A의 모양으로 내준 것이다.
+    """
     example = json.dumps(EXAMPLES[kind], ensure_ascii=False)
     value = json.dumps(task_input, ensure_ascii=False, separators=(",", ":"))
-    return f"{COMMON}\n\n{INSTRUCTIONS[kind]}\n\n출력\n{example}\n\n입력\n{value}"
+    if tool_prompts.uses_tools(kind, mode):
+        if task_id is None:
+            raise ValueError("도구를 쓰는 지시문에는 task_id가 있어야 한다")
+        instruction = f"{tool_prompts.tool_header(task_id)}\n\n{tool_prompts.INSTRUCTIONS_A[kind]}"
+    else:
+        instruction = INSTRUCTIONS[kind]
+    return f"{COMMON}\n\n{instruction}\n\n출력\n{example}\n\n입력\n{value}"

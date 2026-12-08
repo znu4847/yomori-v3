@@ -22,6 +22,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from yomori.agent.prompts import INSTRUCTIONS, PROVIDER, build_prompt, model, reasoning, toolset
+from yomori.agent.tool_prompts import PROFILE, uses_tools
 
 Post = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
 # Hermes가 호출마다 늘 싣는 글의 토큰(어림). 죽인 호출이 쓴 양을 어림할 때 쓴다.
@@ -82,13 +83,15 @@ def read_tokens(usage_file: Path) -> int:
         return 0
 
 
-def run_hermes(hermes: str, prompt: str, kind: str, timeout: float) -> HermesRun:
+def run_hermes(hermes: str, prompt: str, kind: str, timeout: float, mode: str = "v2") -> HermesRun:
     # 빈 폴더에서 부른다. Hermes의 설정은 바꾸지 않고 필요한 것은 인자로 준다.
+    # v3: 도구를 쓰는 작업은 MCP 서버가 등록된 프로필(`yomori`)로 부른다. 그 밖은 v2처럼 기본 프로필이다.
     with tempfile.TemporaryDirectory(prefix="yomori-worker-") as directory:
         usage_file = Path(directory) / "usage.json"
+        profile = ["-p", PROFILE] if uses_tools(kind, mode) else []
         command = [
-            hermes, "-z", prompt, "-m", model(kind), "--provider", PROVIDER,
-            "-t", toolset(kind), "--ignore-rules", "--usage-file", str(usage_file),
+            hermes, *profile, "-z", prompt, "-m", model(kind), "--provider", PROVIDER,
+            "-t", toolset(kind, mode), "--ignore-rules", "--usage-file", str(usage_file),
         ]
         if level := reasoning(kind):
             command += ["--reasoning", level]
@@ -150,8 +153,9 @@ def handle(
         post(f"{task_id}/fail", {"reason": f"지시문이 없는 종류다: {kind}", "tokens": 0, "retry": False})
         return f"#{task_id} {kind} 실패: 지시문이 없는 종류다", True
 
-    prompt = build_prompt(kind, task["input"])
-    run = run_hermes(hermes, prompt, kind, timeout)
+    mode = task.get("mode", "v2")
+    prompt = build_prompt(kind, task["input"], mode, task_id)
+    run = run_hermes(hermes, prompt, kind, timeout, mode)
     if run.returncode is None and run.tokens == 0:
         run.tokens = estimate_tokens(prompt)
     label = f"#{task_id} {kind} {run.seconds:.1f}초 tokens={run.tokens}"
