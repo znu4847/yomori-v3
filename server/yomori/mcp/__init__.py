@@ -6,6 +6,7 @@ v3 서버의 주소는 환경 변수 `YOMORI_SERVER`(예 `http://127.0.0.1:8732`
 
 서버에 닿지 않거나 HTTP 오류가 나도 예외로 죽지 않고 `{"ok": false, "message": ...}`를 돌려준다.
 """
+import http.client
 import json
 import os
 import urllib.error
@@ -22,11 +23,11 @@ def server_url() -> str:
 
 def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """`POST {YOMORI_SERVER}/api/tools/{name}`. 답의 JSON을 돌려준다."""
-    request = urllib.request.Request(
-        f"{server_url()}/api/tools/{name}", data=json.dumps(arguments).encode("utf-8"),
-        headers={"Content-Type": "application/json"}, method="POST",
-    )
     try:
+        request = urllib.request.Request(
+            f"{server_url()}/api/tools/{name}", data=json.dumps(arguments).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
@@ -38,5 +39,5 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if isinstance(body, dict) and "message" in body:
             return {"ok": False, "result": None, **body}
         return {"ok": False, "result": None, "message": f"서버가 {exc.code}로 답했다"}
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         return {"ok": False, "result": None, "message": f"서버에 닿지 않는다: {exc}"}

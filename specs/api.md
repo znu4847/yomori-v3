@@ -1154,16 +1154,18 @@ MCP 도구 층(`python -m yomori.mcp`)이 부르는 주소다. 본체는 `server
 `POST /api/tools/{name}`
 
 - 본문은 `{"task_id": 정수, ...그 도구의 인자}`다. 응답은 `{"ok": bool, "result": ..., "message": str|null}`이다
-- 도구가 일을 하지 않으면(인자가 없거나 종류가 틀렸다, 그런 단어가 없다, 예문이 검사에 어긋났다) 200에 `ok: false`이고 `message`에 이유가 있다
-- 작업이 `진행 중`이 아니면 409 `task_not_active`이고 아무것도 쓰지 않는다. 없는 작업은 404 `not_found`, 없는 도구는 404 `unknown_tool`, `task_id`가 없으면 400 `bad_request`다. 이때도 응답에 `ok: false`, `code`, `message`가 있다
+- 도구가 일을 하지 않으면(인자가 없거나 종류가 틀렸다, 그런 단어가 없다, 예문이 검사에 어긋났다) 200에 `ok: false`이고 `message`에 이유가 있다. 도구가 오류를 내도(사전 파일이 없다 따위) 같다. 그때까지 쓴 것은 되돌리고 `message`는 `도구가 오류를 냈다: ...`다
+- 작업이 `진행 중`이 아니거나 방식이 A, B가 아니면(v2의 작업) 409 `task_not_active`이고 아무것도 쓰지 않는다. 다른 작업의 번호를 잘못 대어도 그 작업에 쓰지 않으려는 것이다. 없는 작업은 404 `not_found`, 없는 도구는 404 `unknown_tool`, `task_id`가 없으면 400 `bad_request`다. 이때도 응답에 `ok: false`, `code`, `message`가 있다
 - 부를 때마다 `tool_call`에 한 줄을 남긴다(거절도). 한 작업의 호출이 60번(`TOOL_CALL_LIMIT`)을 넘으면 429 `too_many_calls`이고 그 작업을 실패로 닫는다. 이유는 `도구 호출이 60번을 넘었다`다
+  - 호출 수는 이번 시도의 것만 센다. 작업을 받아 간 때(`claimed_at`)부터의 호출이다. 다시 시킨 작업은 앞 시도의 호출을 물려받지 않는다
+  - 호출은 먼저 그 작업의 줄에 쓰기 잠금을 잡고 센다. 같은 작업에 동시에 온 호출도 차례로 세어져 60번을 넘지 않고, 실패로 닫는 것도 한 번이다
 - 읽기 도구(A와 B가 함께 쓴다)
   - `lookup_word(surface)` → `{"dictionary": [{reading, pos, en}], "words": [{id, reading, glosses}]}`. `words`는 단어장에 같은 표기가 있을 때
   - `lookup_kanji(char)` → `{on, kun, meaning_en, korean, card}`. `card`는 단어장의 한자(`{meaning, status, readings: [{kind, reading, surface?}]}`)이고 없으면 null이다. 한자 사전의 영어 뜻은 사전 파일에 넣지 않아서 `meaning_en`은 비어 있다
   - `find_related(word_id)` → `relate`의 후보와 같은 모양 `[{id, surface, reading, glosses, why}]`. 이미 이어진 짝만 뺀다
   - `check_example(word_id, sentence, reading)` → `{passes, reasons}`. `example`의 예문 거르기와 같은 규칙이다. 사전에 없는 읽기여서 확신하지 못하는 것은 통과하되 `reasons`에 그렇다고 적는다
 - 쓰기 도구(B만 쓴다). 작업의 종류가 `card_agent`가 아니면 403 `not_allowed`다. 대상 단어는 그 작업의 카드(`input.kanji`)에 적힌 단어여야 하고 아니면 거절한다. 내가 적은 값(표기, 읽기, 뜻)을 바꾸는 도구는 없다
-  - `read_card()` → `{kanji, meaning, words: [{id, surface, reading, glosses, reading_type}]}`. `reading_type`은 그 카드의 한자의 연결의 것이다
+  - `read_card()` → `{kanji, meaning, words: [{id, surface, reading, glosses, reading_type, unknown_kanji}]}`. `reading_type`은 그 카드의 한자의 연결의 것이다. `unknown_kanji`는 그 단어의 한자 가운데 읽기 종류가 아직 `모름`인 것이다(案内의 内). 카드의 한자는 카드의 칸으로 정해지므로 `set_reading_type`으로 정할 것은 대개 이쪽이다
   - `propose_fix(word_id, field, suggestion, reason)` → `{fix_id}`. `field`는 읽기, 뜻, 표기다. 넣기의 검사와 같은 중복 규칙(`review.suspect`)으로 올리고 값은 바꾸지 않는다. 올리지 않았으면 거절한다
   - `set_reading_type(word_id, kanji, type)` → `{updated}`. `type`은 음독, 훈독, 특이다. 그 한자의 연결이 `모름`일 때만 받는다
   - `add_relation(word_a, word_b, kind, note)` → `{relation_id}`. `word_a`는 카드의 단어, `word_b`는 아무 단어다. 같은 단어, 이미 이어진 짝(종류를 가리지 않는다)은 거절한다. `created_by`는 에이전트다

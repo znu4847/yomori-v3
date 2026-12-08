@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 # queue가 kinds를 먼저 불러야 example을 부를 수 있다(kinds와 example이 서로 부른다).
@@ -32,6 +32,8 @@ from yomori.models import Example, Kanji, KanjiReading, Task, ToolCall, Word, Wo
 # 카드 한 장(작업 하나)에 도구를 부를 수 있는 위. 넘으면 그 작업은 실패로 끝난다.
 TOOL_CALL_LIMIT = 60
 TOO_MANY_CALLS = f"도구 호출이 {TOOL_CALL_LIMIT}번을 넘었다"
+# 도구를 부를 수 있는 작업의 방식. v2의 작업은 도구를 쓰지 않는다.
+AGENT_TOOL_MODES = ("A", "B")
 # 사전의 영어 뜻은 항목마다 이만큼까지 싣는다
 ENGLISH_SENSES = 6
 
@@ -115,15 +117,29 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
     if entry is None:
         return failure(404, "unknown_tool", f"그런 도구가 없다: {name}")
     task_id = body["task_id"]
+    # 먼저 그 작업의 줄을 고쳐 쓰기 잠금을 잡는다. 동시에 온 호출은 차례로 들어와 호출 수를 함께 세지 않는다.
+    held = session.execute(
+        update(Task).where(Task.id == task_id, Task.status == "진행 중").values(status=Task.status)
+    ).rowcount
     task = session.get(Task, task_id)
     if task is None:
+        session.rollback()
         return failure(404, "not_found", "그런 작업이 없다")
-    if task.status != "진행 중":
-        return failure(409, "task_not_active", f"진행 중인 작업이 아니다. 지금 상태는 {task.status}")
+    if not held:
+        status = task.status
+        session.rollback()
+        return failure(409, "task_not_active", f"진행 중인 작업이 아니다. 지금 상태는 {status}")
+    # 도구는 v3 방식(A, B)의 작업에서만 부른다. 다른 작업의 번호를 잘못 대면 그 작업에 쓰지 않는다.
+    if task.mode not in AGENT_TOOL_MODES:
+        session.rollback()
+        return failure(409, "task_not_active", f"도구를 부를 수 있는 작업이 아니다. 방식이 {task.mode}다")
     arguments = {key: value for key, value in body.items() if key != "task_id"}
 
-    used = session.scalar(select(func.count()).select_from(ToolCall).where(ToolCall.task_id == task_id))
-    if used >= TOOL_CALL_LIMIT:
+    # 호출 수는 이번 시도(받아 간 때부터)만 센다. 다시 시킨 작업은 앞 시도의 호출을 물려받지 않는다.
+    counted = select(func.count()).select_from(ToolCall).where(ToolCall.task_id == task_id)
+    if task.claimed_at is not None:
+        counted = counted.where(ToolCall.created_at >= task.claimed_at)
+    if session.scalar(counted) >= TOOL_CALL_LIMIT:
         record_call(session, task_id, name, arguments, False, TOO_MANY_CALLS)
         settle(session, task, "실패", utc_now(), TOO_MANY_CALLS)
         session.commit()
@@ -137,13 +153,21 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
         check_arguments(entry.arguments, arguments)
         result = entry.function(Context(session, settings, task), **arguments)
     except Refused as exc:
-        session.rollback()
-        record_call(session, task_id, name, arguments, False, str(exc))
-        session.commit()
-        return ToolResponse(200, {"ok": False, "result": None, "message": str(exc)})
+        return refused(session, task_id, name, arguments, str(exc))
+    except Exception as exc:  # noqa: BLE001
+        # 거절이 아닌 오류(사전 파일이 없다 따위)도 기록하고 같은 모양으로 돌려준다. 쓰던 것은 되돌린다.
+        return refused(session, task_id, name, arguments, f"도구가 오류를 냈다: {exc!r}")
     record_call(session, task_id, name, arguments, True, None)
     session.commit()
     return ToolResponse(200, {"ok": True, "result": result, "message": None})
+
+
+def refused(session: Session, task_id: int, name: str, arguments: dict[str, Any], message: str) -> ToolResponse:
+    """도구가 일을 하지 않았다. 쓰던 것을 되돌리고, 그 호출을 `ok: false`로 남긴다."""
+    session.rollback()
+    record_call(session, task_id, name, arguments, False, message)
+    session.commit()
+    return ToolResponse(200, {"ok": False, "result": None, "message": message})
 
 
 # 읽기 도구 (A와 B가 함께 쓴다)
@@ -308,14 +332,24 @@ def card_word(context: Context, word_id: int) -> Word:
 
 @tool({}, CARD_AGENT)
 def read_card(context: Context) -> dict[str, Any]:
-    """이 작업의 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어(id, 표기, 읽기, 뜻, 그 한자의 읽기 종류)."""
+    """이 작업의 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어.
+
+    단어마다 id, 표기, 읽기, 뜻, 그 카드 한자의 읽기 종류, 읽기 종류를 아직 정하지 못한(`모름`) 한자를 준다.
+    카드 한자의 읽기 종류는 카드의 칸으로 정해지므로, 정할 것은 대개 단어의 다른 한자다(説明의 説).
+    """
     kanji = card_kanji(context)
     words = []
     for link in card_links(context, kanji):
         word = context.session.get(Word, link.word_id)
+        unknown = context.session.scalars(
+            select(Kanji.char).join(WordKanji, WordKanji.kanji_id == Kanji.id).where(
+                WordKanji.word_id == word.id, WordKanji.reading_type == "모름", WordKanji.edited.is_(False),
+            ).order_by(WordKanji.position)
+        )
         words.append({
             "id": word.id, "surface": word.surface, "reading": word.reading,
             "glosses": glosses_of(context.session, word.id), "reading_type": link.reading_type,
+            "unknown_kanji": list(dict.fromkeys(unknown)),
         })
     return {"kanji": kanji.char, "meaning": kanji.meaning, "words": words}
 

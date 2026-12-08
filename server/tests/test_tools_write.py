@@ -69,7 +69,8 @@ def test_read_card(setup):
     rows = {row["surface"]: row for row in card["words"]}
     assert set(rows) == {"勘案", "案内"}
     assert rows["勘案"] == {"id": words["勘案"].id, "surface": "勘案", "reading": "かんあん",
-                           "glosses": ["감안", "고려"], "reading_type": "음독"}
+                           "glosses": ["감안", "고려"], "reading_type": "음독", "unknown_kanji": []}
+    assert rows["案内"]["unknown_kanji"] == ["内"]
 
 
 def test_propose_fix_does_not_change_value(setup, session):

@@ -46,7 +46,7 @@ def build_server() -> MCPServer:
 
     @server.tool()
     def read_card(task_id: int) -> str:
-        """이 작업이 맡은 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어(id, 표기, 읽기, 한국어 뜻, 그 한자의 읽기 종류). 카드당 에이전트만."""
+        """이 작업이 맡은 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어(id, 표기, 읽기, 한국어 뜻, 그 한자의 읽기 종류, 읽기 종류가 아직 모름인 한자 unknown_kanji). 카드당 에이전트만."""
         return answer("read_card", {"task_id": task_id})
 
     @server.tool()

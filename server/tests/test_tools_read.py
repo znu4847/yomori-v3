@@ -1,5 +1,8 @@
 """v3: 에이전트가 MCP로 부르는 읽기 도구(`POST /api/tools/{name}`)와 도구 호출 기록."""
 
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -10,7 +13,7 @@ from yomori.config import get_settings
 from yomori.importer.run import run_import
 from yomori.main import create_app
 from yomori.models import Task, ToolCall, Word
-from yomori.tools import TOOL_CALL_LIMIT
+from yomori.tools import TOOL_CALL_LIMIT, TOOLS, Tool
 
 CARD = (
     "## 案 생각 안\n0001\n### 음독\n勘案 かんあん 감안, 고려\n案内 あんない 안내\n### 음\nあん\n\n"
@@ -128,3 +131,63 @@ def test_every_call_is_recorded(setup, session):
     ]
     assert rows[0].arguments == {"surface": "勘案"} and rows[0].task_id == task.id
     assert "surface" in rows[1].message
+
+
+def test_tool_on_other_mode_task_is_409_and_writes_nothing(setup, session):
+    # 번호를 잘못 대어 v2의 진행 중인 작업을 가리켜도 그 작업에 쓰지 않는다.
+    client, _, _ = setup
+    other = Task(kind="check_words", input={}, origin="넣기", status="진행 중")
+    session.add(other)
+    session.commit()
+    assert other.mode == "v2"
+    response = call(client, "lookup_word", task_id=other.id, surface="勘案")
+    assert response.status_code == 409 and response.json()["code"] == "task_not_active"
+    assert calls(session) == 0
+    session.refresh(other)
+    assert other.status == "진행 중"
+
+
+def test_limit_holds_under_parallel_calls(setup, session):
+    client, task, _ = setup
+    session.add_all([
+        ToolCall(task_id=task.id, tool="lookup_word", arguments={}, ok=True) for _ in range(TOOL_CALL_LIMIT - 2)
+    ])
+    session.commit()
+    task_id = task.id
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        codes = list(pool.map(lambda _: call(client, "lookup_word", task_id=task_id, surface="勘案").status_code,
+                              range(8)))
+    assert sorted(codes) == [200, 200, 409, 409, 409, 409, 409, 429]
+    session.expire_all()
+    assert task.status == "실패" and calls(session) == TOOL_CALL_LIMIT + 1
+
+
+def test_limit_counts_only_this_attempt(setup, session):
+    # 다시 시킨 작업은 앞 시도의 호출을 물려받지 않는다.
+    client, task, _ = setup
+    before = datetime(2026, 12, 8, 1, tzinfo=timezone.utc)
+    session.add_all([
+        ToolCall(task_id=task.id, tool="lookup_word", arguments={}, ok=True, created_at=before)
+        for _ in range(TOOL_CALL_LIMIT)
+    ])
+    task.claimed_at = before + timedelta(minutes=5)
+    session.commit()
+    assert call(client, "lookup_word", task_id=task.id, surface="勘案").json()["ok"] is True
+
+
+def test_tool_error_is_recorded_and_answered(setup, session, monkeypatch):
+    client, task, _ = setup
+
+    def broken(context, surface):
+        context.session.add(ToolCall(task_id=context.task.id, tool="흔적", arguments={}, ok=True))
+        context.session.flush()
+        raise FileNotFoundError("jmdict.sqlite3")
+
+    monkeypatch.setitem(TOOLS, "lookup_word", Tool(broken, {"surface": str}))
+    response = call(client, "lookup_word", task_id=task.id, surface="勘案")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False and body["result"] is None and "FileNotFoundError" in body["message"]
+    session.expire_all()
+    row, = session.scalars(select(ToolCall)).all()
+    assert (row.tool, row.ok) == ("lookup_word", False) and "jmdict.sqlite3" in row.message
