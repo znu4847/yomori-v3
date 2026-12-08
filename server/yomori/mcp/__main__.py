@@ -42,6 +42,38 @@ def build_server() -> MCPServer:
         """예문을 올리기 전에 검사한다. 문장에 그 단어가 있고, 읽기(가나만)가 문장과 맞고, 그 자리가 그 단어의 읽기로 읽히는가."""
         return answer("check_example", {"task_id": task_id, "word_id": word_id, "sentence": sentence, "reading": reading})
 
+    # 쓰기 도구(B). 서버가 카드당 에이전트(card_agent) 작업에서만 받는다. 다른 작업에서 부르면 403이다.
+
+    @server.tool()
+    def read_card(task_id: int) -> str:
+        """이 작업이 맡은 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어(id, 표기, 읽기, 한국어 뜻, 그 한자의 읽기 종류). 카드당 에이전트만."""
+        return answer("read_card", {"task_id": task_id})
+
+    @server.tool()
+    def propose_fix(task_id: int, word_id: int, field: str, suggestion: str | None, reason: str) -> str:
+        """카드의 단어에 고칠 후보를 올린다. 값은 바뀌지 않고 사람이 확인한다. field는 읽기, 뜻, 표기. suggestion은 고친 값(모르면 null). 카드당 에이전트만."""
+        return answer("propose_fix", {
+            "task_id": task_id, "word_id": word_id, "field": field, "suggestion": suggestion, "reason": reason,
+        })
+
+    @server.tool()
+    def set_reading_type(task_id: int, word_id: int, kanji: str, type: str) -> str:
+        """카드의 단어에서 읽기 종류가 '모름'인 한자의 종류를 정한다. type은 음독, 훈독, 특. 이미 정해진 것은 받지 않는다. 카드당 에이전트만."""
+        return answer("set_reading_type", {"task_id": task_id, "word_id": word_id, "kanji": kanji, "type": type})
+
+    @server.tool()
+    def add_relation(task_id: int, word_a: int, word_b: int, kind: str, note: str) -> str:
+        """관련 단어를 잇는다. word_a는 이 카드의 단어, word_b는 단어장의 아무 단어(find_related의 id). kind는 동의, 유의, 반의. note는 둘의 차이를 한국어로 짧게. 이미 이어진 짝은 받지 않는다. 카드당 에이전트만."""
+        return answer("add_relation", {"task_id": task_id, "word_a": word_a, "word_b": word_b, "kind": kind, "note": note})
+
+    @server.tool()
+    def add_example(task_id: int, word_id: int, sentence: str, reading: str, korean: str, unsure: bool) -> str:
+        """카드의 단어에 예문을 넣는다. reading은 문장 전체의 읽기(가나만), korean은 한국어 뜻. check_example을 통과해야 들어가고 단어마다 셋까지다. 카드당 에이전트만."""
+        return answer("add_example", {
+            "task_id": task_id, "word_id": word_id, "sentence": sentence, "reading": reading,
+            "korean": korean, "unsure": unsure,
+        })
+
     return server
 
 

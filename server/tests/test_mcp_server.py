@@ -7,7 +7,10 @@ import socket
 from yomori import mcp as yomori_mcp
 from yomori.mcp.__main__ import build_server
 
-TOOLS = {"lookup_word", "lookup_kanji", "find_related", "check_example"}
+TOOLS = {
+    "lookup_word", "lookup_kanji", "find_related", "check_example",
+    "read_card", "propose_fix", "set_reading_type", "add_relation", "add_example",
+}
 
 
 def free_port() -> int:
