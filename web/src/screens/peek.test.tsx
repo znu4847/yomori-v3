@@ -31,7 +31,7 @@ function render(node: ReactNode, fill: (client: QueryClient) => void = () => und
 
 const kanji = (extra: Partial<KanjiData> = {}): KanjiData => ({
   char: "説", status: "등록", book_id: "1322", meaning: "말씀 설", needs_review: false, review_note: null, fixes: [],
-  on: ["せつ", "ぜい"], kun: [{ surface: "説く", reading: "とく" }], readings_filled_by: null, word_count: 12, groups: [], same_on: [], radical: null, similar: [], same_part: [], same_sound: [], memos: [],
+  on: ["せつ", "ぜい"], kun: [{ surface: "説く", reading: "とく" }], readings_filled_by: null, word_count: 12, groups: [], same_on: [], radical: null, similar: [], same_part: [], same_sound: [],
   ...extra,
 });
 
@@ -153,7 +153,7 @@ describe("표기에서 한자를 누르는 그 밖의 곳", () => {
       id: 7, surface: "明るい", reading: "あかるい", pos: null, source: "책", source_memo: null,
       glosses: [{ gloss: "밝다", written_by: "옮겨 적음" }], needs_review: false, review_note: null, fixes: [],
       processing: null, kanji: [{ char: "明", status: "등록", meaning: "밝을 명", reading_type: "훈독" }],
-      categories: [], other_readings: [], same_reading: [], relations: { 동의: [], 유의: [], 반의: [] }, memos: [], pattern: null, examples: [], similar: [], next_review: null,
+      other_readings: [], same_reading: [], relations: { 동의: [], 유의: [], 반의: [] }, pattern: null, examples: [], similar: [],
     };
     const html = render(<WordDetail item={node("word", 7, "明るい")} nodeId="n1" canOpen={hasDetail} />,
       (client) => client.setQueryData(["words", "detail", 7], data));

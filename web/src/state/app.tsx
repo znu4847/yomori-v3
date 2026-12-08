@@ -1,6 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
 import type { ReactNode } from "react";
-import { createGridSizeStore } from "./grid-size";
 import {
   TRAIL_KEY, clearAll, currentTree, goTo, isPicker, openFromPicker, readTrail,
   removeTree, retarget, step, stepFromParent, updateLabel,
@@ -140,13 +139,11 @@ const AppContext = createContext<(State & {
   setLeft(left: LeftView): void;
   goUp(): void;
   showPicker(): void;
-  gridSize: ReturnType<typeof createGridSizeStore>;
 }) | null>(null);
 const NavContext = createContext<Navigation | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
-  const [gridSize] = useState(createGridSizeStore);
   const nav = useMemo<Navigation>(() => ({
     openFromPicker: (origin, item) => dispatch({ type: "open", origin, item, time: new Date().toISOString() }),
     step: (item, via, text) => dispatch({ type: "step", item, via, text }),
@@ -163,7 +160,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     goUp: () => dispatch({ type: "up" }),
     showPicker: () => dispatch({ type: "showPicker" }),
   }), []);
-  const app = useMemo(() => ({ ...state, gridSize, ...controls }), [controls, gridSize, state]);
+  const app = useMemo(() => ({ ...state, ...controls }), [controls, state]);
 
   useEffect(() => writeLocal(TRAIL_KEY, JSON.stringify(state.trail)), [state.trail]);
   useEffect(() => writeLocal(PICKER_KEY, state.picker), [state.picker]);

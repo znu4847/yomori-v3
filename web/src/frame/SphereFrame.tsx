@@ -3,16 +3,13 @@
 // 구체는 sphere/engine.ts가 매 프레임 그린다. 여기서는 한자, 고른 한자, 모드, 그래프가 바뀔 때만 엔진에 알린다.
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { fetchApi } from "../api/fetch";
 import { useKanjiList, useWordDetail } from "../api/hooks";
 import type { KanjiDetail, WordCell } from "../api/types";
 import { QueryError } from "../parts/Feedback";
-import { Toast } from "../parts/Toast";
 import { kanjiItem } from "../parts/WordList";
-import { details, hasDetail, menuActions, mounted, pickerEntered, pickers } from "../registry";
-import { useSphereCovered } from "../sphere/cover";
+import { details, hasDetail, mounted, pickerEntered, pickers } from "../registry";
 import { SphereEngine } from "../sphere/engine";
 import { branchKanji, buildGraph } from "../sphere/graph";
 import type { GraphNode } from "../sphere/graph";
@@ -24,9 +21,7 @@ import { useBrowserBack } from "../state/back";
 import { useNarrow } from "../state/narrow";
 import { currentTree, isPicker } from "../state/trail";
 import type { Picker } from "../state/trail";
-import { switchView } from "../state/view";
-import { GrammarEntry, MenuButton, MenuLabel, menuActionList, useMenuCommands } from "./Menu";
-import type { Hosts } from "./Menu";
+import { ImportEntry, MenuButton, MenuLabel } from "./Menu";
 import "../styles/sphere.css";
 
 // 넓은 가로 화면(폭 900 이상, 가로가 더 김)이면 구체가 왼쪽, 모달이 오른쪽이다. sphere/math.ts의 isSide와 같다.
@@ -39,9 +34,7 @@ function subscribeSide(update: () => void) {
 const isSideNow = () => matchMedia(SIDE_QUERY).matches;
 
 // 구체 화면에서 모달에 띄우는 고르는 곳. 한자 바둑판은 구체가 대신한다.
-const modalPickers: readonly { name: Picker; hint?: string }[] = [
-  { name: "검색" }, { name: "카테고리" }, { name: "표현" }, { name: "확인", hint: "고칠 후보" },
-];
+const modalPickers: readonly { name: Picker; hint?: string }[] = [{ name: "확인", hint: "고칠 후보" }];
 
 const params = new URLSearchParams(window.location.search);
 // ?fps는 그리는 빠르기를 화면 구석에 보인다. ?gl=0은 WebGL 없이(2D 한자 판으로) 그린다
@@ -64,8 +57,7 @@ function WordKanji({ id, report }: { id: number; report: (char: string | null) =
   return null;
 }
 
-function SphereMenu({ close, openPicker, ...hosts }: Hosts & { close: () => void; openPicker: (name: Picker) => void }) {
-  const commands = useMenuCommands(hosts);
+function SphereMenu({ close, openPicker }: { close: () => void; openPicker: (name: Picker) => void }) {
   return <div className="overlay menu-overlay">
     <button type="button" className="scrim" aria-label="메뉴 닫기" onClick={close} />
     <section className="menu-panel" role="dialog" aria-modal="true" aria-labelledby="menu-title">
@@ -74,9 +66,7 @@ function SphereMenu({ close, openPicker, ...hosts }: Hosts & { close: () => void
         <h2 id="menu-title">yomori</h2>
       </div>
       <nav aria-label="메뉴">
-        <button type="button" className="menu-entry" onClick={() => switchView("grid")}>
-          <MenuLabel name="지금 화면" hint="바둑판" />
-        </button>
+        <ImportEntry />
         <hr />
         {modalPickers.map(({ name, hint }) => <button type="button" className="menu-entry" key={name}
           aria-disabled={!pickers[name] || undefined} onClick={() => {
@@ -86,20 +76,6 @@ function SphereMenu({ close, openPicker, ...hosts }: Hosts & { close: () => void
           }}>
           <MenuLabel name={name} hint={hint} />
         </button>)}
-        <hr />
-        {menuActionList.map(({ name, hint }) => <button type="button" className="menu-entry" key={name}
-          aria-disabled={!menuActions[name] || undefined} onClick={() => {
-            if (!menuActions[name]) return;
-            close();
-            commands.run(name);
-          }}>
-          <MenuLabel name={name} hint={hint} />
-        </button>)}
-        <GrammarEntry />
-        <hr />
-        <a className="menu-entry" href="/admin/" target="_blank" rel="noopener" onClick={close}>
-          <MenuLabel name="관리" hint="새 탭" />
-        </a>
       </nav>
     </section>
   </div>;
@@ -120,13 +96,6 @@ export function SphereFrame() {
   const [graphOpen, setGraphOpen] = useState(false);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [overlay, setOverlay] = useState<ReactNode>(null);
-  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
-  const toastId = useRef(0);
-  const hosts: Hosts = {
-    showOverlay: (content) => setOverlay(() => content),
-    showToast: (message) => setToast({ id: ++toastId.current, message }),
-  };
 
   const currentId = trail.current;
   const current = currentId ? trail.nodes[currentId] : null;
@@ -194,13 +163,7 @@ export function SphereFrame() {
     engineRef.current?.setMode(mode);
   }, [mode]);
 
-  // 퀴즈나 관계 지도가 구체를 다 가리는 동안은 그리지 않는다. 닫으면 다시 그린다
-  const covered = useSphereCovered();
-  useEffect(() => {
-    engineRef.current?.setPaused(covered);
-  }, [covered]);
-
-  // 되돌아보기를 펼친 채로 다른 데서(메뉴의 주사위, 퀴즈, 지도 등) 자리가 바뀌면 접고 그 상세를 보인다
+  // 되돌아보기를 펼친 채로 다른 데서(한자 카드 등) 자리가 바뀌면 접고 그 상세를 보인다
   useEffect(() => {
     setGraphOpen(false);
   }, [currentId, face]);
@@ -314,7 +277,7 @@ export function SphereFrame() {
         {showDetailBody && current
           ? <button type="button" className="back-button" onClick={goUp}>
             <span aria-hidden="true">‹</span>
-            <span className="back-label" lang={parent && parent.kind !== "category" ? "ja" : undefined}>{upLabel}</span>
+            <span className="back-label" lang={parent ? "ja" : undefined}>{upLabel}</span>
           </button>
           : <h2 className="sphere-modal-title">{picker}</h2>}
         <button type="button" className="sphere-close" aria-label="닫기" onClick={closeModal}>×</button>
@@ -335,8 +298,6 @@ export function SphereFrame() {
     {wordId !== null && <WordKanji key={wordId} id={wordId} report={reportWordKanji} />}
     {mounted.map((Mounted, index) => <Mounted key={index} />)}
     {SHOW_FPS && <div ref={meterRef} className="sphere-meter" />}
-    {menuOpen && <SphereMenu close={() => setMenuOpen(false)} openPicker={openPicker} {...hosts} />}
-    {overlay}
-    {toast && <Toast key={toast.id} message={toast.message} />}
+    {menuOpen && <SphereMenu close={() => setMenuOpen(false)} openPicker={openPicker} />}
   </div>;
 }

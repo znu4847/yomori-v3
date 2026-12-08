@@ -1,11 +1,11 @@
-export const pickerNames = ["한자", "검색", "카테고리", "표현", "확인"] as const;
+export const pickerNames = ["한자", "확인"] as const;
 export type Picker = typeof pickerNames[number];
-export type Origin = Picker | "주사위" | "추가" | "퀴즈" | "지도" | "추천";
-const origins: readonly Origin[] = [...pickerNames, "주사위", "추가", "퀴즈", "지도", "추천"];
+export type Origin = Picker;
+const origins: readonly Origin[] = pickerNames;
 
 export type Item =
-  | { kind: "kanji" | "memo"; key: string; label: string }
-  | { kind: "word" | "category"; key: number; label: string };
+  | { kind: "kanji"; key: string; label: string }
+  | { kind: "word"; key: number; label: string };
 export type Kind = Item["kind"];
 
 const viaSuffixes = {
@@ -14,20 +14,12 @@ const viaSuffixes = {
   kanji_similar: "과 형태가 비슷한 한자",
   kanji_same_part: "과 구성 요소가 같은 한자",
   kanji_same_sound: "과 소리가 비슷한 한자",
-  kanji_memo: "의 메모",
   word_kanji: "의 한자",
-  word_category: "의 카테고리",
   word_other_reading: "의 다른 읽기",
   word_same_reading: "과 읽기가 같은 단어",
   word_similar: "과 뜻이 비슷한 단어",
   word_opposite: "과 뜻이 반대인 단어",
-  word_memo: "의 메모",
-  category_word: "의 단어",
-  memo_kanji: "가 다루는 한자",
-  memo_word: "가 다루는 단어",
   cell_kanji: "의 한자",
-  // 관계 지도에서 연 자리. 말은 늘 "지도에서"다(부르는 쪽이 넘긴다).
-  map: "의 지도에서",
 } as const;
 export type Via = keyof typeof viaSuffixes;
 

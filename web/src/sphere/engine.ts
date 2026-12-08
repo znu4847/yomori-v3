@@ -647,7 +647,7 @@ export class SphereEngine {
     if (!look) {
       const flags = { main: o.main, current: o.current };
       look = o.kind === "kanji" ? kanjiLook(this.colors, o.label, flags)
-        : pillLook(this.colors, o.kind === "category" ? "# " + o.label : o.label, { ...flags, quiet: o.kind !== "word" });
+        : pillLook(this.colors, o.label, { ...flags, quiet: o.kind !== "word" });
       const box = lookBox(this.ctx, look, this.colors);
       if (look.shape === "pill") look.width = box.w;
       o.w = box.w;

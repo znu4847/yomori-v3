@@ -19,7 +19,7 @@ function nodeHint(node: TrailNode, isCurrent: boolean) {
 }
 
 function NodeLabel({ node }: { node: TrailNode }) {
-  return <span className="trail-label" lang={node.kind === "category" ? undefined : "ja"}>{node.label}</span>;
+  return <span className="trail-label" lang="ja">{node.label}</span>;
 }
 
 function TrailHeader({ onClear, onExpand }: { onClear: () => void; onExpand?: () => void }) {

@@ -14,8 +14,8 @@ const example: WordExample = {
 const word: WordData = {
   id: 7, surface: "勘案", reading: "かんあん", pos: "명사", source: "책", source_memo: null,
   glosses: [{ gloss: "감안", written_by: "옮겨 적음" }], needs_review: false, review_note: null, fixes: [],
-  processing: null, pattern: null, examples: [], similar: [], kanji: [], categories: [], other_readings: [], same_reading: [],
-  relations: { 동의: [], 유의: [], 반의: [] }, memos: [], next_review: null,
+  processing: null, pattern: null, examples: [], similar: [], kanji: [], other_readings: [], same_reading: [],
+  relations: { 동의: [], 유의: [], 반의: [] },
 };
 
 function renderWord(data: WordData) {
@@ -52,14 +52,8 @@ describe("예문", () => {
     expect(without).not.toContain("처리 중");
     const withExample = renderWord({ ...word, examples: [example] });
     expect(withExample).toContain("<mark>勘案</mark>");
-    // 뜻 다음, 구성 한자와 카테고리 앞이다.
+    // 뜻 다음, 구성 한자 앞이다.
     expect(withExample.indexOf("예문")).toBeGreaterThan(withExample.indexOf("감안"));
-    expect(withExample.indexOf("예문")).toBeLessThan(withExample.indexOf("카테고리"));
-  });
-
-  it("복습 상태가 있는 단어는 출처의 줄에 다음 복습 날을 적는다", () => {
-    expect(renderWord(word)).not.toContain("다음 복습");
-    expect(renderWord({ ...word, next_review: "2026-12-03" })).toMatch(/출처: 책 · 명사<span class="word-next-review"> · 다음 복습 12\/3<\/span>/);
   });
 
   it("단어의 예문 여럿을 받은 차례로 모두 보이고, 확신하지 못한 것에만 표를 붙인다", () => {
@@ -120,7 +114,6 @@ describe("표현", () => {
     expect(at("하지 않을 수 없다")).toBeLessThan(at("붙는 꼴"));
     expect(at("붙는 꼴")).toBeLessThan(at("예문"));
     expect(at("예문")).toBeLessThan(at("비슷한 것"));
-    expect(at("비슷한 것")).toBeLessThan(at("카테고리"));
   });
 
   it("가나만으로 된 표현은 읽기를 따로 보이지 않는다", () => {

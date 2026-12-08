@@ -1,4 +1,4 @@
-/* 진행 줄의 조각: 점 여섯 개, 맥박 치는 숫자 */
+/* 진행 줄의 조각: 점 여섯 개 */
 .step-dots {
   display: inline-flex;
   align-items: center;
@@ -42,39 +42,4 @@
 .step-dot.current {
   border-color: var(--blue);
   background: var(--blue);
-}
-
-.pulse-count {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 var(--s6);
-  border: 2px solid var(--paper);
-  border-radius: var(--pill-radius);
-  background: var(--blue);
-  color: var(--paper);
-  font-size: var(--font-13);
-  font-weight: 600;
-  line-height: 1;
-  animation: pulse-ring 1.6s ease-out infinite;
-}
-
-.pulse-count.still {
-  background: var(--faint);
-  animation: none;
-}
-
-@keyframes pulse-ring {
-  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.45); }
-  70% { box-shadow: 0 0 0 10px rgba(37, 99, 235, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pulse-count {
-    animation: none;
-    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.2);
-  }
 }

@@ -12,9 +12,9 @@ import { ReviewList } from "./ReviewList";
 
 function fix(id: number, field: Fix["field"], extra: Partial<Fix> = {}): Fix {
   return {
-    id, kind: "word", word: { id: 49, surface: "波及", reading: "がきゅう" }, kanji: null, grammar: null, grammar_note: null, field,
+    id, kind: "word", word: { id: 49, surface: "波及", reading: "がきゅう" }, kanji: null, field,
     current: field === "읽기" ? "がきゅう" : null, suggestion: null, reason: "이유 " + id, found_by: "에이전트",
-    status: "대기", fixable: field === "읽기" || field === "뜻" || field === "표기" || field === "문형", ...extra,
+    status: "대기", fixable: field === "읽기" || field === "뜻" || field === "표기", ...extra,
   };
 }
 
@@ -95,66 +95,6 @@ describe("확인 목록", () => {
     expect(empty).toContain("확인할 것이 없다");
     // 받기 전에는 수도 목록도 그리지 않는다.
     expect(render(<ReviewList compact={false} visible canOpen={hasDetail} />)).toBe('<div class="review-list"><h1>확인</h1></div>');
-  });
-});
-
-describe("문법 노트의 후보", () => {
-  const grammar = { id: 7, pattern: "〜なばならない", meaning: "~해야 한다", theme: "부정", note: "테마별 문법 정리", note_id: 3 };
-  const items = [
-    fix(11, "문형", { kind: "grammar", word: null, grammar, current: "〜なばならない", suggestion: "〜ねばならない", fixable: true }),
-    fix(12, "뜻", { kind: "grammar", word: null, grammar, current: "~해야 한다", suggestion: "~하지 않으면 안 된다" }),
-    fix(13, "줄", { kind: "grammar", word: null, grammar: { ...grammar, id: 8, pattern: "〜ごとき" }, reason: "한 줄에 문형이 둘이다" }),
-    fix(14, "줄", {
-      kind: "grammar_note", word: null, grammar_note: { id: 3, title: "테마별 문법 정리" },
-      current: "〜まい", reason: "뜻이 없는 줄: 〜まい", found_by: "코드",
-    }),
-  ];
-  const list = () => render(<ReviewList compact={false} visible canOpen={hasDetail} />,
-    (client) => client.setQueryData(fixListKey, { items }));
-
-  it("문형 후보를 문형 글로 보이고 제안을 고칠 값에 채운다", () => {
-    const html = list();
-    expect(html).toContain('<span class="fix-surface" lang="ja">〜なばならない</span><span class="fix-source">테마별 문법 정리 · 부정</span>');
-    expect(html).toContain('<span class="fix-field">문형</span><span class="fix-current" lang="ja">〜なばならない</span>');
-    expect(html).toContain('aria-label="〜なばならない의 문형을 고칠 값"');
-    expect(html).toContain('value="〜ねばならない"');
-    expect(html).toContain('aria-label="〜なばならない의 문형 고침"');
-    // 뜻은 한국어다.
-    expect(html).toContain('<span class="fix-field">뜻</span><span class="fix-current">~해야 한다</span>');
-    expect(html).toContain('value="~하지 않으면 안 된다"');
-  });
-
-  it("줄 후보와 노트 후보는 노트에서 직접 고친다고 보이고 맞음만 된다", () => {
-    const html = list();
-    expect(html.match(/노트에서 직접 고친다/g)).toHaveLength(2);
-    expect(html).toContain('<span lang="ja">〜まい</span>');
-    expect(html).toContain('<span class="fix-surface fix-note">테마별 문법 정리</span>');
-    expect(html).not.toContain("노트에서 줄을 옮긴다");
-    expect(html.match(/<span>고침<\/span>/g)).toHaveLength(2);
-    expect(html.match(/<span>맞음<\/span>/g)).toHaveLength(4);
-    expect(html).toContain('aria-label="테마별 문법 정리의 줄 맞음"');
-  });
-
-  it("문형과 노트를 누르면 문법 페이지의 그 문형으로 간다", () => {
-    const html = list();
-    expect(html).toContain('<h1>확인<span class="review-count">4</span></h1>');
-    expect(html).not.toContain("<button type=\"button\" class=\"fix-target\"");
-    expect(html.match(/<a class="fix-target" href="\/\?view=grammar&amp;from=sphere&amp;note=3#g7"/g)).toHaveLength(2);
-    expect(html).toContain('<a class="fix-target" href="/?view=grammar&amp;from=sphere&amp;note=3#g8"');
-    expect(html).toContain('<a class="fix-target" href="/?view=grammar&amp;from=sphere&amp;note=3"');
-    // 단어의 줄은 그대로 누를 수 있다.
-    const mixed = render(<ReviewList compact={false} visible canOpen={hasDetail} />,
-      (client) => client.setQueryData(fixListKey, { items: [fixes[0], items[0]] }));
-    expect(mixed.match(/<button type="button" class="fix-target"/g)).toHaveLength(1);
-    expect(mixed.match(/<a class="fix-target"/g)).toHaveLength(1);
-  });
-
-  it("같은 문형의 같은 칸은 한 줄로 모으고 문형끼리는 섞지 않는다", () => {
-    const rows = fixRows([
-      items[0], fix(15, "문형", { kind: "grammar", word: null, grammar, current: "〜なばならない", reason: "다른 이유" }),
-      fix(16, "문형", { kind: "grammar", word: null, grammar: { ...grammar, id: 9 }, current: "〜なばならない" }),
-    ]);
-    expect(rows.map((row) => [row.fix.id, row.reasons.length])).toEqual([[11, 2], [16, 1]]);
   });
 });
 

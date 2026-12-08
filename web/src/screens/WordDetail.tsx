@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useConfirmWord, useWordDetail } from "../api/hooks";
 import type { ComponentKanji, Processing, SimilarItem, WordCell, WordDetail as WordData } from "../api/types";
 import { isExpressionSource } from "../api/types";
-import { CategoryChips, Glosses, MemoLinks } from "../parts/DetailParts";
+import { Glosses } from "../parts/DetailParts";
 import { ExampleSection } from "../parts/Example";
 import { JapaneseText } from "../parts/JapaneseText";
 import { QueryError, ReviewBanner } from "../parts/Feedback";
@@ -10,16 +10,12 @@ import { ReviewBand } from "../parts/ReviewBand";
 import { KanjiTile } from "../parts/KanjiTile";
 import { useKanjiZone } from "../parts/KanjiZone";
 import { readingColors } from "../parts/Readings";
-import { StepDots } from "../parts/StepDots";
+import { STEP_COUNT, StepDots } from "../parts/StepDots";
 import { WordList, isKanaOnly, kanjiItem, wordItem } from "../parts/WordList";
 import type { DetailProps } from "../registry";
-import { RecommendButton } from "./Recommend";
 import { useNav } from "../state/app";
-import { STEP_COUNT } from "../state/intake";
-import { shortDay } from "../state/quiz";
 import { viaText } from "../state/trail";
 import type { Via } from "../state/trail";
-import { MapButton } from "../parts/MapButton";
 
 export function useWordLabel(nodeId: string, data: WordData | undefined) {
   const nav = useNav();
@@ -103,7 +99,7 @@ const withoutGaps = (surface: string) => surface.replaceAll("〜", "");
 
 const RELATED_LIMIT = 10;
 
-export function WordDetail({ item, nodeId, canOpen }: DetailProps) {
+export function WordDetail({ item, nodeId }: DetailProps) {
   const id = Number(item.key);
   const query = useWordDetail(id);
   const confirmation = useConfirmWord();
@@ -130,11 +126,6 @@ export function WordDetail({ item, nodeId, canOpen }: DetailProps) {
   const openKanji = (char: string) => nav.step(kanjiItem(char), "word_kanji", viaText("word_kanji", label));
 
   return <article className="word-detail">
-    {/* 넓은 화면에서는 오른쪽 위에 띄우고, 좁은 화면에서는 머리 위의 한 줄이다. 그래서 머리보다 앞에 둔다. */}
-    <div className="word-corner">
-      <MapButton center={{ kind: "word", key: id, label: surface }} />
-      <RecommendButton seed={{ kind: "word", id, label: surface }} />
-    </div>
     <WordHeading surface={surface} reading={!kanaOnly && reading} kanji={kanji} onKanji={openKanji}
       expression={expression} />
     {processing && <ProcessingBanner processing={processing} />}
@@ -144,7 +135,6 @@ export function WordDetail({ item, nodeId, canOpen }: DetailProps) {
       <p className="word-source">
         출처: {data.source}{data.source === "메모" && data.source_memo && <>(<span lang="ja">{data.source_memo}</span>)</>}
         {data.pos && " · " + data.pos}
-        {data.next_review && <span className="word-next-review"> · 다음 복습 {shortDay(data.next_review)}</span>}
       </p>
     </section>
     {data.needs_review && (data.fixes.length
@@ -165,13 +155,6 @@ export function WordDetail({ item, nodeId, canOpen }: DetailProps) {
         ? <ComponentKanjiList items={kanji} onSelect={openKanji} />
         : <p className="muted">처리 중</p>}
     </section>}
-
-    <section className="detail-section">
-      <h2 className="section-title">카테고리</h2>
-      {data.categories.length
-        ? <CategoryChips categories={data.categories} enabled={canOpen("category")} />
-        : <p className="muted">{processing ? "처리 중" : "카테고리 없음"}</p>}
-    </section>
 
     {data.other_readings.length > 0 && <section className="detail-section">
       <h2 className="section-title">같은 표기의 다른 읽기</h2>
@@ -209,6 +192,5 @@ export function WordDetail({ item, nodeId, canOpen }: DetailProps) {
       <WordList entries={relations.반의.map(({ word }) => ({ word }))}
         limit={RELATED_LIMIT} onWord={relatedPicker("word_opposite")} />
     </section>}
-    <MemoLinks memos={data.memos} enabled={canOpen("memo")} via="word_memo" />
   </article>;
 }

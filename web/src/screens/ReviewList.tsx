@@ -41,9 +41,9 @@ export function ReviewList({ compact, visible, canOpen }: PickerProps) {
     {list.isError && <QueryError error={list.error} retry={() => void list.refetch()} />}
     {rows && (rows.length
       ? <ul className="fix-lines">
-          {rows.map(({ fix }, index) => <FixLine key={fixTarget(fix) + fix.id} row={rows[index]} listed
+          {rows.map(({ fix }, index) => <FixLine key={fixTarget(fix) + fix.id} row={rows[index]}
             selected={isCurrent(fix)}
-            onOpen={(fix.kind === "word" || fix.kind === "kanji") && canOpen(fix.kind) ? open : undefined} />)}
+            onOpen={canOpen(fix.kind) ? open : undefined} />)}
         </ul>
       : <p className="review-empty">확인할 것이 없다</p>)}
   </div>;
