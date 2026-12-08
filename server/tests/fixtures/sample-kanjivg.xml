@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 시험용으로 손으로 만든 것이다. KanjiVG의 꼴만 따랐고 획의 모양은 비워 두었다. -->
+<kanjivg xmlns:kvg='http://kanjivg.tagaini.net'>
+<kanji id="kvg:kanji_09752">
+<g id="kvg:09752" kvg:element="青">
+	<g id="kvg:09752-g1" kvg:element="龶" kvg:position="top"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:09752-g2" kvg:element="月" kvg:position="bottom"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_06e05">
+<g id="kvg:06e05" kvg:element="清">
+	<g id="kvg:06e05-g1" kvg:element="氵" kvg:original="水" kvg:position="left" kvg:radical="general"><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:06e05-g2" kvg:element="青" kvg:position="right" kvg:phon="青">
+		<g id="kvg:06e05-g3" kvg:element="龶"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+		<g id="kvg:06e05-g4" kvg:element="月"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	</g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_06674">
+<g id="kvg:06674" kvg:element="晴">
+	<g id="kvg:06674-g1" kvg:element="日" kvg:position="left" kvg:radical="general"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:06674-g2" kvg:element="青" kvg:position="right" kvg:phon="青"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_07cbe">
+<g id="kvg:07cbe" kvg:element="精">
+	<g id="kvg:07cbe-g1" kvg:element="米" kvg:position="left" kvg:radical="general"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:07cbe-g2" kvg:element="青" kvg:position="right" kvg:phon="青"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_06c5f">
+<g id="kvg:06c5f" kvg:element="江">
+	<g id="kvg:06c5f-g1" kvg:element="氵" kvg:original="水" kvg:position="left" kvg:radical="general"><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:06c5f-g2" kvg:element="工" kvg:position="right" kvg:phon="工"><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_052f2">
+<g id="kvg:052f2" kvg:element="勲">
+	<g id="kvg:052f2-g1" kvg:element="動" kvg:position="top"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:052f2-g2" kvg:element="灬" kvg:original="火" kvg:position="bottom" kvg:radical="nelson" kvg:phon="熏V2"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_088cf">
+<g id="kvg:088cf" kvg:element="裏">
+	<g id="kvg:088cf-g1" kvg:element="衣" kvg:part="1" kvg:radical="general"><path d=""/><path d=""/></g>
+	<g id="kvg:088cf-g2">
+		<g id="kvg:088cf-g3" kvg:element="里" kvg:phon="里"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+		<g id="kvg:088cf-g4" kvg:element="衣" kvg:part="2" kvg:radical="general"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	</g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_06797">
+<g id="kvg:06797" kvg:element="林">
+	<g id="kvg:06797-g1" kvg:element="木" kvg:position="left" kvg:radical="general"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:06797-g2" kvg:element="木" kvg:position="right"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_04ea1">
+<g id="kvg:04ea1" kvg:element="亡">
+	<g id="kvg:04ea1-g1" kvg:element="亠" kvg:radical="general"><path d=""/><path d=""/></g>
+	<g id="kvg:04ea1-g2" kvg:element="乚"><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_04ea4">
+<g id="kvg:04ea4" kvg:element="交">
+	<g id="kvg:04ea4-g1" kvg:element="亠" kvg:radical="general"><path d=""/><path d=""/></g>
+	<g id="kvg:04ea4-g2" kvg:element="父"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_06a45">
+<g id="kvg:06a45" kvg:element="機">
+	<g id="kvg:06a45-g1" kvg:element="木" kvg:position="left" kvg:radical="general"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+	<g id="kvg:06a45-g2" kvg:element="無" kvg:position="right"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_0672a">
+<g id="kvg:0672a" kvg:element="未">
+	<g id="kvg:0672a-g1" kvg:element="木" kvg:radical="tradit"><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_04e57">
+<g id="kvg:04e57" kvg:element="乗">
+	<g id="kvg:04e57-g1" kvg:element="千" kvg:part="1"><path d=""/></g>
+	<g id="kvg:04e57-g2" kvg:element="木">
+		<path d=""/><path d=""/>
+		<g id="kvg:04e57-g3" kvg:element="千" kvg:part="2"><path d=""/><path d=""/></g>
+		<path d=""/><path d=""/>
+	</g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_07adc">
+<g id="kvg:07adc" kvg:element="竜">
+	<g id="kvg:07adc-g1" kvg:element="竜" kvg:variant="true" kvg:original="龍">
+		<g id="kvg:07adc-g2" kvg:element="立"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+		<g id="kvg:07adc-g3" kvg:element="乚"><path d=""/></g>
+	</g>
+</g>
+</kanji>
+<kanji id="kvg:kanji_0539f">
+<g id="kvg:0539f" kvg:element="原">
+	<g id="kvg:0539f-g1" kvg:element="厂" kvg:radical="general"><path d=""/><path d=""/></g>
+	<g id="kvg:0539f-g2" kvg:element="CDP-8BC4"><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/><path d=""/></g>
+</g>
+</kanji>
+</kanjivg>

@@ -1,0 +1,632 @@
+import re
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON, Boolean, CheckConstraint, Date, Enum, ForeignKey, Integer, String, Text,
+    UniqueConstraint, event, false, inspect, text,
+)
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
+
+from yomori import values
+from yomori.db import Base, UTCDateTime, utc_now
+
+
+def choice(name: str, options: tuple[str, ...]) -> Enum:
+    return Enum(*options, name=name, native_enum=False, create_constraint=True)
+
+
+class EditedFields:
+    edited: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, onupdate=utc_now)
+
+
+class ReviewFields:
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    review_note: Mapped[str | None] = mapped_column(Text)
+
+
+class Kanji(EditedFields, ReviewFields, Base):
+    __tablename__ = "kanji"
+    __table_args__ = (CheckConstraint("length(char) = 1", name="char_length"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    char: Mapped[str] = mapped_column(String, unique=True)
+    book_id: Mapped[str | None]
+    meaning: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(choice("status", values.KANJI_STATUS))
+    source_hash: Mapped[str | None]
+
+    def __str__(self) -> str:
+        return self.char
+
+
+class KanjiReading(EditedFields, Base):
+    __tablename__ = "kanji_reading"
+    __table_args__ = (
+        UniqueConstraint("kanji_id", "kind", "reading", "surface"),
+        CheckConstraint("kind != '음' OR surface = ''", name="on_reading_surface"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kanji_id: Mapped[int] = mapped_column(ForeignKey("kanji.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(choice("kind", values.KANJI_READING_KIND))
+    reading: Mapped[str]
+    surface: Mapped[str] = mapped_column(default="", server_default=text("''"))
+    written_by: Mapped[str] = mapped_column(
+        choice("written_by", values.KANJI_READING_WRITTEN_BY), default="옮겨 적음", server_default="옮겨 적음",
+    )
+
+    kanji: Mapped[Kanji] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.surface or self.kanji} {self.reading}"
+
+
+class Memo(EditedFields, Base):
+    __tablename__ = "memo"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(unique=True)
+    original: Mapped[str] = mapped_column(Text)
+    source_hash: Mapped[str | None]
+    kind: Mapped[str | None] = mapped_column(choice("kind", values.MEMO_KIND))
+    body: Mapped[str | None] = mapped_column(Text)
+    additions: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+
+    def __str__(self) -> str:
+        return self.slug
+
+
+class Word(EditedFields, ReviewFields, Base):
+    __tablename__ = "word"
+    __table_args__ = (UniqueConstraint("surface", "reading"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    surface: Mapped[str]
+    reading: Mapped[str]
+    source: Mapped[str] = mapped_column(choice("source", values.WORD_SOURCE))
+    source_memo_id: Mapped[int | None] = mapped_column(ForeignKey("memo.id", ondelete="SET NULL"))
+    pos: Mapped[str | None] = mapped_column(Text)
+    agent_done: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    source_hash: Mapped[str | None]
+    # 표현의 붙는 꼴. 빈자리에 무엇이 어떤 꼴로 붙는가를 적은 글이다(동사 ない형 (する → せざる)).
+    pattern: Mapped[str | None] = mapped_column(Text)
+    # 표현 노트의 "비슷한 것"에 적힌 표기. 단어장에 있는 것은 유의 관계로도 잇는다.
+    similar: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+
+    source_memo: Mapped[Memo | None] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.surface} {self.reading}"
+
+
+class WordGloss(EditedFields, Base):
+    __tablename__ = "word_gloss"
+    __table_args__ = (UniqueConstraint("word_id", "gloss_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"))
+    position: Mapped[int]
+    gloss: Mapped[str] = mapped_column(Text)
+    gloss_key: Mapped[str] = mapped_column(Text)
+    written_by: Mapped[str] = mapped_column(choice("written_by", values.GLOSS_WRITTEN_BY))
+
+    word: Mapped[Word] = relationship()
+
+    def __str__(self) -> str:
+        return self.gloss
+
+
+class Example(EditedFields, Base):
+    """단어의 예문. 단어마다 셋까지이고(29), 표현 노트의 것은 적힌 만큼이다. `specs/data-model.md`의 "예문"."""
+    __tablename__ = "example"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), index=True)
+    # 표현 노트에 적힌 순서(1부터). 노트에서 읽은 예문에만 있다.
+    note_order: Mapped[int | None]
+    sentence: Mapped[str] = mapped_column(Text)
+    reading: Mapped[str] = mapped_column(Text)
+    korean: Mapped[str] = mapped_column(Text)
+    # 문장에서 그 단어가 차지하는 글자. 활용했으면 활용한 꼴이다.
+    form: Mapped[str] = mapped_column(Text)
+    written_by: Mapped[str] = mapped_column(choice("written_by", values.EXAMPLE_WRITTEN_BY))
+    unsure: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # 예문을 쓸 때의 단어(표기, 읽기, 뜻)의 지문. 지금의 것과 다르면 다시 쓴다.
+    source_hash: Mapped[str | None]
+
+    word: Mapped[Word] = relationship()
+
+    def __str__(self) -> str:
+        return self.sentence
+
+
+class Category(EditedFields, Base):
+    __tablename__ = "category"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class WordKanji(EditedFields, Base):
+    __tablename__ = "word_kanji"
+    __table_args__ = (
+        UniqueConstraint("word_id", "position"),
+        CheckConstraint("position >= 1", name="positive_position"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"))
+    kanji_id: Mapped[int] = mapped_column(ForeignKey("kanji.id", ondelete="CASCADE"))
+    position: Mapped[int]
+    reading_type: Mapped[str] = mapped_column(
+        choice("reading_type", values.WORD_KANJI_READING_TYPE), default="모름", server_default="모름",
+    )
+    card_order: Mapped[int | None]
+
+    word: Mapped[Word] = relationship()
+    kanji: Mapped[Kanji] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.word} · {self.kanji} ({self.position})"
+
+
+class WordCategory(EditedFields, Base):
+    __tablename__ = "word_category"
+    __table_args__ = (UniqueConstraint("word_id", "category_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"))
+    category_id: Mapped[int] = mapped_column(ForeignKey("category.id", ondelete="CASCADE"))
+    assigned_by: Mapped[str] = mapped_column(choice("assigned_by", values.CATEGORY_ASSIGNED_BY))
+
+    word: Mapped[Word] = relationship()
+    category: Mapped[Category] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.word} · {self.category}"
+
+
+class MemoLink(EditedFields, Base):
+    __tablename__ = "memo_link"
+    __table_args__ = (
+        CheckConstraint("(kanji_id IS NULL) != (word_id IS NULL)", name="one_target"),
+        UniqueConstraint("memo_id", "kanji_id", "linked_by"),
+        UniqueConstraint("memo_id", "word_id", "linked_by"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    memo_id: Mapped[int] = mapped_column(ForeignKey("memo.id", ondelete="CASCADE"))
+    kanji_id: Mapped[int | None] = mapped_column(ForeignKey("kanji.id", ondelete="CASCADE"))
+    word_id: Mapped[int | None] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"))
+    linked_by: Mapped[str] = mapped_column(choice("linked_by", values.MEMO_LINKED_BY))
+
+    memo: Mapped[Memo] = relationship()
+    kanji: Mapped[Kanji | None] = relationship()
+    word: Mapped[Word | None] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.memo} · {self.kanji or self.word}"
+
+
+class WordRelation(EditedFields, Base):
+    __tablename__ = "word_relation"
+    __table_args__ = (
+        CheckConstraint("word_a_id < word_b_id", name="ordered_words"),
+        UniqueConstraint("word_a_id", "word_b_id", "kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_a_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"))
+    word_b_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(choice("kind", values.WORD_RELATION_KIND))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(choice("created_by", values.RELATION_CREATED_BY))
+
+    word_a: Mapped[Word] = relationship(foreign_keys=[word_a_id])
+    word_b: Mapped[Word] = relationship(foreign_keys=[word_b_id])
+
+    def __str__(self) -> str:
+        return f"{self.word_a} · {self.word_b} ({self.kind})"
+
+
+class Run(Base):
+    __tablename__ = "run"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    created: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    updated: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    tokens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    report: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+
+    def __str__(self) -> str:
+        return f"실행 {self.id} ({self.started_at})"
+
+
+class Intake(Base):
+    __tablename__ = "intake"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    surface: Mapped[str]
+    reading: Mapped[str | None]
+    categories: Mapped[list[int]] = mapped_column(
+        JSON(none_as_null=True), default=list, server_default="[]",
+    )
+    in_dict: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    step: Mapped[str | None] = mapped_column(choice("step", values.INTAKE_STEP))
+    status: Mapped[str] = mapped_column(choice("status", values.INTAKE_STATUS))
+    reason: Mapped[str | None] = mapped_column(Text)
+    word_id: Mapped[int | None] = mapped_column(ForeignKey("word.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+
+    word: Mapped[Word | None] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.surface} ({self.status})"
+
+
+class Task(Base):
+    __tablename__ = "task"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str]
+    target: Mapped[dict[str, list[str] | list[int]] | None] = mapped_column(JSON(none_as_null=True))
+    input: Mapped[Any] = mapped_column(JSON(none_as_null=True), nullable=False)
+    output: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    status: Mapped[str] = mapped_column(
+        choice("status", values.TASK_STATUS), default="대기", server_default="대기",
+    )
+    origin: Mapped[str] = mapped_column(choice("origin", values.TASK_ORIGIN))
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    intake_id: Mapped[int | None] = mapped_column(ForeignKey("intake.id", ondelete="SET NULL"))
+    attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    tokens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    run: Mapped[Run | None] = relationship()
+    intake: Mapped[Intake | None] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.kind} #{self.id} ({self.status})"
+
+
+class TokenUse(Base):
+    # 작업을 한 번 시도할 때마다 쓴 토큰. 오늘 쓴 양은 이 줄들을 09:00부터 더한 것이다.
+    __tablename__ = "token_use"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id", ondelete="SET NULL"))
+    kind: Mapped[str]
+    tokens: Mapped[int]
+    used_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, index=True)
+
+    task: Mapped[Task | None] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.tokens} ({self.used_at})"
+
+
+class SuggestedCategory(Base):
+    __tablename__ = "suggested_category"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    # 근거가 된 단어. `[{"word": 단어 id, "surface": 표기}]`
+    examples: Mapped[list[dict[str, Any]]] = mapped_column(JSON(none_as_null=True))
+    status: Mapped[str] = mapped_column(
+        choice("status", values.SUGGESTED_CATEGORY_STATUS), default="대기", server_default="대기",
+    )
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class GrammarNote(EditedFields, ReviewFields, Base):
+    """문법 노트 하나. `언어지식/문법/`의 파일 하나다. `specs/data-model.md`의 "문법 노트"."""
+    __tablename__ = "grammar_note"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file: Mapped[str] = mapped_column(Text, unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    source_hash: Mapped[str]
+
+    items: Mapped[list["GrammarItem"]] = relationship(
+        back_populates="note", cascade="all, delete-orphan", passive_deletes=True, order_by="GrammarItem.position",
+    )
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class GrammarItem(EditedFields, ReviewFields, Base):
+    """문형 하나. 문법 노트의 한 줄이다. 노트 안에서 문형의 글이 이름이다."""
+    __tablename__ = "grammar_item"
+    __table_args__ = (UniqueConstraint("note_id", "pattern"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    note_id: Mapped[int] = mapped_column(ForeignKey("grammar_note.id", ondelete="CASCADE"), index=True)
+    theme: Mapped[str] = mapped_column(Text)
+    position: Mapped[int]
+    line: Mapped[int]
+    pattern: Mapped[str] = mapped_column(Text)
+    meaning: Mapped[str] = mapped_column(Text)
+    # 검사에 올릴 때의 문형과 뜻의 지문. 지금 것과 다르면 다시 검사한다
+    checked_hash: Mapped[str | None]
+    # 한자 표기와 후리가나(39). 에이전트가 내고 사전으로 확인한 것이다. `detail_hash`는 그때의 문형의 지문이고,
+    # 지금 문형의 것과 다르면 화면에 보이지 않고 다음 넣기가 다시 묻는다.
+    kanji_forms: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    furigana: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    detail_hash: Mapped[str | None]
+    # 익숙하지 않아 체크해 둔 문형(44). 문법 페이지의 별로 켜고 끈다. 넣기와 관리 화면은 건드리지 않는다
+    marked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    marked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    note: Mapped[GrammarNote] = relationship(back_populates="items")
+
+    def __str__(self) -> str:
+        return self.pattern
+
+
+class GrammarExample(EditedFields, Base):
+    """문형의 예문(40). 에이전트가 쓰고 따로 다시 본다. `specs/data-model.md`의 "문형의 예문"."""
+    __tablename__ = "grammar_example"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("grammar_item.id", ondelete="CASCADE"), index=True)
+    sentence: Mapped[str] = mapped_column(Text)
+    # 문장의 조각. `[[글자, 읽기], ...]`이고 한자가 없는 조각의 읽기는 빈 글이다. 이으면 문장이다.
+    pieces: Mapped[list] = mapped_column(JSON)
+    korean: Mapped[str] = mapped_column(Text)
+    written_by: Mapped[str] = mapped_column(choice("written_by", values.EXAMPLE_WRITTEN_BY))
+    # 다시 보기(`check_grammar_example`)가 의심한 것. 화면에 "확인 필요"와 까닭이 보이고 "맞음"으로 끈다.
+    unsure: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    unsure_reason: Mapped[str | None] = mapped_column(Text)
+    # 다시 보기를 마쳤는가
+    checked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # 예문을 쓸 때의 문형과 뜻의 지문. 지금 것과 다르면 다시 쓴다
+    source_hash: Mapped[str | None]
+
+    item: Mapped[GrammarItem] = relationship()
+
+    def __str__(self) -> str:
+        return self.sentence
+
+
+class Fix(Base):
+    """고칠 후보. 검사가 틀려 보인다고 올린 것 하나다. `specs/data-model.md`의 "고칠 후보"."""
+    __tablename__ = "fix"
+    __table_args__ = (
+        CheckConstraint(
+            "(kanji_id IS NOT NULL) + (word_id IS NOT NULL)"
+            " + (grammar_item_id IS NOT NULL) + (grammar_note_id IS NOT NULL) = 1",
+            name="one_target",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kanji_id: Mapped[int | None] = mapped_column(ForeignKey("kanji.id", ondelete="CASCADE"), index=True)
+    word_id: Mapped[int | None] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), index=True)
+    grammar_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("grammar_item.id", ondelete="CASCADE"), index=True,
+    )
+    grammar_note_id: Mapped[int | None] = mapped_column(
+        ForeignKey("grammar_note.id", ondelete="CASCADE"), index=True,
+    )
+    field: Mapped[str] = mapped_column(choice("field", values.FIX_FIELD))
+    current: Mapped[str | None] = mapped_column(Text)
+    suggestion: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    # 확인이 필요한 이유(`review_note`)에 이 후보가 보태는 글
+    note: Mapped[str] = mapped_column(Text)
+    found_by: Mapped[str] = mapped_column(choice("found_by", values.FIX_FOUND_BY))
+    status: Mapped[str] = mapped_column(
+        choice("status", values.FIX_STATUS), default="대기", server_default="대기", index=True,
+    )
+    fixed: Mapped[str | None] = mapped_column(Text)
+    note_status: Mapped[str | None] = mapped_column(choice("note_status", values.FIX_NOTE_STATUS))
+    # 노트의 자리. `[{"file": 파일, "line": 줄 번호, "before": 승인할 때의 줄, "after": 고친 줄}]`
+    note_lines: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
+    note_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    kanji: Mapped[Kanji | None] = relationship()
+    word: Mapped[Word | None] = relationship()
+    grammar_item: Mapped[GrammarItem | None] = relationship()
+    grammar_note: Mapped[GrammarNote | None] = relationship()
+
+    @property
+    def target(self) -> "Kanji | Word | GrammarItem | GrammarNote":
+        """후보의 대상. 한자, 단어, 문형, 문법 노트 가운데 하나다."""
+        return self.kanji or self.word or self.grammar_item or self.grammar_note
+
+    def __str__(self) -> str:
+        return f"{self.target} · {self.field} ({self.status})"
+
+
+class QuizMiss(Base):
+    """퀴즈에서 틀린 답 하나. 맞힌 것은 남기지 않는다. `specs/data-model.md`의 "퀴즈의 이력"."""
+    __tablename__ = "quiz_miss"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(choice("type", values.QUIZ_TYPE))
+    picked: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    # 그 뒤에 같은 유형에서 맞혔다. 이력의 목록에서 내려가지만 지우지는 않는다.
+    cleared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    word: Mapped[Word] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.word} · {self.type} ({self.picked})"
+
+
+class QuizTally(Base):
+    """유형마다 단어마다 푼 수와 맞힌 수. `specs/data-model.md`의 "퀴즈의 기록"."""
+    __tablename__ = "quiz_tally"
+    __table_args__ = (UniqueConstraint("word_id", "type"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(choice("type", values.QUIZ_TYPE))
+    asked: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    right: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, onupdate=utc_now)
+
+    word: Mapped[Word] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.word} · {self.type} ({self.right}/{self.asked})"
+
+
+class ReviewState(Base):
+    """단어 하나의 복습 상태(간격 반복). 퀴즈에 한 번이라도 나온 단어만 줄이 있다. `specs/data-model.md`의 "복습 상태"."""
+    __tablename__ = "review_state"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), unique=True)
+    # 간격의 자리. 0이 처음 단계다. 간격은 `yomori.api.quiz_review.INTERVALS`에 있다.
+    stage: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 다음 복습 날. 이날이 되면 오늘의 복습에 나온다. 날은 서버의 시각으로 센다. 맞혀도 이날 전이면 오르지 않는다.
+    due: Mapped[date] = mapped_column(Date, index=True)
+    # 기한이 된 채로 마지막에 푼 날. 하루 상한에 오늘 이미 푼 복습을 세는 데 쓴다. 기한 전에 푼 것과 처음 나온 것은 고치지 않는다.
+    reviewed_on: Mapped[date | None] = mapped_column(Date, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, onupdate=utc_now)
+
+    word: Mapped[Word] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.word} · {self.stage}단계 ({self.due})"
+
+
+class ReviewSetting(Base):
+    """오늘의 복습의 설정. 한 줄뿐이다(id 1). `specs/data-model.md`의 "복습 설정"."""
+    __tablename__ = "review_setting"
+    __table_args__ = (
+        CheckConstraint("new_per_day BETWEEN 0 AND 100", name="new_per_day"),
+        CheckConstraint("daily_cap BETWEEN 1 AND 500", name="daily_cap"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # 날마다 오늘의 복습에 들이는 새 단어(아직 퀴즈에 나온 적이 없는 단어)의 수. 0이면 들이지 않는다.
+    new_per_day: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    # 하루에 내는 복습(기한이 된 단어)의 수의 상한. 넘는 것은 다음 날로 간다. 새 단어는 따로 센다.
+    daily_cap: Mapped[int] = mapped_column(Integer, default=50, server_default="50")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, onupdate=utc_now)
+
+    def __str__(self) -> str:
+        return f"새 단어 {self.new_per_day} · 상한 {self.daily_cap}"
+
+
+class ReviewNewWord(Base):
+    """그날 오늘의 복습에 들인 새 단어 하나. 같은 날 다시 열어도 더 들이지 않도록 남긴다. `specs/data-model.md`의 "복습 설정"."""
+    __tablename__ = "review_new_word"
+    __table_args__ = (UniqueConstraint("word_id", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), index=True)
+    # 들인 날(서버의 시각). 지난 날의 줄은 다음에 들일 때 지운다.
+    day: Mapped[date] = mapped_column(Date, index=True)
+
+    word: Mapped[Word] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.word} ({self.day})"
+
+
+class Recommendation(Base):
+    """추천을 한 번 받은 것. 씨앗과 그 작업이다. `specs/data-model.md`의 "추천의 기록"."""
+    __tablename__ = "recommendation"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # 씨앗을 종류와 id의 차례로 늘어놓은 글(`category:3,word:950`). 같은 씨앗의 추천을 모을 때 쓴다.
+    seed_key: Mapped[str] = mapped_column(String, index=True)
+    # 고른 차례의 씨앗. `[{"kind": "word", "id": 950, "label": "説明"}]`. 이름은 그때의 것이다.
+    seeds: Mapped[list[dict[str, Any]]] = mapped_column(JSON(none_as_null=True))
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id", ondelete="SET NULL"))
+    # 걸러져 보이지 않은 추천과 그 까닭. `[{"surface": …, "reading": …, "reason": …}]`
+    dropped: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON(none_as_null=True), default=list, server_default="[]",
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+
+    task: Mapped[Task | None] = relationship()
+
+    def __str__(self) -> str:
+        return f"추천 {self.id} ({self.seed_key})"
+
+
+class RecommendationItem(Base):
+    """받은 추천 하나. 등록했으면 그 단어와 화면 입력의 줄이 붙는다."""
+    __tablename__ = "recommendation_item"
+    __table_args__ = (UniqueConstraint("recommendation_id", "position"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recommendation_id: Mapped[int] = mapped_column(ForeignKey("recommendation.id", ondelete="CASCADE"))
+    position: Mapped[int]
+    surface: Mapped[str]
+    # 사전의 읽기다. 등록할 때 이 읽기를 그대로 보낸다.
+    reading: Mapped[str]
+    glosses: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))
+    reason: Mapped[str] = mapped_column(Text)
+    registered_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    word_id: Mapped[int | None] = mapped_column(ForeignKey("word.id", ondelete="SET NULL"))
+    intake_id: Mapped[int | None] = mapped_column(ForeignKey("intake.id", ondelete="SET NULL"))
+
+    recommendation: Mapped[Recommendation] = relationship()
+    word: Mapped[Word | None] = relationship()
+    intake: Mapped[Intake | None] = relationship()
+
+    def __str__(self) -> str:
+        return f"{self.surface} {self.reading}"
+
+PARENTHETICAL = re.compile(r"\([^()（）]*\)|（[^()（）]*）")
+
+
+def make_gloss_key(gloss: str) -> str:
+    reduced = gloss
+    while (stripped := PARENTHETICAL.sub("", reduced)) != reduced:
+        reduced = stripped
+    return " ".join(reduced.split()) or " ".join(gloss.split())
+
+
+@event.listens_for(WordGloss, "before_insert")
+@event.listens_for(WordGloss, "before_update")
+def set_gloss_key(_mapper, _connection, gloss: WordGloss) -> None:
+    if gloss.gloss is not None:
+        gloss.gloss_key = make_gloss_key(gloss.gloss)
+
+
+@event.listens_for(WordRelation, "before_insert")
+@event.listens_for(WordRelation, "before_update")
+def order_word_pair(_mapper, _connection, relation: WordRelation) -> None:
+    a, b = relation.word_a_id, relation.word_b_id
+    if a is not None and b is not None and a > b:
+        relation.word_a_id, relation.word_b_id = b, a
+        session = inspect(relation).session
+        session.info.setdefault("ordered_word_relations", set()).add(relation)
+
+
+@event.listens_for(Session, "after_flush_postexec")
+def reload_ordered_word_relations(session, _context) -> None:
+    # 저장한 FK를 기준으로 두 관계를 다시 읽는다.
+    for relation in session.info.pop("ordered_word_relations", ()):
+        session.expire(relation, ["word_a", "word_b"])
+
+
+@event.listens_for(Session, "after_soft_rollback")
+def clear_ordered_word_relations(session, _transaction) -> None:
+    session.info.pop("ordered_word_relations", None)

@@ -1,0 +1,25 @@
+# yomori 작업꾼. `tools/yomori-service install`이 @SUFFIX@를 채워 ~/.config/systemd/user/에 놓는다.
+# 경로와 주소는 여기 적지 않는다. 환경 파일(~/.config/yomori/env@SUFFIX@)에서 읽는다.
+# 하나만 뜬다. 단위 하나가 프로세스 하나다.
+[Unit]
+Description=yomori 작업꾼@SUFFIX@
+After=yomori-server@SUFFIX@.service
+Wants=yomori-server@SUFFIX@.service
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=%h/.config/yomori/env@SUFFIX@
+SyslogIdentifier=yomori-worker@SUFFIX@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/sh -c 'cd "${YOMORI_ROOT}/server" && exec .venv/bin/python -m yomori.worker'
+# 죽으면 다시 띄운다. 스스로 내려간 것(0으로 끝남)은 다시 띄우지 않는다.
+# 작업꾼은 Hermes가 잇달아 세 번 안 되면 스스로 내려간다. 까닭을 보고 손으로 다시 띄운다.
+Restart=on-failure
+RestartSec=10
+# 멈출 때 작업꾼에게만 SIGTERM을 보낸다. 하던 Hermes 호출은 끝까지 가고, 결과를 돌려준 뒤 내려간다.
+# Hermes 한 번은 길어야 10분이고 결과를 다시 보내는 데 1분이다. 그보다 오래 기다린다.
+KillMode=mixed
+TimeoutStopSec=700
+
+[Install]
+WantedBy=default.target

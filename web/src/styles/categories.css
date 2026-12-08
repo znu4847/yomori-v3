@@ -1,0 +1,254 @@
+/* 카테고리 목록(고르는 곳)과 카테고리 상세. 화면에서 불러온다. */
+.category-list {
+  --suggest-bg: #fdf6e3;
+  --mark-bg: #fff3c4;
+  --list-width: 480px;
+  --row-height: 49px;
+  --chip-height: 28px;
+  --row-inset: var(--s6);
+  padding: var(--s4) var(--s12) var(--s24);
+}
+
+/* 화면 전체일 때는 한 열로 왼쪽에 놓고 나머지는 비운다. */
+.category-list:not(.compact) {
+  max-width: var(--list-width);
+  padding-top: var(--s12);
+}
+
+.category-add {
+  display: flex;
+  align-items: center;
+  gap: var(--s8);
+}
+
+.category-add input {
+  flex: 1;
+  min-width: 0;
+  height: var(--s36);
+  padding: 0 var(--s12);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s8);
+  outline: 0;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-15);
+}
+
+.category-add input::placeholder {
+  color: var(--faint);
+}
+
+.category-add input:focus-visible {
+  border-color: var(--blue);
+}
+
+/* 보이는 알약은 작고, 누르는 자리는 손가락에 맞춘다. */
+.chip-button {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: var(--touch-target);
+  border-radius: var(--pill-radius);
+  font-size: var(--font-14);
+  white-space: nowrap;
+}
+
+.chip-button span {
+  display: flex;
+  align-items: center;
+  height: var(--chip-height);
+  padding: 0 var(--s12);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--pill-radius);
+  background: var(--paper);
+}
+
+.chip-button.quiet span {
+  border-color: var(--strong-line);
+  color: var(--secondary);
+}
+
+.chip-button:active:not(:disabled) {
+  background: transparent;
+}
+
+.chip-button:active:not(:disabled) span {
+  background: var(--blue-soft);
+}
+
+.chip-button:disabled span {
+  border-color: var(--strong-line);
+  color: var(--inactive);
+}
+
+.category-problem {
+  margin-top: var(--s2);
+  color: var(--red);
+  font-size: var(--font-13);
+}
+
+.category-list .query-error {
+  justify-content: flex-start;
+  margin-top: var(--s4);
+}
+
+.suggestions {
+  margin-top: var(--s8);
+  padding: var(--s10) var(--s12) var(--s8);
+  border-radius: var(--s8);
+  background: var(--suggest-bg);
+}
+
+.suggestions h2 {
+  color: var(--secondary);
+  font-size: var(--font-13);
+  font-weight: 500;
+}
+
+.suggestions ul, .category-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.suggestion-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s8);
+}
+
+.suggestion-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.suggestion-name {
+  font-size: var(--font-15);
+  font-weight: 700;
+  line-height: var(--s18);
+  overflow-wrap: anywhere;
+}
+
+.suggestion-examples {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--font-12);
+  line-height: var(--s16);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggestion .category-problem {
+  margin: 0 0 var(--s4);
+}
+
+.category-rows {
+  margin-top: var(--s6);
+}
+
+/* 검색 결과의 카테고리 줄과 같은 조각이다. 목록에서는 줄을 긋지 않는다.
+   누르는 자리는 줄 전체이고, 칠은 그 안쪽에 둥글게 한다. */
+.category-list .category-row {
+  position: relative;
+  z-index: 0;
+  min-height: var(--row-height);
+  padding: 0 var(--s10);
+  border-bottom: 0;
+  border-radius: var(--s8);
+  background: transparent;
+}
+
+.category-list .category-row::before {
+  position: absolute;
+  z-index: -1;
+  inset: var(--row-inset) 0;
+  border-radius: var(--s8);
+  content: "";
+}
+
+.category-list .category-row.selected::before, .category-list button.category-row:active::before {
+  background: var(--blue-soft);
+}
+
+/* 조각의 칠(줄 전체)은 끄고 안쪽의 칠만 남긴다. */
+.category-list .category-row.selected {
+  background: transparent;
+}
+
+.category-list .category-row.selected .category-name {
+  color: var(--blue);
+}
+
+.category-mark.same .category-row::before {
+  box-shadow: inset 0 0 0 var(--strong-stroke) var(--red);
+}
+
+.category-mark.added .category-row:not(.selected)::before {
+  animation: category-added 2s ease-out;
+}
+
+@keyframes category-added {
+  from, 60% { background: var(--mark-bg); }
+  to { background: transparent; }
+}
+
+.category-empty {
+  margin-top: var(--s16);
+  color: var(--muted);
+  font-size: var(--font-15);
+}
+
+@media (orientation: portrait) {
+  /* 세로로 들면 고르는 곳이 낮고 넓다. 추천과 목록을 세 열로 놓아 한눈에 더 보이게 한다. */
+  .category-list.compact .category-add {
+    max-width: var(--switch-width);
+  }
+
+  .category-list.compact .suggestions ul, .category-list.compact .category-rows {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--s24);
+  }
+}
+
+.category-heading {
+  --title-size: 44px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s4) var(--s16);
+  margin: var(--s8) 0 var(--s20);
+}
+
+.category-heading h1 {
+  font-size: var(--title-size);
+  font-weight: 700;
+  line-height: calc(var(--s26) * 2);
+  overflow-wrap: anywhere;
+}
+
+.category-heading p {
+  color: var(--muted);
+  font-size: var(--font-17);
+}
+
+.category-summary-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s10);
+  margin-bottom: var(--s10);
+  border-radius: var(--s8);
+}
+
+.category-summary-heading strong {
+  font-size: var(--font-26);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.category-summary-heading span {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-13);
+}

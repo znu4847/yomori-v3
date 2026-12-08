@@ -1,0 +1,351 @@
+/* 구체 화면(기본 틀. 바둑판은 ?view=grid). specs/screens/sphere.md를 따른다.
+   배경은 어둡고, 모달에는 지금 앱의 상세를 그대로 얹되 색 변수를 바꿔 시안처럼 어둡게 보인다(맨 아래).
+   유리 흐림(backdrop-filter)은 뒤의 구체가 움직일 때마다 다시 계산되어 무겁다. 쓰지 않는다. */
+.sphere-frame {
+  --sphere-ink: #eef1f8;
+  --sphere-sub: #9aa3b8;
+  --sphere-prov: #7d8bab;
+  --sphere-blue: #7aa2ff;
+  --sphere-line: rgba(255, 255, 255, 0.14);
+  --sphere-node: rgba(16, 20, 34, 0.94);
+  --sphere-glow: rgba(122, 162, 255, 0.16);
+  --sphere-fab: rgba(16, 20, 34, 0.94);
+  /* 모달의 자리. sphere/math.ts의 SIDE_PANEL_SHARE, SIDE_PANEL_MAX, PANEL_MARGIN, BOTTOM_SHEET_SHARE와 같다 */
+  --sphere-panel: min(50vw, 620px);
+  --sphere-margin: 16px;
+  --sphere-sheet: 58%;
+
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 38%, #18203a, #04060c);
+  color: var(--sphere-ink);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sphere-gl, .sphere-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.sphere-gl {
+  pointer-events: none;
+}
+
+.sphere-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform;
+  background: radial-gradient(circle, var(--sphere-glow) 0%, transparent 70%);
+}
+
+.sphere-count, .sphere-hint, .sphere-status {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--sphere-sub);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+
+.sphere-count {
+  top: 18px;
+  font-size: var(--font-12);
+  letter-spacing: 0.04em;
+}
+
+.sphere-hint {
+  bottom: 22px;
+  font-size: var(--font-13);
+}
+
+.sphere-status {
+  top: 50%;
+  pointer-events: auto;
+}
+
+.sphere-status .text-button {
+  color: var(--sphere-blue);
+}
+
+.sphere-frame.open .sphere-hint, .sphere-frame.graph .sphere-hint,
+.sphere-frame.bottom.open .sphere-count, .sphere-frame.graph .sphere-count {
+  opacity: 0;
+}
+
+.sphere-menu-button {
+  position: absolute;
+  z-index: 6;
+  top: 10px;
+  left: 10px;
+}
+
+.sphere-menu-button .menu-toggle {
+  margin: 0;
+  border: var(--stroke) solid var(--sphere-line);
+  border-radius: 22px;
+  background: var(--sphere-fab);
+}
+
+.sphere-menu-button .hamburger span {
+  background: var(--sphere-ink);
+}
+
+.sphere-fab {
+  position: absolute;
+  z-index: 6;
+  min-height: var(--touch-large);
+  padding: 0 18px;
+  border: var(--stroke) solid var(--sphere-line);
+  border-radius: 22px;
+  background: var(--sphere-fab);
+  color: var(--sphere-ink);
+  font-size: var(--font-15);
+}
+
+.sphere-fab.on {
+  border-color: var(--sphere-blue);
+  color: var(--sphere-blue);
+}
+
+/* 넓은 가로 화면은 왼쪽 가운데, 그 밖은 메뉴 단추의 옆이다 */
+.sphere-frame.side .sphere-lookback {
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.sphere-frame.bottom .sphere-lookback {
+  left: 62px;
+  top: 10px;
+}
+
+.sphere-modal {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  -webkit-user-select: text;
+  user-select: text;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s;
+}
+
+.sphere-frame.side .sphere-modal {
+  top: var(--sphere-margin);
+  right: var(--sphere-margin);
+  bottom: var(--sphere-margin);
+  width: var(--sphere-panel);
+  transform: translateX(112%);
+}
+
+.sphere-frame.bottom .sphere-modal {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  height: var(--sphere-sheet);
+  transform: translateY(112%);
+}
+
+.sphere-modal.open {
+  transform: none !important;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sphere-modal-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s8);
+  min-height: 52px;
+  padding: var(--s4) var(--s8) 0;
+}
+
+.sphere-modal-title {
+  padding: 0 var(--s12);
+  font-size: var(--font-17);
+  font-weight: 700;
+}
+
+.sphere-close {
+  flex: none;
+  width: var(--touch-large);
+  height: var(--touch-large);
+  border-radius: 22px;
+  background: var(--gray);
+  color: var(--ink);
+  font-size: var(--font-22);
+  line-height: 1;
+}
+
+.sphere-modal-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sphere-detail {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-top: var(--s4);
+}
+
+.sphere-picker {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sphere-picker[hidden] {
+  display: none;
+}
+
+/* ?fps의 숫자. 모달과 겹치지 않는 자리다(넓은 화면은 왼쪽 아래, 그 밖은 메뉴 단추의 아래) */
+.sphere-meter {
+  position: absolute;
+  z-index: 9;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--sphere-fab);
+  color: var(--sphere-sub);
+  font: 12px ui-monospace, monospace;
+  pointer-events: none;
+}
+
+.sphere-frame.bottom .sphere-meter {
+  top: 62px;
+  bottom: auto;
+  left: 10px;
+}
+
+/* 한자 카드는 모달의 아래에 뜬다 */
+.sphere-frame .kanji-peek {
+  position: absolute;
+  bottom: 0;
+  margin: 0;
+}
+
+.sphere-frame.side .kanji-peek {
+  right: calc(var(--sphere-margin) + 12px);
+  bottom: calc(var(--sphere-margin) + 12px);
+  width: min(var(--peek-width), calc(var(--sphere-panel) - 24px));
+}
+
+.sphere-frame.bottom .kanji-peek {
+  left: 50%;
+  bottom: 16px;
+  width: min(var(--peek-width), calc(100% - 32px));
+  transform: translateX(-50%);
+}
+
+/* 좁은 화면(아이폰)의 상세는 지금 화면의 좁은 틀과 같은 크기로 보인다. narrow.css의 .app-frame.narrow와 같은 값이다 */
+.sphere-frame.narrow {
+  --side: var(--s16);
+  --narrow-title: 22px;
+  --narrow-kanji: 72px;
+  --narrow-word: 44px;
+  --touch-target: var(--touch-large);
+  --sheet-row-height: var(--touch-large);
+}
+
+.sphere-frame.narrow .word-grid, .sphere-frame.narrow .word-group-pair {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sphere-frame.narrow .sphere-count {
+  display: none;
+}
+
+.sphere-frame.narrow .sphere-hint {
+  bottom: 14px;
+  width: calc(100% - 40px);
+  white-space: normal;
+  text-align: center;
+}
+
+.sphere-frame.narrow .sphere-detail.detail-pane {
+  padding: var(--s4) var(--side) var(--s32);
+}
+
+.sphere-meter:empty {
+  display: none;
+}
+
+/* 모달과 한자 카드는 시안처럼 어둡게 한다(znu, 2026-11-30). 지금 앱의 색 변수(tokens.css)를 이 안에서만 바꾼다.
+   지금 화면은 그대로 밝다. 퀴즈, 단어 추가처럼 따로 뜨는 창은 바꾸지 않는다.
+   한자 카드에 색을 정하지 않은 글이 구체 화면의 밝은 글자색을 물려받아 흰 카드 위에서 안 보이던 것도 이것으로 풀린다.
+   메뉴도 같은 까닭으로 흰 바탕에 밝은 글자가 되어 안 보였다(znu, 2026-12-04). 같이 어둡게 한다. */
+.sphere-modal, .sphere-frame .kanji-peek, .sphere-frame .menu-panel {
+  --ink: #eef1f8;
+  --paper: #141a2c;
+  --muted: #9aa3b8;
+  --faint: #6f7890;
+  --secondary: #b9c0d0;
+  --inactive: #5d6578;
+  --line: rgba(255, 255, 255, 0.14);
+  --strong-line: rgba(255, 255, 255, 0.22);
+  --light-line: rgba(255, 255, 255, 0.08);
+  --provisional-line: #8a93a8;
+  --provisional-outline: #7d879c;
+  --gray: rgba(255, 255, 255, 0.07);
+  --kanji-heading-bg: rgba(255, 255, 255, 0.05);
+  --switch-bg: rgba(255, 255, 255, 0.08);
+  --track: rgba(255, 255, 255, 0.22);
+  --blue: #7aa2ff;
+  --blue-soft: rgba(122, 162, 255, 0.16);
+  --green: #4cc38a;
+  --orange: #f0a24b;
+  --red: #ff6b6f;
+  --red-soft: rgba(255, 107, 111, 0.14);
+  --peek-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  color: var(--ink);
+  /* 입력 칸, 단추 같은 브라우저의 기본 모양도 어둡게 */
+  color-scheme: dark;
+}
+
+.sphere-modal {
+  border: 1px solid var(--line);
+}
+
+.sphere-modal input, .sphere-modal textarea, .sphere-modal select {
+  background-color: var(--gray);
+  color: var(--ink);
+}
+
+.sphere-modal .category-list {
+  --suggest-bg: rgba(240, 180, 60, 0.12);
+  --mark-bg: rgba(240, 200, 60, 0.22);
+}
+
+.sphere-modal .memo-detail, .sphere-modal .memo-summary-heading {
+  --supplement-bg: rgba(240, 160, 75, 0.12);
+  --supplement-row: rgba(240, 160, 75, 0.06);
+}

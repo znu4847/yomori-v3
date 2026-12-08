@@ -1,0 +1,69 @@
+from datetime import datetime
+from threading import Lock
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from yomori.config import get_settings
+from yomori.db import get_session
+from yomori.importer.run import ImportUnavailable, run_import
+from yomori.importer.tasks import ACTIVE_STATUSES
+from yomori.models import Run, Task
+
+router = APIRouter(prefix="/api/imports")
+import_lock = Lock()
+
+
+def error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"code": code, "message": message}, status_code=status)
+
+
+def local_time(value: datetime | None) -> str | None:
+    return value.astimezone().isoformat(timespec="seconds") if value is not None else None
+
+
+def summary(run: Run, queued: int) -> dict[str, Any]:
+    return {
+        "id": run.id, "started_at": local_time(run.started_at),
+        "created": run.created, "updated": run.updated, "skipped": run.skipped, "queued_tasks": queued,
+    }
+
+
+def details(session: Session, run: Run | None) -> dict[str, Any] | JSONResponse:
+    if run is None:
+        return error(404, "not_found", "그런 실행 기록이 없다")
+    queued = session.scalar(select(func.count()).select_from(Task).where(
+        Task.run_id == run.id, Task.status.in_(ACTIVE_STATUSES),
+    ))
+    return {
+        **summary(run, queued), "finished_at": local_time(run.finished_at),
+        "tokens": run.tokens, "report": run.report,
+    }
+
+
+@router.post("", response_model=None)
+def start_import(session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
+    if not import_lock.acquire(blocking=False):
+        return error(409, "conflict", "이미 넣기가 진행 중이다")
+    try:
+        run = run_import(session, get_settings())
+        return summary(run, sum(run.report["tasks"].values()))
+    except ImportUnavailable as exc:
+        return error(409, "conflict", str(exc))
+    except Exception:
+        return error(500, "server_error", "노트를 넣는 중 오류가 났다")
+    finally:
+        import_lock.release()
+
+
+@router.get("/latest", response_model=None)
+def latest_import(session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
+    return details(session, session.scalar(select(Run).order_by(Run.id.desc()).limit(1)))
+
+
+@router.get("/{id}", response_model=None)
+def get_import(id: int, session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
+    return details(session, session.get(Run, id))

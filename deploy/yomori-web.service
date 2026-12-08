@@ -1,0 +1,20 @@
+# yomori 화면. 빌드한 것(web/dist)을 `vite preview`로 띄운다. /api와 /admin은 서버로 넘긴다(web/vite.config.ts).
+# `tools/yomori-service install`이 @SUFFIX@를 채워 ~/.config/systemd/user/에 놓는다.
+# 경로와 주소는 여기 적지 않는다. 환경 파일(~/.config/yomori/env@SUFFIX@)에서 읽는다.
+[Unit]
+Description=yomori 화면@SUFFIX@
+After=yomori-server@SUFFIX@.service
+# 기기가 켜진 직후에는 Tailscale 주소가 아직 없어 열지 못할 수 있다. 열릴 때까지 다시 띄운다.
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=%h/.config/yomori/env@SUFFIX@
+SyslogIdentifier=yomori-web@SUFFIX@
+ExecStart=/bin/sh -c 'cd "${YOMORI_ROOT}/web" && exec node node_modules/vite/bin/vite.js preview'
+# vite preview는 SIGTERM을 받으면 143으로 끝난다. 멈춘 것을 실패로 적지 않는다.
+SuccessExitStatus=143
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

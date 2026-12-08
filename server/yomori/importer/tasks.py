@@ -1,0 +1,344 @@
+from collections import defaultdict
+from datetime import datetime
+from itertools import batched, chain, islice
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, object_session
+
+from yomori.db import utc_now
+from yomori.importer.expressions import is_expression
+from yomori.importer.readings import Reading, is_kanji
+from yomori.importer.report import ImportReport
+from yomori.importer.words import ImportedWord, WordKey, note_expression
+from yomori.kanjidic.lookup import KanjiEntry
+from yomori.models import Example, Kanji, Run, Task, Word, WordGloss, WordKanji, make_gloss_key
+
+ACTIVE_STATUSES = ("대기", "진행 중")
+# 뒤에서 도는 종류. 다른 일이 다 끝난 뒤에 돌고, 단어를 "처리 중"으로 붙잡지도 실행 기록의 끝을 붙잡지도 않는다.
+BACKGROUND_KINDS = (
+    "example", "recheck_relations", "kanji_readings", "grammar_detail", "grammar_example", "check_grammar_example",
+)
+# 단어와 실행 기록을 붙잡는 작업. "남은 작업이 있는가"를 볼 때는 이것으로 본다.
+HOLDING_TASKS = (Task.status.in_(ACTIVE_STATUSES), Task.kind.not_in(BACKGROUND_KINDS))
+# 한 작업에 묶는 수. Hermes가 호출마다 늘 싣는 글(2.5k 토큰쯤)을 나눠 지게 하려는 것이다.
+READING_TYPE_BATCH = 20
+KANJI_MEANING_BATCH = 20
+# check_words에 묶는 카드(어휘 노트, 메모)의 수. 23에서 같은 카드 스무 장을 1, 5, 10장씩 돌려 견주고 정했다.
+CHECK_WORDS_BATCH = 5
+# kanji_meaning에서 한자 하나에 딸려 보내는 단어의 수
+MEANING_WORDS = 3
+
+
+def close_finished_runs(session: Session, now: datetime | None = None) -> None:
+    active = select(Task.id).where(Task.run_id == Run.id, *HOLDING_TASKS)
+    runs = session.scalars(select(Run).where(
+        Run.finished_at.is_(None), Run.report.is_not(None),
+        Run.report["error"].as_string().is_(None), ~active.exists(),
+    ))
+    now = now or utc_now()
+    for run in runs:
+        run.finished_at = now
+
+
+def task_key(task: Task) -> str | int | None:
+    target = task.target or {}
+    if task.kind == "merge_glosses":
+        return next(iter(target.get("word", [])), None)
+    return next(iter(target.get("kanji", [])), None)
+
+
+def word_input(word: Word) -> dict[str, str]:
+    return {"surface": word.surface, "reading": word.reading}
+
+
+def check_words_input(items: list[ImportedWord]) -> list[dict[str, Any]]:
+    result = []
+    for item in items:
+        candidate = item.match or next(iter(item.dictionary), None)
+        english = list(islice(chain.from_iterable(candidate.glosses), 6)) if candidate else []
+        row = {
+            **word_input(item.word), "glosses": item.glosses,
+            "in_dict": bool(item.dictionary), "dict_en": english,
+        }
+        expression = note_expression(item.sources) if item.sources else None
+        if expression is not None:
+            # 표현은 붙는 꼴과 예문도 보게 한다. 예문은 `일본어 / 한국어`의 꼴로, 노트에 적힌 순서다.
+            row["pattern"] = expression.pattern or ""
+            row["examples"] = [example_text(*example) for example in expression.examples]
+        elif is_expression(item.word) and item.word.id is not None:
+            # 화면에서 표현으로 넣은 단어를 어휘 노트나 카드에 적었다. 블록이 없으니 단어장의 붙는 꼴과 예문을 싣는다.
+            # 그 고침은 노트에 줄이 없어 단어장만 고친다(`notefix.apply_block_field`).
+            row["pattern"] = item.word.pattern or ""
+            row["examples"] = stored_examples(item.word)
+        result.append(row)
+    return result
+
+
+def stored_examples(word: Word) -> list[str]:
+    """단어장에 있는 그 표현의 예문(노트나 화면에서 내가 적은 것). 적은 순서다."""
+    session = object_session(word)
+    if session is None:
+        return []
+    rows = session.execute(
+        select(Example.sentence, Example.korean).where(Example.word_id == word.id, Example.note_order.is_not(None))
+        .order_by(Example.note_order, Example.id)
+    )
+    return [example_text(sentence, korean) for sentence, korean in rows]
+
+
+def example_text(sentence: str, korean: str) -> str:
+    """노트의 예문 한 줄의 값. 고칠 후보의 그때의 값도 이 꼴이다."""
+    return f"{sentence} / {korean}" if korean else sentence
+
+
+def number_words(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**row, "ref": ref} for ref, row in enumerate(rows, 1)]
+
+
+# check_words의 카드. 단어의 줄은 `card`로 자기 카드를 가리킨다. 모양은 specs/agent-prompts.md에 있다.
+CardKey = tuple[str, str]
+CheckGroup = tuple[dict[str, Any], list[int], list[dict[str, Any]]]
+
+
+def card_key(card: dict[str, Any]) -> CardKey:
+    return ("kanji", card["kanji"]["char"]) if card.get("kanji") else ("note", card["note"])
+
+
+def check_groups(task: Task) -> list[CheckGroup]:
+    """check_words 작업을 카드마다 (카드, 단어의 id, 줄)로 푼다. 줄에서 `ref`와 `card`는 뺀다.
+
+    23 전의 모양(카드 한 장, `kanji`나 `note`가 맨 위에 있다)도 카드 한 장으로 읽는다.
+    """
+    data, ids = task.input, (task.target or {}).get("word", [])
+    if "cards" not in data:
+        card = {"kanji": data.get("kanji")} if data.get("kanji") else {"kanji": None, "note": data.get("note")}
+        cards, numbers = [card], [1] * len(data["words"])
+    else:
+        cards = [{key: value for key, value in card.items() if key != "card"} for card in data["cards"]]
+        index = {card["card"]: at for at, card in enumerate(data["cards"])}
+        numbers = [index[row["card"]] + 1 for row in data["words"]]
+    groups: list[CheckGroup] = [(card, [], []) for card in cards]
+    for word_id, row, number in zip(ids, data["words"], numbers):
+        groups[number - 1][1].append(word_id)
+        groups[number - 1][2].append({key: value for key, value in row.items() if key not in ("ref", "card")})
+    return [group for group in groups if group[1]]
+
+
+def pack_checks(groups: list[CheckGroup]) -> tuple[dict[str, Any], dict[str, list]]:
+    """카드 여러 장을 check_words 작업 하나의 (입력, target)으로 묶는다."""
+    cards = [{"card": number, **card} for number, (card, _, _) in enumerate(groups, 1)]
+    rows = [{**row, "card": number} for number, (_, _, group) in enumerate(groups, 1) for row in group]
+    target: dict[str, list] = {"word": [word_id for _, ids, _ in groups for word_id in ids]}
+    chars = [card["kanji"]["char"] for card, _, _ in groups if card.get("kanji")]
+    if chars:
+        target["kanji"] = chars
+    return {"cards": cards, "words": number_words(rows)}, target
+
+
+def prepare_check_words(session: Session, task: Task) -> None:
+    """23 전에 올린 작업을 내줄 때 지금의 모양으로 바꾼다. 지시문이 지금의 모양을 말하기 때문이다."""
+    if "cards" not in task.input:
+        task.input, task.target = pack_checks(check_groups(task))
+
+
+def reading_type_row(word: Word, readings: dict[str, list[Reading]]) -> dict[str, Any]:
+    """reading_type의 입력에 드는 단어 하나. 화면 입력의 한자 연결 단계도 같은 모양으로 올린다."""
+    return {
+        **word_input(word),
+        "kanji": [
+            {"char": char,
+             "on": [reading for kind, reading, _ in readings.get(char, []) if kind == "음"],
+             "kun": [reading for kind, reading, _ in readings.get(char, []) if kind == "훈"]}
+            for char in word.surface if is_kanji(char)
+        ],
+    }
+
+
+def kanji_meaning_row(char: str, dictionary: dict[str, KanjiEntry], words: list[dict[str, Any]]) -> dict[str, Any]:
+    """kanji_meaning의 입력에 드는 한자 하나."""
+    return {"char": char, "korean": dictionary[char].korean if char in dictionary else [], "words": words}
+
+
+def prune_words(task: Task, dropped: set[int]) -> bool:
+    """대기 중인 작업(check_words, reading_type)에서 단어를 뺀다. 남은 것이 없으면 False다."""
+    target = task.target or {}
+    ids = target.get("word", [])
+    if dropped.isdisjoint(ids):
+        return True
+    kept = [(word_id, row) for word_id, row in zip(ids, task.input["words"]) if word_id not in dropped]
+    if not kept:
+        return False
+    task.target = {**target, "word": [word_id for word_id, _ in kept]}
+    task.input = {**task.input, "words": number_words([row for _, row in kept])}
+    if task.kind == "check_words" and "cards" in task.input:
+        # 단어가 모두 빠진 카드는 뺀다.
+        task.input, task.target = pack_checks(check_groups(task))
+    return True
+
+
+def prune_kanji(task: Task, dropped: set[str]) -> bool:
+    """대기 중인 kanji_meaning에서 한자를 뺀다. 남은 것이 없으면 False다."""
+    kept = [row for row in task.input["kanji"] if row["char"] not in dropped]
+    if len(kept) == len(task.input["kanji"]):
+        return True
+    if not kept:
+        return False
+    task.target = {"kanji": [row["char"] for row in kept]}
+    task.input = {**task.input, "kanji": kept}
+    return True
+
+
+def meaning_words(
+    session: Session, words: dict[WordKey, Word], changed: list[ImportedWord],
+    provisional: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    result: dict[str, list[dict[str, Any]]] = {char: [] for char in provisional}
+    saved = {item.word.id: item.glosses for item in changed}
+    for (surface, _), word in words.items():
+        for char in dict.fromkeys(surface):
+            if char not in result or len(result[char]) == MEANING_WORDS:
+                continue
+            if word.id not in saved:
+                saved[word.id] = list(session.scalars(
+                    select(WordGloss.gloss).where(WordGloss.word_id == word.id)
+                    .order_by(WordGloss.position, WordGloss.id)
+                ))
+            result[char].append({**word_input(word), "glosses": saved[word.id]})
+    return result
+
+
+def enqueue_tasks(
+    session: Session, run: Run, words: dict[WordKey, Word], changed: list[ImportedWord],
+    unknown: list[ImportedWord], reading_changed: set[int], kanji: dict[str, Kanji],
+    readings: dict[str, list[Reading]], dictionary: dict[str, KanjiEntry], report: ImportReport,
+) -> None:
+    pending: dict[tuple[str, str | int | None], list[Task]] = defaultdict(list)
+    changed_ids = {item.word.id for item in changed}
+    removed_words: set[int] = set()
+    queued_words: set[int] = set()
+    deleted = False
+
+    def remove(task: Task) -> None:
+        nonlocal deleted
+        session.delete(task)
+        deleted = True
+        removed_words.update((task.target or {}).get("word", []))
+
+    def cancel(kind: str, key: str | int) -> list[Task]:
+        tasks = pending.pop((kind, key), [])
+        for task in tasks:
+            remove(task)
+        return tasks
+
+    def queue(kind: str, payload: dict[str, Any], target: dict[str, list]) -> None:
+        session.add(Task(kind=kind, input=payload, target=target, status="대기", origin="넣기", run=run))
+        report.tasks[kind] += 1
+        queued_words.update(target.get("word", []))
+
+    # 대기 중인 check_words에 든 카드. 그 카드에 새로 묻는 단어가 있으면 그 카드만 꺼내 새 줄과 잇는다.
+    checking: dict[CardKey, list[Task]] = defaultdict(list)
+
+    # 대기 중인 작업을 지금의 노트에 맞춘다. 묶음에서는 해당하는 단어나 한자만 뺀다.
+    settled: set[int] = set()
+    if reading_changed:
+        unresolved = set(session.scalars(select(WordKanji.word_id).where(
+            WordKanji.word_id.in_(reading_changed), WordKanji.reading_type == "모름",
+        )))
+        settled = reading_changed - unresolved
+    reading_dropped = settled | {item.word.id for item in unknown}
+    kanji_dropped = {*report.promoted_kanji, *report.provisional_kanji}
+
+    # 화면 입력이 올린 작업은 건드리지 않는다. 지우면 그 단어의 단계가 넘어가지 못한다.
+    for task in session.scalars(select(Task).where(
+        Task.status == "대기", Task.kind.in_(report.tasks), Task.origin == "넣기",
+    ).order_by(Task.id)):
+        before = set((task.target or {}).get("word", []))
+        if task.kind == "check_words":
+            kept = prune_words(task, changed_ids)
+        elif task.kind == "reading_type":
+            kept = prune_words(task, reading_dropped)
+        elif task.kind == "kanji_meaning":
+            kept = prune_kanji(task, kanji_dropped)
+        else:
+            kept = True
+        if not kept:
+            remove(task)
+            continue
+        if task.kind == "reading_type":
+            removed_words.update(before - set(task.target["word"]))
+        if task.kind == "check_words":
+            for card, _, _ in check_groups(task):
+                checking[card_key(card)].append(task)
+            continue
+        pending[task.kind, task_key(task)].append(task)
+
+    for word_id in changed_ids:
+        cancel("merge_glosses", word_id)
+
+    by_source: dict[str, list[ImportedWord]] = defaultdict(list)
+    for item in changed:
+        by_source[next(iter(item.sources))].append(item)
+
+    # 새로 묻는 카드. 같은 카드가 대기 중인 작업에 있으면 그 작업에서 그 카드만 꺼내 앞의 줄로 잇는다.
+    # 함께 묶였던 다른 카드는 그 작업에 남는다. 카드가 모두 빠진 작업은 지운다.
+    groups: dict[CardKey, CheckGroup] = {}
+    for name, items in by_source.items():
+        source = items[0].sources[name]
+        # 어휘 노트는 파일 이름(`시간`), 표현 노트는 폴더까지 붙인 이름(`표현/문형`)으로 카드를 가른다.
+        note = source.name if source.expression else source.filename
+        card = {"kanji": {"char": name, "meaning": kanji[name].meaning}} if source.card \
+            else {"kanji": None, "note": note}
+        key = card_key(card)
+        ids, rows = [item.word.id for item in items], check_words_input(items)
+        older_ids: list[int] = []
+        older_rows: list[dict[str, Any]] = []
+        for task in sorted(checking.get(key, []), key=lambda task: task.id):
+            kept = []
+            for older, older_group_ids, older_group_rows in check_groups(task):
+                if card_key(older) == key:
+                    older_ids += older_group_ids
+                    older_rows += older_group_rows
+                else:
+                    kept.append((older, older_group_ids, older_group_rows))
+            if kept:
+                task.input, task.target = pack_checks(kept)
+            else:
+                remove(task)
+        groups[key] = (card, older_ids + ids, older_rows + rows)
+    for chunk in batched(groups.values(), CHECK_WORDS_BATCH):
+        queue("check_words", *pack_checks(list(chunk)))
+
+    for items in batched(unknown, READING_TYPE_BATCH):
+        rows = [reading_type_row(item.word, readings) for item in items]
+        queue("reading_type", {"words": number_words(rows)}, {"word": [item.word.id for item in items]})
+
+    for item in changed:
+        word = item.word
+        glosses = {source.name: source.glosses for source in item.sources.values()}
+        glosses = {name: values for name, values in glosses.items() if values}
+        keys = {frozenset(map(make_gloss_key, values)) for values in glosses.values()}
+        if len(keys) > 1:
+            payload = {"word": word_input(word), "sources": [
+                {"card": name, "glosses": values} for name, values in glosses.items()
+            ]}
+            queue("merge_glosses", payload, {"word": [word.id]})
+
+    if report.provisional_kanji:
+        examples = meaning_words(session, words, changed, report.provisional_kanji)
+        for chars in batched(report.provisional_kanji, KANJI_MEANING_BATCH):
+            rows = [kanji_meaning_row(char, dictionary, examples[char]) for char in chars]
+            queue("kanji_meaning", {"kanji": rows}, {"kanji": list(chars)})
+
+    for item in changed:
+        item.word.agent_done = item.word.id not in queued_words
+
+    affected = removed_words - changed_ids - queued_words
+    if affected:
+        for target in session.scalars(select(Task.target).where(*HOLDING_TASKS)):
+            affected.difference_update((target or {}).get("word", []))
+        for word in session.scalars(select(Word).where(Word.id.in_(affected))):
+            word.agent_done = True
+
+    if deleted:
+        close_finished_runs(session)

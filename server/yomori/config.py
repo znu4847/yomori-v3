@@ -1,0 +1,44 @@
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path
+    host: str
+    port: int
+    notes_dir: Path
+    token_limit: int = 10_000_000
+    token_pause_at: int = 5_000_000
+    # 임시 한자의 음훈을 상용한자표와 에이전트로 채우는가(35). 원래 규칙은 채우지 않는 것이고,
+    # znu가 2026-12-05에 시험을 앞두고 임시로 풀었다. 끄면 새로 올리지도 넣지도 않는다.
+    provisional_readings: bool = True
+
+    @property
+    def database_path(self) -> Path:
+        return self.data_dir / "yomori.sqlite3"
+
+    @property
+    def dictionary_path(self) -> Path:
+        return self.data_dir / "jmdict.sqlite3"
+
+    @property
+    def dictionary_source_dir(self) -> Path:
+        return self.data_dir / "jmdict"
+
+
+def get_settings() -> Settings:
+    data_dir = Path(os.environ.get("YOMORI_DATA_DIR", DEFAULT_DATA_DIR)).expanduser().resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return Settings(
+        data_dir=data_dir,
+        host=os.environ.get("YOMORI_HOST", "127.0.0.1"),
+        port=int(os.environ.get("YOMORI_PORT", "8710")),
+        notes_dir=Path(os.environ.get("YOMORI_NOTES_DIR", data_dir / "notes" / "N1")).expanduser().resolve(),
+        token_limit=int(os.environ.get("YOMORI_TOKEN_LIMIT", "10000000")),
+        token_pause_at=int(os.environ.get("YOMORI_TOKEN_PAUSE_AT", "5000000")),
+        provisional_readings=os.environ.get("YOMORI_PROVISIONAL_READINGS", "1") != "0",
+    )

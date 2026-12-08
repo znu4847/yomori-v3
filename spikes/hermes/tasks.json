@@ -1,0 +1,10 @@
+[
+  { "id": 1, "kind": "write_gloss",
+    "input": { "surface": "懸念", "reading": "けねん", "pos": ["명사", "する동사"],
+               "senses": [ { "en": ["worry", "fear", "anxiety", "concern"] } ] } },
+  { "id": 2, "kind": "write_gloss",
+    "input": { "surface": "工面", "reading": "くめん", "pos": ["명사", "する동사"],
+               "senses": [ { "en": ["contrivance", "managing (to raise money)", "raising (money)"] },
+                           { "en": ["(one's) financial condition", "pecuniary circumstances"] } ] } },
+  { "id": 3, "kind": "verify_word", "input": { "surface": "蛙化現象" } }
+]

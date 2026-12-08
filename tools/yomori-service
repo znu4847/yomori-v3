@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""yomori-service: 서버, 작업꾼, 화면을 사용자 단위의 systemd 서비스로 띄워 둔다.
+
+    tools/yomori-service install     단위 파일 셋을 ~/.config/systemd/user/에 놓고 켜질 때 뜨게 한다. 띄우지는 않는다
+    tools/yomori-service deploy      올린다. 빌드, 멈춤, 백업, 마이그레이션, 다시 띄우기, 살아 있는지 보기
+    tools/yomori-service status      셋이 떠 있는지, 서버와 화면이 답하는지 본다
+    tools/yomori-service uninstall   멈추고 단위 파일을 지운다
+
+Ubuntu에서 돈다. 파이썬 표준 라이브러리만 쓴다. 쓰는 법은 README의 "띄워 두기"에 있다.
+
+지키는 것
+- sudo를 쓰지 않는다. `systemctl --user`로 자기 단위 셋만 다룬다.
+- 경로와 주소는 환경 파일(~/.config/yomori/env)에서 읽는다. 단위 파일의 본은 `deploy/`에 있다.
+- 이 명령이 든 체크아웃만 다룬다. 환경 파일의 YOMORI_ROOT가 다른 곳이면 하지 않는다.
+- 올릴 때: 빌드와 코드 읽기는 서버가 떠 있는 채로 먼저 해 본다. 안 되면 아무것도 멈추지 않는다.
+  서버를 멈춘 뒤에 단어장을 백업하고, 백업이 안 되면 더 가지 않는다.
+  마이그레이션이 안 되면 단어장을 방금의 백업으로 되돌린다.
+  멈춘 뒤로는 무엇으로 그만두든(실패, Ctrl-C, ssh가 끊김) 셋을 다시 띄우고 끝난다.
+- `--name`을 주면 단위와 환경 파일의 이름 끝에 붙는다(yomori-server-test.service, env-test). 시험해 볼 때 쓴다.
+"""
+import argparse
+import os
+import re
+import shutil
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+REPO = Path(__file__).resolve().parents[1]
+UNIT_SOURCE = REPO / "deploy"
+CONFIG = Path.home() / ".config"
+ROLES = ("server", "worker", "web")
+KEEP_BACKUPS = 10
+BACKUP_NAME = re.compile(r"^yomori-\d{8}-\d{6}\.sqlite3$")
+
+
+class Failed(Exception):
+    """더 가지 못하는 까닭. 글 그대로 보여 주고 1로 끝난다."""
+
+
+class Target:
+    """이름 하나가 가리키는 단위 셋과 환경 파일. 이름이 없으면 실제 것이다."""
+
+    def __init__(self, name: str) -> None:
+        self.suffix = f"-{name}" if name else ""
+        self.env_file = CONFIG / "yomori" / f"env{self.suffix}"
+        self.unit_dir = CONFIG / "systemd" / "user"
+        self.units = {role: f"yomori-{role}{self.suffix}.service" for role in ROLES}
+
+
+def read_env(target: Target) -> dict[str, str]:
+    path = target.env_file
+    if not path.is_file():
+        raise Failed(f"환경 파일이 없다: {path}\n  {UNIT_SOURCE / 'env.example'}를 그 자리에 복사하고 값을 맞춘다")
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip()
+    for key in ("YOMORI_ROOT", "YOMORI_DATA_DIR", "PATH"):
+        if not values.get(key):
+            raise Failed(f"환경 파일에 {key}가 없다: {path}")
+    if Path(values["YOMORI_ROOT"]).resolve() != REPO:
+        raise Failed(
+            f"환경 파일의 YOMORI_ROOT({values['YOMORI_ROOT']})가 이 명령이 든 체크아웃({REPO})이 아니다.\n"
+            f"  그 체크아웃의 tools/yomori-service를 돌리거나, 시험이면 --name으로 다른 환경 파일을 쓴다"
+        )
+    return values
+
+
+def say(text: str = "") -> None:
+    """적는다. 적을 곳이 사라졌어도(ssh가 끊겼을 때) 하던 일을 그만두지 않는다."""
+    try:
+        print(text, flush=True)
+    except OSError:
+        pass
+
+
+def systemctl(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(["systemctl", "--user", *args], text=True, capture_output=True)
+    if check and result.returncode != 0:
+        raise Failed(f"systemctl --user {' '.join(args)}가 {result.returncode}로 끝났다: {result.stderr.strip()}")
+    return result
+
+
+def run(command: list, cwd: Path, env: dict[str, str]) -> None:
+    result = subprocess.run([str(part) for part in command], cwd=cwd, env=env)
+    if result.returncode != 0:
+        raise Failed(f"`{' '.join(str(part) for part in command)}`가 {result.returncode}로 끝났다")
+
+
+def fetch(url: str, wait: float) -> tuple[bool, str]:
+    """200으로 답할 때까지 기다린다. (답했는가, 답의 글이나 안 된 까닭)"""
+    until = time.monotonic() + wait
+    while True:
+        try:
+            with urlopen(url, timeout=5) as response:
+                return True, response.read().decode("utf-8", errors="replace")
+        except HTTPError as error:
+            reason = f"{error.code}로 답했다"
+        except OSError as error:
+            reason = f"닿지 않는다({error})"
+        if time.monotonic() >= until:
+            return False, reason
+        time.sleep(1)
+
+
+def listening(host: str, port: str) -> bool:
+    try:
+        with socket.create_connection((host, int(port)), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def alive(target: Target, env: dict[str, str], wait: float) -> bool:
+    """서버와 화면이 답하는지, 단위 셋이 떠 있는지 보고 한 줄씩 적는다."""
+    api = f"http://{env.get('YOMORI_HOST', '127.0.0.1')}:{env.get('YOMORI_PORT', '8710')}"
+    web = f"http://{env.get('YOMORI_WEB_HOST', '127.0.0.1')}:{env.get('YOMORI_WEB_PORT', '8711')}"
+    good = True
+    status = ""
+    for label, url in (
+        ("서버가 답한다", f"{api}/api/status"),
+        ("화면이 답한다", f"{web}/"),
+        ("화면이 /api를 서버로 넘긴다", f"{web}/api/status"),
+    ):
+        answered, text = fetch(url, wait)
+        print(f"  {'OK  ' if answered else 'FAIL'} {label}: {url}{'' if answered else ' — ' + text}")
+        good = good and answered
+        if answered and url.startswith(api):
+            status = text.strip()
+    if wait:
+        # 뜨자마자 죽는 것(예: hermes를 찾지 못한 작업꾼)을 떠 있다고 적지 않게 잠깐 둔다.
+        time.sleep(3)
+    for role, unit in target.units.items():
+        state = systemctl("is-active", unit, check=False).stdout.strip() or "unknown"
+        print(f"  {'OK  ' if state == 'active' else 'FAIL'} {unit}: {state}")
+        good = good and state == "active"
+    if status:
+        print(f"  /api/status: {status}")
+    return good
+
+
+def back_up(database: Path, folder: Path) -> Path:
+    """단어장을 날짜와 시각의 이름으로 베끼고, 온전한지 본 뒤, 오래된 것을 지워 열 개만 남긴다. 서버가 멈춰 있을 때 부른다."""
+    folder.mkdir(parents=True, exist_ok=True)
+    final = folder / f"yomori-{time.strftime('%Y%m%d-%H%M%S')}.sqlite3"
+    partial = final.with_name(final.name + ".partial")
+    partial.unlink(missing_ok=True)
+    source = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)
+    copy = sqlite3.connect(partial)
+    try:
+        source.backup(copy)
+        verdict = copy.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        copy.close()
+        source.close()
+    if verdict != "ok":
+        raise Failed(f"백업한 단어장이 온전하지 않다({verdict}): {partial}")
+    partial.rename(final)
+    print(f"  백업: {final} ({final.stat().st_size:,}바이트)")
+    kept = sorted(path for path in folder.iterdir() if BACKUP_NAME.match(path.name))
+    for old in kept[:-KEEP_BACKUPS]:
+        old.unlink()
+        print(f"  오래된 백업을 지웠다: {old.name}")
+    return final
+
+
+def restore(database: Path, backup: Path) -> None:
+    """마이그레이션이 도중에 멈춘 단어장을 치우고 방금의 백업으로 되돌린다. 서버가 멈춰 있을 때 부른다."""
+    aside = backup.with_name(backup.name.replace("yomori-", "failed-", 1))
+    # 베끼기를 먼저 한다. 베끼다 안 되면 단어장은 멈춘 그대로 제자리에 남는다.
+    ready = Path(f"{database}.restoring")
+    shutil.copy2(backup, ready)
+    # SQLite가 곁에 둔 파일을 남겨 두면 되돌린 단어장에 그것을 적용하려 든다. 함께 치운다.
+    for tail in ("", "-journal", "-wal", "-shm"):
+        piece = Path(f"{database}{tail}")
+        if piece.exists():
+            piece.rename(Path(f"{aside}{tail}"))
+    ready.rename(database)
+    say(f"  단어장을 백업으로 되돌렸다: {backup.name}. 멈춘 것은 {aside.name}로 치워 두었다")
+
+
+def install(target: Target) -> int:
+    read_env(target)
+    target.unit_dir.mkdir(parents=True, exist_ok=True)
+    for role, unit in target.units.items():
+        text = (UNIT_SOURCE / f"yomori-{role}.service").read_text(encoding="utf-8")
+        (target.unit_dir / unit).write_text(text.replace("@SUFFIX@", target.suffix), encoding="utf-8")
+        print(f"놓았다: {target.unit_dir / unit}")
+    systemctl("daemon-reload")
+    systemctl("enable", *target.units.values())
+    print("기기가 켜질 때 뜨게 했다. 지금 띄우지는 않았다. 떠 있던 것은 그대로다")
+    print(f"띄우려면: {Path(sys.argv[0])} deploy{' --name ' + target.suffix[1:] if target.suffix else ''}")
+    return 0
+
+
+def uninstall(target: Target) -> int:
+    if target.env_file.is_file():
+        read_env(target)  # 다른 체크아웃이 띄운 것이면 여기서 멈춘다
+    present = {role: unit for role, unit in target.units.items() if (target.unit_dir / unit).is_file()}
+    if not present:
+        print("놓인 단위 파일이 없다")
+    if "worker" in present:
+        print("작업꾼을 멈춘다. 하던 작업이 있으면 끝날 때까지 기다린다")
+        systemctl("stop", present["worker"])
+    if present:
+        systemctl("disable", "--now", *present.values())
+    for unit in present.values():
+        (target.unit_dir / unit).unlink()
+        print(f"지웠다: {target.unit_dir / unit}")
+    systemctl("daemon-reload")
+    systemctl("reset-failed", *target.units.values(), check=False)
+    if target.env_file.exists():
+        print(f"환경 파일은 남겨 두었다: {target.env_file}")
+    return 0
+
+
+def deploy(target: Target) -> int:
+    env = read_env(target)
+    run_env = {**os.environ, **env}
+    server, web = REPO / "server", REPO / "web"
+    python, alembic = server / ".venv" / "bin" / "python", server / ".venv" / "bin" / "alembic"
+    data = Path(env["YOMORI_DATA_DIR"])
+    database = data / "yomori.sqlite3"
+    dist = web / "dist"
+    # 새 화면은 여기에 빌드해 두었다가 서버를 올릴 때 web/dist와 바꾼다. 빌드가 안 되면 쓰던 화면이 그대로 남는다.
+    built = web / "node_modules" / ".cache" / "yomori-dist"
+    names = ["준비 보기", "서버의 코드 읽어 보기", "화면 빌드", "작업꾼과 서버 멈추기", "단어장 백업",
+             "마이그레이션", "화면 바꾸기", "띄우기", "살아 있는지 보기"]
+    at = 0
+
+    def step() -> None:
+        nonlocal at
+        at += 1
+        say(f"[{at}/{len(names)}] {names[at - 1]}")
+
+    try:
+        step()
+        for unit in target.units.values():
+            if not (target.unit_dir / unit).is_file():
+                raise Failed(f"단위 파일이 없다: {target.unit_dir / unit}. install을 먼저 한다")
+        for path, hint in (
+            (python, "README의 '서버'대로 가상 환경을 만든다"),
+            (alembic, "README의 '서버'대로 가상 환경을 만든다"),
+            (web / "node_modules" / "vite" / "bin" / "vite.js", "web/에서 npm install을 한다"),
+            (database, "단어장이 있는 폴더인지 YOMORI_DATA_DIR를 본다"),
+        ):
+            if not path.is_file():
+                raise Failed(f"없다: {path}. {hint}")
+        npm = shutil.which("npm", path=env["PATH"])
+        if npm is None or shutil.which("node", path=env["PATH"]) is None:
+            raise Failed(f"환경 파일의 PATH에서 node와 npm을 찾지 못했다: {env['PATH']}")
+        # 단위가 꺼져 있는데 그 포트가 열려 있으면 손으로 띄운 것이 있다.
+        # 그대로 가면 떠 있는 서버 밑에서 단어장을 백업하고 고치게 된다.
+        for role, host, port in (
+            ("server", env.get("YOMORI_HOST", "127.0.0.1"), env.get("YOMORI_PORT", "8710")),
+            ("web", env.get("YOMORI_WEB_HOST", "127.0.0.1"), env.get("YOMORI_WEB_PORT", "8711")),
+        ):
+            unit = target.units[role]
+            if systemctl("is-active", unit, check=False).stdout.strip() != "active" and listening(host, port):
+                raise Failed(f"{unit}는 꺼져 있는데 {host}:{port}에 무엇이 떠 있다. 손으로 띄운 것이면 내리고 다시 한다")
+
+        step()
+        run([python, "-c", "import yomori.main"], server, run_env)
+
+        step()
+        shutil.rmtree(built, ignore_errors=True)
+        run([npm, "run", "build", "--", "--outDir", built], web, run_env)
+        if not (built / "index.html").is_file():
+            raise Failed(f"빌드한 화면에 index.html이 없다: {built}")
+    except Failed as error:
+        print(f"\n{names[at - 1]}에서 멈췄다: {error}")
+        print("아무것도 멈추거나 바꾸지 않았다. 떠 있던 것은 그대로다")
+        return 1
+
+    def interrupted(number: int, _frame) -> None:
+        raise KeyboardInterrupt(signal.Signals(number).name)
+
+    def hold() -> None:
+        # 되돌리고 다시 띄우는 동안에는 Ctrl-C를 받거나 ssh가 끊겨도 그만두지 않는다.
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
+
+    # 여기서부터는 무엇으로 멈추든(실패, Ctrl-C, ssh가 끊김, 죽으라는 신호) 셋을 다시 띄우고 끝난다.
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    failure = None
+    try:
+        step()
+        say("  하던 작업이 있으면 작업꾼이 그것을 끝낼 때까지 기다린다")
+        systemctl("stop", target.units["worker"])
+        systemctl("stop", target.units["server"])
+
+        step()
+        backup = back_up(database, data / "backups")
+
+        step()
+        try:
+            run([alembic, "upgrade", "head"], server, run_env)
+        except BaseException:
+            hold()
+            try:
+                restore(database, backup)
+            except OSError as error:
+                say(f"  단어장을 백업으로 되돌리지 못했다({error}). 마이그레이션이 멈춘 그대로다. 백업은 {backup}")
+            raise
+
+        step()
+        systemctl("stop", target.units["web"])
+        old = built.with_name("yomori-dist-old")
+        shutil.rmtree(old, ignore_errors=True)
+        if dist.exists():
+            dist.rename(old)
+        built.rename(dist)
+        shutil.rmtree(old, ignore_errors=True)
+
+        step()
+        # 서버가 답한 뒤에 작업꾼을 띄운다. 함께 띄우면 작업꾼의 첫 요청이 닿지 않아 30초를 쉰다.
+        systemctl("start", target.units["server"], target.units["web"])
+        fetch(f"http://{env.get('YOMORI_HOST', '127.0.0.1')}:{env.get('YOMORI_PORT', '8710')}/api/status", wait=30)
+        systemctl("start", target.units["worker"])
+    except BaseException as error:
+        # 다시 띄우는 것이 먼저다. 알리는 것은 그 뒤에 한다.
+        hold()
+        failure = error
+        systemctl("start", *target.units.values(), check=False)
+    if failure is not None:
+        shutil.rmtree(built, ignore_errors=True)
+        say(f"\n{names[at - 1]}에서 멈췄다: {str(failure) or type(failure).__name__}")
+        say("올리지 못했다. 셋을 다시 띄웠다")
+        try:
+            alive(target, env, wait=30)
+        except OSError:
+            pass
+        return 1
+
+    step()
+    if not alive(target, env, wait=30):
+        print(f"\n올렸지만 살아 있지 않은 것이 있다. journalctl --user -u {target.units['server']} -n 50 으로 본다")
+        return 1
+    print("\n올렸다")
+    return 0
+
+
+def status(target: Target) -> int:
+    return 0 if alive(target, read_env(target), wait=0) else 1
+
+
+def name_of(text: str) -> str:
+    if not re.fullmatch(r"[a-z0-9]+", text):
+        raise argparse.ArgumentTypeError("영어 소문자와 숫자만 쓴다")
+    return text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="yomori를 사용자 단위의 systemd 서비스로 띄워 둔다")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, text in (
+        ("install", "단위 파일 셋을 놓고 켜질 때 뜨게 한다"), ("deploy", "올린다"),
+        ("status", "살아 있는지 본다"), ("uninstall", "멈추고 단위 파일을 지운다"),
+    ):
+        command = commands.add_parser(name, help=text)
+        command.add_argument("--name", type=name_of, help="단위와 환경 파일의 이름 끝에 붙는 이름. 시험할 때 쓴다")
+    args = parser.parse_args()
+    try:
+        return {"install": install, "deploy": deploy, "status": status, "uninstall": uninstall}[args.command](
+            Target(args.name or "")
+        )
+    except Failed as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

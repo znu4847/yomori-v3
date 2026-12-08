@@ -1,0 +1,246 @@
+"""작업꾼. 큐에서 작업을 하나씩 받아 Hermes를 한 번 부르고 결과를 돌려준다.
+
+    python -m yomori.worker
+
+서버와 따로 돈다. 실제 단어장의 작업꾼은 사용자 서비스 `yomori-worker`로 떠 있다(`deploy/`, README의 "띄워 두기").
+시험할 때는 손으로 띄운다. Ctrl-C나 SIGTERM으로 내리면 하던 작업은 끝내고 내려간다.
+`specs/api.md`의 "누가 부르는가"를 따른다.
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from yomori.agent.prompts import INSTRUCTIONS, PROVIDER, build_prompt, model, reasoning, toolset
+
+Post = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
+# Hermes가 호출마다 늘 싣는 글의 토큰(어림). 죽인 호출이 쓴 양을 어림할 때 쓴다.
+HERMES_FIXED_TOKENS = 2500
+# Hermes가 잇달아 이만큼 안 되면(0이 아닌 종료, 시간 초과) 작업꾼이 내려간다.
+# 한도가 떨어졌거나 모델에 닿지 않는 동안 큐의 작업이 모두 세 번씩 실패로 굳는 것을 막는다.
+MAX_HERMES_FAILURES = 3
+
+
+def estimate_tokens(prompt: str) -> int:
+    """시간 안에 끝나지 않아 죽인 호출이 쓴 토큰의 어림.
+
+    죽은 Hermes는 사용량 기록을 남기지 않는다(2026-11-29에 SIGKILL, SIGTERM, SIGINT로 확인).
+    보낸 글은 이미 모델에 갔으므로 0으로 세지 않는다. 글자 하나를 토큰 하나로 쳐서 넉넉하게 센다.
+    실제로는 한글과 가나가 섞인 글 3,900자가 1,800 토큰쯤이었다.
+    """
+    return HERMES_FIXED_TOKENS + len(prompt)
+
+
+# 결과를 보냈는데 서버에 닿지 않을 때 다시 보내는 횟수와 그 사이의 쉼(초).
+# 서버를 내렸다 올리는 동안 끝난 작업의 결과와 토큰을 버리지 않으려는 것이다.
+RESEND_TIMES = 6
+RESEND_WAIT = 10
+
+
+class Stop:
+    """내려가라는 신호를 받았는가. 신호 처리기가 부르므로 잠금을 쓰지 않는다."""
+
+    def __init__(self) -> None:
+        self.asked = False
+
+    def set(self) -> None:
+        self.asked = True
+
+    def is_set(self) -> bool:
+        return self.asked
+
+    def wait(self, seconds: float) -> None:
+        until = time.monotonic() + seconds
+        while not self.asked and (left := until - time.monotonic()) > 0:
+            time.sleep(min(left, 0.5))
+
+
+@dataclass
+class HermesRun:
+    returncode: int | None  # 시간 안에 끝나지 않아 죽였으면 None
+    stdout: str
+    stderr: str
+    tokens: int
+    seconds: float
+
+
+def read_tokens(usage_file: Path) -> int:
+    try:
+        usage = json.loads(usage_file.read_text(encoding="utf-8"))
+        return int(usage["total_including_auxiliary"]["total_tokens"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
+def run_hermes(hermes: str, prompt: str, kind: str, timeout: float) -> HermesRun:
+    # 빈 폴더에서 부른다. Hermes의 설정은 바꾸지 않고 필요한 것은 인자로 준다.
+    with tempfile.TemporaryDirectory(prefix="yomori-worker-") as directory:
+        usage_file = Path(directory) / "usage.json"
+        command = [
+            hermes, "-z", prompt, "-m", model(kind), "--provider", PROVIDER,
+            "-t", toolset(kind), "--ignore-rules", "--usage-file", str(usage_file),
+        ]
+        if level := reasoning(kind):
+            command += ["--reasoning", level]
+        started = time.monotonic()
+        # 따로 떼어 띄운다. 작업꾼이 Ctrl-C를 받아도 하던 호출은 끝까지 간다.
+        process = subprocess.Popen(
+            command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", start_new_session=True,
+        )
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+            returncode = process.returncode
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            stdout, stderr = process.communicate()
+            returncode = None
+        return HermesRun(returncode, stdout, stderr, read_tokens(usage_file), time.monotonic() - started)
+
+
+def http_post(server: str) -> Post:
+    def post(path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        request = Request(
+            f"{server.rstrip('/')}/api/agent/tasks/{path}", data=data,
+            headers={"Content-Type": "application/json; charset=utf-8"},
+        )
+        try:
+            with urlopen(request, timeout=60) as response:
+                return response.status, json.load(response)
+        except HTTPError as error:
+            with error:
+                try:
+                    return error.code, json.load(error)
+                except ValueError:
+                    return error.code, {"message": str(error.reason)}
+        except OSError as error:
+            # 서버가 내려가 있다. 작업꾼은 죽지 않고 기다렸다가 다시 부른다.
+            return 0, {"message": f"서버에 닿지 않는다: {error}"}
+    return post
+
+
+def deliver(post: Post, path: str, body: dict[str, Any], wait: Callable[[float], None]) -> tuple[int, dict[str, Any]]:
+    """결과나 실패를 보낸다. 서버에 닿지 않으면 쉬었다가 몇 번 다시 보낸다."""
+    status, answer = post(path, body)
+    for _ in range(RESEND_TIMES):
+        if status != 0:
+            break
+        wait(RESEND_WAIT)
+        status, answer = post(path, body)
+    return status, answer
+
+
+def handle(
+    task: dict[str, Any], post: Post, hermes: str, timeout: float, wait: Callable[[float], None] = time.sleep,
+) -> tuple[str, bool]:
+    """작업 하나를 처리한다. 무슨 일이 있었는지 한 줄과, Hermes가 답을 냈는가를 돌려준다."""
+    task_id, kind = task["id"], task["kind"]
+    if kind not in INSTRUCTIONS:
+        post(f"{task_id}/fail", {"reason": f"지시문이 없는 종류다: {kind}", "tokens": 0, "retry": False})
+        return f"#{task_id} {kind} 실패: 지시문이 없는 종류다", True
+
+    prompt = build_prompt(kind, task["input"])
+    run = run_hermes(hermes, prompt, kind, timeout)
+    if run.returncode is None and run.tokens == 0:
+        run.tokens = estimate_tokens(prompt)
+    label = f"#{task_id} {kind} {run.seconds:.1f}초 tokens={run.tokens}"
+    reason = None
+    if run.returncode is None:
+        reason = f"Hermes가 {timeout:.0f}초 안에 끝나지 않아 멈췄다. 토큰은 어림이다"
+    elif run.returncode != 0:
+        tail = " ".join(run.stderr.split())[-200:]
+        reason = f"Hermes가 {run.returncode}로 끝났다. {tail}".strip()
+    else:
+        try:
+            output = json.loads(run.stdout)
+        except ValueError:
+            reason = "답이 JSON이 아니다: " + " ".join(run.stdout.split())[:200]
+    if reason is not None:
+        status, body = deliver(post, f"{task_id}/fail", {"reason": reason, "tokens": run.tokens, "retry": True}, wait)
+        return f"{label} 실패({body.get('status', status)}): {reason}", run.returncode == 0
+
+    status, body = deliver(post, f"{task_id}/result", {"output": output, "tokens": run.tokens}, wait)
+    if status == 200:
+        return f"{label} 끝남", True
+    return f"{label} 돌려보냄({status}): {body.get('message', '')}", True
+
+
+def work(
+    post: Post, hermes: str, timeout: float, stop: Stop, *,
+    kinds: list[str] | None = None, max_tasks: int | None = None, until_empty: bool = False,
+    log: Callable[[str], None] = print,
+) -> int:
+    done = failures = 0
+    while not stop.is_set() and (max_tasks is None or done < max_tasks):
+        status, claim = post("claim", {"kinds": kinds} if kinds else {})
+        if status != 200:
+            log(f"claim이 {status}로 답했다: {claim.get('message', '')}")
+            stop.wait(30)
+            continue
+        task = claim["task"]
+        if task is None:
+            if until_empty:
+                log(f"받을 작업이 없다({claim['reason']})")
+                break
+            stop.wait(claim["wait_seconds"])
+            continue
+        line, answered = handle(task, post, hermes, timeout)
+        log(line)
+        done += 1
+        failures = 0 if answered else failures + 1
+        if failures == MAX_HERMES_FAILURES:
+            log(f"Hermes가 잇달아 {failures}번 안 됐다. 까닭을 보고 다시 띄운다")
+            break
+    return done
+
+
+def main() -> None:
+    host = os.environ.get("YOMORI_HOST", "127.0.0.1")
+    port = os.environ.get("YOMORI_PORT", "8710")
+    parser = argparse.ArgumentParser(description="큐의 작업을 Hermes로 처리하는 작업꾼")
+    parser.add_argument("--server", default=f"http://{host}:{port}", help="서버의 주소")
+    parser.add_argument("--hermes", default=os.environ.get("YOMORI_HERMES_BIN", "hermes"), help="hermes 실행 파일")
+    parser.add_argument(
+        "--timeout", type=float, default=float(os.environ.get("YOMORI_HERMES_TIMEOUT", "300")),
+        help="Hermes 한 번을 기다리는 초. 서버가 작업을 되돌리는 10분보다 짧아야 한다",
+    )
+    parser.add_argument("--kinds", help="이 종류의 작업만 받는다. 쉼표로 잇는다")
+    parser.add_argument("--max-tasks", type=int, help="이만큼 처리하고 내려간다")
+    parser.add_argument("--until-empty", action="store_true", help="받을 작업이 없으면 내려간다")
+    args = parser.parse_args()
+    if not 0 < args.timeout < 600:
+        parser.error("--timeout은 600초보다 짧아야 한다")
+    if shutil.which(args.hermes) is None:
+        parser.error(f"hermes를 찾지 못했다: {args.hermes}. --hermes나 YOMORI_HERMES_BIN으로 자리를 준다")
+
+    stop = Stop()
+
+    def ask_to_stop(_signal, _frame) -> None:
+        # 처리기 안에서는 잠금을 잡는 것(print, threading)을 부르지 않는다.
+        os.write(1, "하던 작업을 끝내고 내려간다\n".encode())
+        stop.set()
+
+    signal.signal(signal.SIGINT, ask_to_stop)
+    signal.signal(signal.SIGTERM, ask_to_stop)
+    kinds = [kind for kind in args.kinds.split(",") if kind] if args.kinds else None
+    done = work(
+        http_post(args.server), args.hermes, args.timeout, stop,
+        kinds=kinds, max_tasks=args.max_tasks, until_empty=args.until_empty,
+        log=lambda line: print(f"{time.strftime('%H:%M:%S')} {line}", flush=True),
+    )
+    print(f"작업 {done}개를 처리하고 내려간다", flush=True)
+
+
+if __name__ == "__main__":
+    main()

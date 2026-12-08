@@ -1,0 +1,21 @@
+# yomori-v3을 손으로 띄울 때의 환경. 방식(v2, A, B)마다 하나씩 사본을 만들어 값을 바꾼다(git 밖).
+# 서버와 작업꾼에 같은 파일을 준다: set -a; . ~/.config/yomori/env-v3-A; set +a
+# 시스템 서비스로 띄우지 않는다. 사용자 프로세스로 띄운다.
+
+# 자료. 방식마다 다른 폴더를 쓴다(예 exp-v2, exp-A, exp-B). 사전(jmdict.sqlite3)은 tools/install-dictionaries로 넣는다
+YOMORI_DATA_DIR=~/yomori-v3-data/exp-A
+YOMORI_NOTES_DIR=~/yomori-v3-data/exp-A/notes/N1
+
+# 서버. 127.0.0.1이나 이 기기의 Tailscale 주소(<tailscale-ip>)에만 붙인다. 0.0.0.0에 열지 않는다
+# 포트: v2 방식 8731, A 8732, B 8733
+YOMORI_HOST=127.0.0.1
+YOMORI_PORT=8732
+
+# MCP 도구 서버(python -m yomori.mcp)가 부르는 v3 서버의 주소. 위의 포트와 같다
+YOMORI_SERVER=http://127.0.0.1:8732
+
+# 작업꾼이 부르는 Hermes. A와 B는 전용 프로필 yomori(-p yomori)를 쓴다
+YOMORI_HERMES_BIN=~/.local/bin/hermes
+
+# v3의 하루 토큰 멈춤 선
+YOMORI_TOKEN_LIMIT=3000000

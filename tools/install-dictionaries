@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# 사전을 데이터 폴더에 받아 넣는다: JMdict, KANJIDIC2, 한자 관계, 소리가 비슷한 한자.
+# 쓰는 법: tools/install-dictionaries <data-dir>
+# 저장소의 server/.venv가 있어야 한다. 받은 원본은 <data-dir>/jmdict/, 사전은 <data-dir>/jmdict.sqlite3다.
+set -euo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "쓰는 법: $0 <data-dir>" >&2
+  exit 2
+fi
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+python="$root/server/.venv/bin/python"
+if [ ! -x "$python" ]; then
+  echo "멈췄다: $python 이 없다. README의 '서버'대로 가상 환경을 먼저 만든다" >&2
+  exit 2
+fi
+
+mkdir -p "$1"
+export YOMORI_DATA_DIR="$(cd "$1" && pwd)"
+cd "$root/server"
+
+step() { echo "== $*"; "$python" -m "$@"; }
+
+step yomori.jmdict.download
+step yomori.jmdict.load
+step yomori.kanjidic.download
+step yomori.kanjidic.load
+step yomori.kanjirel.download
+step yomori.kanjirel.load
+step yomori.kanjisound.download
+step yomori.kanjisound.load
+
+echo "== 확인"
+"$python" -m yomori.jmdict.lookup 勘案

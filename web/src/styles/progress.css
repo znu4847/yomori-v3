@@ -1,0 +1,80 @@
+/* 진행 줄의 조각: 점 여섯 개, 맥박 치는 숫자 */
+.step-dots {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.step-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--provisional-outline);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+/* 점 사이를 잇는 선. 앞의 점에서 뻗는다 */
+.step-dot + .step-dot {
+  margin-left: 20px;
+}
+
+.step-dot + .step-dot::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 5px);
+  width: 13px;
+  height: 1.5px;
+  margin-top: -0.75px;
+  background: var(--track);
+}
+
+.step-dot.done {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.step-dot.done + .step-dot::before {
+  background: var(--ink);
+}
+
+.step-dot.current {
+  border-color: var(--blue);
+  background: var(--blue);
+}
+
+.pulse-count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 var(--s6);
+  border: 2px solid var(--paper);
+  border-radius: var(--pill-radius);
+  background: var(--blue);
+  color: var(--paper);
+  font-size: var(--font-13);
+  font-weight: 600;
+  line-height: 1;
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+.pulse-count.still {
+  background: var(--faint);
+  animation: none;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.45); }
+  70% { box-shadow: 0 0 0 10px rgba(37, 99, 235, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-count {
+    animation: none;
+    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.2);
+  }
+}

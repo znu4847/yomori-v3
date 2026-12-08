@@ -1,0 +1,468 @@
+.muted {
+  color: var(--muted);
+}
+
+.section-title {
+  margin-bottom: var(--s8);
+  color: var(--secondary);
+  font-size: var(--font-14);
+  font-weight: 500;
+}
+
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  padding: 0 var(--s8);
+  border-radius: var(--s6);
+  color: var(--blue);
+  font-size: var(--font-14);
+  white-space: nowrap;
+}
+
+.query-error {
+  display: flex;
+  gap: var(--s8);
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: var(--font-15);
+}
+
+.kanji-tile {
+  --tile-size: var(--fixed-kanji-size);
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile-size);
+  height: var(--tile-size);
+  color: var(--ink);
+  border: var(--stroke) solid var(--line);
+  border-radius: var(--s6);
+  background: var(--paper);
+  font-size: calc(var(--tile-size) * 7 / 12);
+  font-weight: 400;
+  line-height: 1;
+}
+
+.kanji-tile.provisional {
+  border: var(--provisional-stroke) dashed var(--provisional-line);
+}
+
+.kanji-tile.selected {
+  border: var(--strong-stroke) solid var(--blue);
+  background: var(--blue-soft);
+}
+
+.kanji-tile.provisional.selected {
+  border-style: dashed;
+}
+
+.kanji-tile-dot {
+  position: absolute;
+  top: calc(var(--tile-size) / 16 - var(--stroke));
+  right: calc(var(--tile-size) / 16 - var(--stroke));
+  width: calc(var(--tile-size) / 8);
+  height: calc(var(--tile-size) / 8);
+  border-radius: 50%;
+  background: var(--red);
+}
+
+.kanji-tile.selected .kanji-tile-dot {
+  top: calc(var(--tile-size) / 16 - var(--strong-stroke));
+  right: calc(var(--tile-size) / 16 - var(--strong-stroke));
+}
+
+.on {
+  --reading-color: var(--blue);
+}
+
+.kun {
+  --reading-color: var(--green);
+}
+
+.special {
+  --reading-color: var(--orange);
+}
+
+.readings {
+  --reading-size: var(--font-22);
+  --kun-reading-size: var(--font-13);
+  --reading-gap: var(--s16);
+  display: grid;
+  gap: var(--s8);
+}
+
+.readings.small {
+  --reading-size: var(--font-17);
+  --kun-reading-size: var(--font-11);
+  --reading-gap: var(--s12);
+}
+
+.reading-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s14);
+  min-width: 0;
+  font-size: var(--reading-size);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.readings.small .reading-line {
+  gap: var(--s10);
+}
+
+.reading-badge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--s26);
+  height: var(--s20);
+  margin-top: var(--s2);
+  border-radius: var(--s6);
+  background: var(--reading-color);
+  color: var(--paper);
+  font-size: var(--font-13);
+  font-weight: 700;
+}
+
+.kun .reading-badge {
+  margin-top: calc(var(--kun-reading-size) * 1.25 + (var(--reading-size) * 1.2 - var(--s20)) / 2);
+}
+
+/* 부수 한 줄. 음, 훈의 줄과 같은 모양이고 표시는 회색이다. 두 글자라 표시의 글자를 줄여 폭을 맞춘다. */
+.radical-line {
+  --reading-color: var(--secondary);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s14);
+  margin-top: var(--s8);
+  font-size: var(--font-22);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.radical-line .reading-badge {
+  font-size: var(--font-11);
+  margin-top: calc((var(--font-22) * 1.2 - var(--s20)) / 2);
+}
+
+.radical-line.small {
+  gap: var(--s10);
+  margin-top: var(--s6);
+  font-size: var(--font-17);
+}
+
+.radical-line.small .reading-badge {
+  margin-top: calc((var(--font-17) * 1.2 - var(--s20)) / 2);
+}
+
+.reading-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s4) var(--reading-gap);
+  min-width: 0;
+}
+
+.kun-value {
+  display: flex;
+  flex-direction: column;
+}
+
+.kun-reading {
+  color: var(--muted);
+  font-size: var(--kun-reading-size);
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.review-area {
+  margin-top: var(--s14);
+}
+
+.review-banner {
+  display: flex;
+  gap: var(--s10);
+  align-items: center;
+  padding: var(--s8) var(--s14);
+  border-radius: var(--s8);
+  background: var(--red-soft);
+  font-size: var(--font-15);
+}
+
+.review-dot, .word-review-dot {
+  display: inline-block;
+  flex: none;
+  width: var(--s10);
+  height: var(--s10);
+  border-radius: 50%;
+  background: var(--red);
+}
+
+.review-note {
+  flex: 1;
+}
+
+.review-confirm {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  margin-block: calc(-1 * var(--s5));
+  border-radius: var(--pill-radius);
+  white-space: nowrap;
+}
+
+.review-confirm span {
+  display: block;
+  padding: var(--s4) var(--s12);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--pill-radius);
+  background: var(--paper);
+}
+
+.review-confirm:active:not(:disabled) span {
+  background: var(--blue-soft);
+}
+
+.review-confirm:disabled {
+  color: var(--muted);
+}
+
+.review-error {
+  margin-top: var(--s4);
+  color: var(--red);
+  font-size: var(--font-14);
+}
+
+.word-grid, .word-group-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--s24);
+}
+
+.word-grid.columns-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.word-grid.columns-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.word-entry {
+  min-width: 0;
+}
+
+/* 누르는 자리는 둘이다. 왼쪽 표기의 자리는 한자의 것, 오른쪽 뜻의 자리는 단어의 것이다.
+   둘 다 칸의 높이를 다 쓰고, 사이에 틈도 겹치는 곳도 없다. */
+.word-cell {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: var(--stroke) solid var(--strong-line);
+}
+
+.word-cell.selected {
+  background: var(--blue-soft);
+}
+
+.word-term {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: min(calc(var(--word-term-width) + var(--s8)), 100%);
+  padding: var(--s6) var(--s4) var(--s8);
+  overflow-wrap: anywhere;
+  /* 누르는 자리다. 길게 눌렀을 때 글자가 골라지지 않게 한다. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 첫 한자의 자리가 좁지 않게 표기의 자리를 칸의 왼쪽 밖으로 조금 넓힌다. 열 사이의 반을 넘지 않는다. */
+.word-term[data-kanji-zone]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: var(--s12);
+}
+
+.word-go {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: var(--s4);
+  min-width: var(--touch-large);
+  padding: var(--s6) var(--s4) var(--s8) 0;
+}
+
+/* 칸 전체가 단어로 가는 칸(퀴즈 결과). 누르는 자리 하나가 칸을 덮는다. */
+.word-hit {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.word-hit:active:not(:disabled) {
+  background: transparent;
+}
+
+.word-cell:has(.word-hit:active) {
+  background: var(--blue-soft);
+}
+
+.word-reading {
+  min-height: var(--s20);
+  color: var(--muted);
+  font-size: var(--font-15);
+  line-height: var(--s20);
+}
+
+.word-surface {
+  font-size: var(--font-28);
+  font-weight: 500;
+  line-height: var(--s36);
+}
+
+.word-kanji {
+  border-radius: var(--s4);
+  text-decoration: underline;
+  text-decoration-thickness: var(--strong-stroke);
+  text-underline-offset: var(--s3);
+  line-height: inherit;
+}
+
+/* 카드가 떠 있는 한자 */
+.word-kanji[aria-expanded="true"] {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.word-gloss {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-17);
+  line-height: var(--s24);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.word-review-dot {
+  width: var(--word-review-dot);
+  height: var(--word-review-dot);
+  margin-bottom: var(--s6);
+}
+
+.word-processing {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-12);
+  line-height: var(--s24);
+}
+
+.word-difference {
+  margin-top: var(--s6);
+  color: var(--muted);
+  font-size: var(--font-13);
+}
+
+.pill-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s6) var(--s8);
+}
+
+.pill, .small-tag {
+  display: inline-flex;
+  align-items: center;
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--pill-radius);
+}
+
+.pill-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  border-radius: var(--pill-radius);
+}
+
+.pill-action:active:not(:disabled) .pill {
+  background: var(--blue-soft);
+  color: var(--ink);
+}
+
+.memo-pill {
+  padding: var(--s4) var(--s14);
+  font-size: var(--font-16);
+}
+
+.category-pill {
+  padding: var(--s5) var(--s13);
+  font-size: var(--font-16);
+}
+
+.category-pill.filled {
+  border-color: var(--ink);
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.category-legend {
+  font-size: var(--font-12);
+  color: var(--muted);
+}
+
+.small-tag {
+  border-color: var(--provisional-line);
+  border-radius: var(--s6);
+  padding: var(--s2) var(--s8);
+  color: var(--muted);
+  font-size: var(--font-12);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.glosses {
+  font-size: var(--font-22);
+  line-height: var(--s32);
+}
+
+.glosses .small-tag {
+  margin-inline-start: var(--s8);
+  vertical-align: middle;
+}
+
+.category-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s12);
+  width: 100%;
+  min-height: var(--touch-large);
+  padding: 0 var(--s4);
+  border-bottom: var(--stroke) solid var(--strong-line);
+  font-size: var(--font-17);
+}
+
+.category-row.selected {
+  background: var(--blue-soft);
+}
+
+.category-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.category-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-15);
+}

@@ -1,0 +1,757 @@
+{
+  "version": "3.6.2",
+  "languages": [
+    "eng"
+  ],
+  "commonOnly": false,
+  "dictDate": "2026-11-23",
+  "dictRevisions": [
+    "1.09",
+    "1.08",
+    "1.07",
+    "1.06",
+    "1.05",
+    "1.04"
+  ],
+  "tags": {
+    "rK": "rarely used kanji form",
+    "sK": "search-only kanji form",
+    "n": "noun (common) (futsuumeishi)",
+    "uk": "word usually written using kana alone",
+    "adv": "adverb (fukushi)",
+    "vi": "intransitive verb",
+    "vs": "noun or participle which takes the aux. verb suru",
+    "vt": "transitive verb",
+    "unc": "unclassified",
+    "v5m": "Godan verb with 'mu' ending",
+    "gikun": "gikun (meaning as reading) or jukujikun (special kanji reading)",
+    "astron": "astronomy"
+  },
+  "words": [
+    {
+      "id": "1000060",
+      "kanji": [
+        {
+          "common": false,
+          "text": "々",
+          "tags": []
+        }
+      ],
+      "kana": [
+        {
+          "common": false,
+          "text": "のま",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        },
+        {
+          "common": false,
+          "text": "ノマ",
+          "tags": [],
+          "appliesToKanji": []
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "unc"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [
+            [
+              "同の字点"
+            ]
+          ],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": "explanation",
+              "text": "kanji repetition mark"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1010230",
+      "kanji": [
+        {
+          "common": false,
+          "text": "半片",
+          "tags": []
+        },
+        {
+          "common": false,
+          "text": "半平",
+          "tags": []
+        }
+      ],
+      "kana": [
+        {
+          "common": false,
+          "text": "はんぺん",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        },
+        {
+          "common": false,
+          "text": "はんぺい",
+          "tags": [],
+          "appliesToKanji": [
+            "半平"
+          ]
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "n"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [
+            "uk"
+          ],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "pounded fish cake"
+            }
+          ]
+        },
+        {
+          "partOfSpeech": [
+            "n"
+          ],
+          "appliesToKanji": [
+            "半片"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "half a slice"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "half a ticket"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "ticket stub"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1295070",
+      "kanji": [
+        {
+          "common": true,
+          "text": "済む",
+          "tags": []
+        },
+        {
+          "common": false,
+          "text": "濟む",
+          "tags": [
+            "sK"
+          ]
+        }
+      ],
+      "kana": [
+        {
+          "common": true,
+          "text": "すむ",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "v5m",
+            "vi"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to finish"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to end"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to be completed"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to be resolved"
+            }
+          ]
+        },
+        {
+          "partOfSpeech": [
+            "v5m",
+            "vi"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to have a result less severe than expected"
+            }
+          ]
+        },
+        {
+          "partOfSpeech": [
+            "v5m",
+            "vi"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to feel at ease"
+            }
+          ]
+        },
+        {
+          "partOfSpeech": [
+            "v5m",
+            "vi"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [
+            "in the negative"
+          ],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to feel unease or guilt for troubling someone"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to be sorry"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1320570",
+      "kanji": [
+        {
+          "common": false,
+          "text": "疾っくに",
+          "tags": [
+            "rK"
+          ]
+        }
+      ],
+      "kana": [
+        {
+          "common": true,
+          "text": "とっくに",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "adv"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [
+            "uk"
+          ],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "long ago"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "a long time ago"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "already"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1334040",
+      "kanji": [
+        {
+          "common": true,
+          "text": "住む",
+          "tags": []
+        }
+      ],
+      "kana": [
+        {
+          "common": true,
+          "text": "すむ",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "v5m",
+            "vi"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [
+            [
+              "棲む"
+            ]
+          ],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to live (of humans)"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to reside"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to inhabit"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to dwell"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "to abide"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1583170",
+      "kanji": [
+        {
+          "common": true,
+          "text": "半月",
+          "tags": []
+        }
+      ],
+      "kana": [
+        {
+          "common": false,
+          "text": "はんげつ",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        },
+        {
+          "common": true,
+          "text": "はんつき",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "n"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "はんげつ"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [
+            "astron"
+          ],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "half-moon"
+            }
+          ]
+        },
+        {
+          "partOfSpeech": [
+            "n"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "half a month"
+            }
+          ]
+        },
+        {
+          "partOfSpeech": [
+            "n"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "はんげつ"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "semicircle"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1584660",
+      "kanji": [
+        {
+          "common": true,
+          "text": "明日",
+          "tags": []
+        }
+      ],
+      "kana": [
+        {
+          "common": true,
+          "text": "あした",
+          "tags": [
+            "gikun"
+          ],
+          "appliesToKanji": [
+            "*"
+          ]
+        },
+        {
+          "common": true,
+          "text": "あす",
+          "tags": [
+            "gikun"
+          ],
+          "appliesToKanji": [
+            "*"
+          ]
+        },
+        {
+          "common": true,
+          "text": "みょうにち",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "n",
+            "adv"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "tomorrow"
+            }
+          ]
+        },
+        {
+          "partOfSpeech": [
+            "n",
+            "adv"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "あす"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "near future"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1617610",
+      "kanji": [
+        {
+          "common": true,
+          "text": "勘案",
+          "tags": []
+        }
+      ],
+      "kana": [
+        {
+          "common": true,
+          "text": "かんあん",
+          "tags": [],
+          "appliesToKanji": [
+            "*"
+          ]
+        }
+      ],
+      "sense": [
+        {
+          "partOfSpeech": [
+            "n",
+            "vs",
+            "vt"
+          ],
+          "appliesToKanji": [
+            "*"
+          ],
+          "appliesToKana": [
+            "*"
+          ],
+          "related": [],
+          "antonym": [],
+          "field": [],
+          "dialect": [],
+          "misc": [],
+          "info": [],
+          "languageSource": [],
+          "gloss": [
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "taking into consideration"
+            },
+            {
+              "lang": "eng",
+              "gender": null,
+              "type": null,
+              "text": "giving consideration (to)"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

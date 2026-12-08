@@ -1,0 +1,140 @@
+/* 한자 카드. 보는 곳의 아래 가운데에 뜬다. 세로에서는 그 아래가 지나온 길의 줄이다.
+   뒤를 막으로 가리지 않는다. 카드 밖의 손가락은 그대로 지나가 목록을 스크롤한다. */
+.kanji-peek {
+  z-index: 6;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  justify-self: center;
+  width: min(var(--peek-width), calc(100% - var(--s32)));
+  margin-bottom: var(--s16);
+  pointer-events: none;
+}
+
+.browsing .kanji-peek {
+  grid-column: 3;
+}
+
+@media (orientation: portrait) {
+  .browsing .kanji-peek {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+.kanji-peek-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--s12);
+  min-height: var(--peek-min-height);
+  padding: var(--s8) var(--s12) var(--s12) var(--s20);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s20);
+  background: var(--paper);
+  box-shadow: var(--peek-shadow);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: peek-in var(--peek-in) ease-out;
+  transition: transform var(--peek-in) ease-out;
+}
+
+.kanji-peek-card.dragging {
+  transition: none;
+}
+
+.kanji-peek-card.leaving {
+  pointer-events: none;
+  animation: peek-out var(--peek-out) ease-in forwards;
+}
+
+@keyframes peek-in {
+  from {
+    transform: translateY(calc(100% + var(--s16)));
+    opacity: 0;
+  }
+}
+
+@keyframes peek-out {
+  to {
+    transform: translateY(calc(100% + var(--s16)));
+    opacity: 0;
+  }
+}
+
+.kanji-peek-card .sheet-grip {
+  grid-column: 1 / -1;
+}
+
+.kanji-peek-body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s16);
+  min-width: 0;
+}
+
+.kanji-peek-body .kanji-tile {
+  --tile-size: var(--peek-kanji-size);
+}
+
+.kanji-peek-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.kanji-peek-info .kanji-meaning {
+  font-size: var(--font-22);
+  line-height: var(--s28);
+}
+
+.kanji-peek-info .query-error {
+  justify-content: flex-start;
+  min-height: var(--peek-kanji-size);
+}
+
+.kanji-peek-close {
+  position: absolute;
+  top: var(--s4);
+  right: var(--s4);
+  display: grid;
+  place-items: center;
+  width: var(--touch-large);
+  height: var(--touch-large);
+  border-radius: var(--s12);
+}
+
+.kanji-peek-close svg {
+  width: var(--search-icon);
+  height: var(--search-icon);
+  fill: none;
+  stroke: var(--secondary);
+  stroke-width: var(--strong-stroke);
+  stroke-linecap: round;
+}
+
+.kanji-peek-go {
+  display: flex;
+  align-items: center;
+  align-self: end;
+  min-height: var(--touch-large);
+  border-radius: var(--pill-radius);
+  font-size: var(--font-15);
+  white-space: nowrap;
+}
+
+.kanji-peek-go span {
+  padding: var(--s6) var(--s16);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--pill-radius);
+  background: var(--paper);
+}
+
+.kanji-peek-go:active:not(:disabled) {
+  background: transparent;
+}
+
+.kanji-peek-go:active:not(:disabled) span {
+  background: var(--blue-soft);
+}

@@ -1,0 +1,501 @@
+{
+ "version": "3.6.2",
+ "languages": [
+  "en"
+ ],
+ "dictDate": "2026-11-23",
+ "fileVersion": 4,
+ "databaseVersion": "2026-327",
+ "characters": [
+  {
+   "literal": "日",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "일"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "ニチ"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "ジツ"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "ひ"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "-び"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "-か"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "勘",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "감"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "カン"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "案",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "안"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "アン"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "つくえ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "叩",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "고"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "コウ"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "たた.く"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "はた.く"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "すぎ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "学",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "학"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "ガク"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "まな.ぶ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "校",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "교"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "コウ"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "キョウ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "袋",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "대"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "タイ"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "ダイ"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "ふくろ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "気",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "기"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "キ"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "ケ"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "いき"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "き"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "発",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "발"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "ハツ"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "ホツ"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "た.つ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "出",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "출"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "シュツ"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "スイ"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "で.る"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "だ.す"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "峠",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "pinyin",
+        "onType": null,
+        "status": null,
+        "value": "x"
+       },
+       {
+        "type": "ja_kun",
+        "onType": null,
+        "status": null,
+        "value": "とうげ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "応",
+   "readingMeaning": {
+    "groups": [
+     {
+      "readings": [
+       {
+        "type": "korean_h",
+        "onType": null,
+        "status": null,
+        "value": "응"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "オウ"
+       },
+       {
+        "type": "ja_on",
+        "onType": null,
+        "status": null,
+        "value": "-ノウ"
+       }
+      ],
+      "meanings": []
+     }
+    ],
+    "nanori": []
+   }
+  },
+  {
+   "literal": "〆",
+   "readingMeaning": null
+  }
+ ]
+}

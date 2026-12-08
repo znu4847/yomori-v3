@@ -1,0 +1,1131 @@
+/* 퀴즈. 화면 전체를 덮는다. 크기는 그림 23~27(1376×1032)에서 잰 값이다. */
+.quiz {
+  --quiz-width: 720px;
+  --quiz-bar-height: 64px;
+  --quiz-green-soft: #e7f4ec;
+  --quiz-rest: #e4e4e7;
+
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  /* 구체 화면 위에 뜰 때 구체의 밝은 글자색을 물려받지 않는다 */
+  color: var(--ink);
+}
+
+.quiz-bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--quiz-bar-height);
+  padding: 0 var(--s12) 0 var(--s24);
+  border-bottom: var(--stroke) solid var(--line);
+}
+
+.quiz-bar h2 {
+  font-size: var(--font-17);
+  font-weight: 700;
+}
+
+.quiz-close {
+  min-width: var(--touch-large);
+  min-height: var(--touch-large);
+  padding: 0 var(--s12);
+  border-radius: var(--s6);
+  color: var(--muted);
+  font-size: var(--font-16);
+}
+
+.quiz-progress {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--s14);
+  transform: translateX(-50%);
+}
+
+.quiz-marks {
+  display: flex;
+  gap: var(--s4);
+}
+
+.quiz-mark {
+  width: 40px;
+  height: var(--s6);
+  border-radius: var(--s3);
+  background: var(--quiz-rest);
+}
+
+.quiz-mark.right {
+  background: var(--green);
+}
+
+.quiz-mark.wrong {
+  background: var(--red);
+}
+
+.quiz-mark.current {
+  background: var(--ink);
+}
+
+.quiz-place {
+  font-size: var(--font-14);
+  white-space: nowrap;
+}
+
+.quiz-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: var(--s24);
+}
+
+.quiz-start, .quiz-play, .quiz-result, .quiz-history {
+  width: min(var(--quiz-width), 100%);
+  margin: auto;
+}
+
+.quiz-label {
+  color: var(--secondary);
+  font-size: var(--font-14);
+  font-weight: 400;
+}
+
+.quiz-badge {
+  flex: none;
+  padding: 0 var(--s8);
+  border: var(--stroke) solid currentColor;
+  border-radius: var(--s6);
+  font-family: var(--font-ui);
+  font-size: var(--font-11);
+  font-weight: 400;
+  line-height: var(--s18);
+  white-space: nowrap;
+}
+
+/* 시작 */
+/* 유형이 열둘이라 넷씩 세 줄에 놓는다. 단추의 폭이 셋씩일 때와 같게 시작을 넓힌다. 그림(23)은 둘일 때의 것이다. */
+.quiz-start {
+  --quiz-width: 960px;
+}
+
+/* 오늘의 복습. 유형 위에 한 줄을 다 쓰는 단추다. 복습할 단어가 있으면 파랑 테두리다. */
+.quiz-review {
+  margin-bottom: var(--s20);
+}
+
+.quiz-review-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s16);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--s12) var(--s18);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s12);
+  text-align: left;
+}
+
+.quiz-review-button.ready {
+  border: var(--strong-stroke) solid var(--blue);
+  padding: calc(var(--s12) - var(--stroke)) calc(var(--s18) - var(--stroke));
+}
+
+.quiz-review-button.ready .quiz-review-name {
+  color: var(--blue);
+}
+
+.quiz-review-button:disabled > * {
+  opacity: var(--disabled-menu-opacity);
+}
+
+.quiz-review-button.pending {
+  opacity: var(--stale-opacity);
+}
+
+.quiz-review-button:disabled > .quiz-review-about {
+  opacity: 1;
+}
+
+.quiz-review-name {
+  flex: none;
+  font-size: var(--font-20);
+  font-weight: 700;
+}
+
+.quiz-review-about {
+  color: var(--muted);
+  font-size: var(--font-14);
+  text-align: right;
+}
+
+.quiz-review .query-error, .quiz-review .quiz-nothing {
+  margin-top: var(--s8);
+}
+
+/* 오늘의 복습 아래의 한 줄. 왼쪽에 앞으로 7일, 오른쪽에 새 단어의 수와 하루 상한. 좁으면 두 줄이 된다 */
+.quiz-review-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4) var(--s16);
+  margin-top: var(--s6);
+}
+
+.quiz-review-plan.pending .quiz-stepper-value {
+  opacity: var(--stale-opacity);
+}
+
+.quiz-ahead {
+  color: var(--muted);
+  font-size: var(--font-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.quiz-ahead-label {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.quiz-review-setting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s4) var(--s16);
+}
+
+.quiz-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--font-13);
+}
+
+.quiz-stepper-label {
+  margin-right: var(--s4);
+  color: var(--muted);
+}
+
+.quiz-stepper-value {
+  min-width: 3em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+
+.quiz-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--touch-large);
+  height: var(--touch-large);
+  padding: 0;
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--pill-radius);
+  font-size: var(--font-18);
+  line-height: 1;
+}
+
+.quiz-step:active:not(:disabled) {
+  background: var(--line);
+}
+
+.quiz-step:disabled {
+  opacity: var(--disabled-menu-opacity);
+}
+
+.quiz-setting-error {
+  flex-basis: 100%;
+  color: var(--red);
+  font-size: var(--font-13);
+}
+
+.quiz-types {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 정답률의 줄이 있는 단추와 없는 단추가 섞여도 높이를 맞춘다. */
+  grid-auto-rows: 1fr;
+  gap: var(--s16);
+  margin: var(--s8) 0 var(--s28);
+}
+
+.quiz-type {
+  display: flex;
+  flex-direction: column;
+  min-height: 136px;
+  padding: var(--s16) var(--s18);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s12);
+}
+
+.quiz-type[aria-pressed="true"] {
+  border: var(--strong-stroke) solid var(--ink);
+  padding: calc(var(--s16) - var(--stroke)) calc(var(--s18) - var(--stroke));
+}
+
+/* 낼 단어가 없는 유형. 흐리게 하고 예의 자리에 까닭을 적는다. */
+.quiz-type:disabled > * {
+  opacity: var(--disabled-menu-opacity);
+}
+
+.quiz-type:disabled > .quiz-type-none {
+  margin-top: auto;
+  padding-top: var(--s8);
+  color: var(--secondary);
+  font-size: var(--font-13);
+  opacity: 1;
+}
+
+.quiz-type-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s10);
+  font-size: var(--font-20);
+  font-weight: 700;
+}
+
+.quiz-type-about {
+  margin-top: var(--s4);
+  color: var(--muted);
+  font-size: var(--font-14);
+}
+
+/* 유형마다의 정답률. 푼 것이 없으면 줄이 없다. */
+.quiz-type-rate {
+  margin-top: var(--s4);
+  color: var(--secondary);
+  font-size: var(--font-13);
+}
+
+.quiz-type-example {
+  display: flex;
+  align-items: center;
+  gap: var(--s8);
+  margin-top: auto;
+  padding-top: var(--s8);
+  font-size: var(--font-18);
+  white-space: nowrap;
+}
+
+.quiz-example-surface {
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.quiz-example-surface.underlined, .quiz-underline {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+}
+
+.quiz-arrow {
+  color: var(--muted);
+}
+
+.quiz-scopes {
+  display: flex;
+  align-items: center;
+  gap: var(--s8);
+  margin-top: var(--s8);
+}
+
+.quiz-chip {
+  min-height: var(--touch-target);
+  padding: 0 var(--s16);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--pill-radius);
+  font-weight: 500;
+}
+
+.quiz-chip[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.quiz-chip:disabled {
+  opacity: var(--disabled-menu-opacity);
+}
+
+.quiz-hint, .quiz-note {
+  color: var(--muted);
+  font-size: var(--font-13);
+}
+
+.quiz-categories {
+  min-height: var(--touch-large);
+  margin-top: var(--s12);
+}
+
+.quiz-category-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--s24);
+  max-height: calc(var(--touch-large) * 6);
+  overflow: auto;
+}
+
+.quiz-go {
+  width: 100%;
+  min-height: 56px;
+  margin-top: var(--s28);
+  border-radius: var(--s10);
+  background: var(--blue);
+  color: var(--paper);
+  font-size: var(--font-17);
+  font-weight: 700;
+  text-align: center;
+}
+
+.quiz-go:active:not(:disabled), .quiz-again-button.primary:active:not(:disabled) {
+  background: var(--blue);
+  filter: brightness(0.92);
+}
+
+.quiz-go:disabled {
+  background: var(--inactive);
+}
+
+.quiz-go.pending, .quiz-again-button.pending {
+  background: var(--blue);
+  opacity: var(--stale-opacity);
+}
+
+.quiz-start .query-error, .quiz-nothing {
+  margin-top: var(--s12);
+  font-size: var(--font-15);
+  text-align: center;
+}
+
+.quiz-start .quiz-categories .query-error {
+  margin-top: 0;
+  justify-content: flex-start;
+}
+
+.quiz-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--s16);
+}
+
+.quiz-foot .text-button {
+  margin-right: calc(-1 * var(--s8));
+  font-weight: 500;
+}
+
+/* 문제 */
+.quiz-play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.quiz-order {
+  color: var(--muted);
+  font-size: var(--font-16);
+}
+
+.quiz-word {
+  margin: var(--s28) 0 var(--s28);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.quiz-word-reading {
+  color: var(--muted);
+  font-size: 24px;
+  line-height: var(--s32);
+}
+
+.quiz-word-surface {
+  font-size: 96px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+/* 표기 맞히기. 읽기를 크게, 뜻을 그 위에 보여 준다. 단어의 자리와 높이는 다른 유형과 같다. */
+.quiz-word-gloss {
+  color: var(--muted);
+  font-size: 24px;
+  line-height: var(--s32);
+}
+
+.quiz-word.kana .quiz-word-surface {
+  font-size: 64px;
+  line-height: 110px;
+}
+
+/* 빈칸과 밑줄의 예문. 고른 뒤에 나오는 줄의 자리도 처음부터 차지한다. */
+.quiz-sentence {
+  width: calc(100% - var(--s8));
+  margin: var(--s28) 0;
+  text-align: center;
+}
+
+.quiz-sentence-text {
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.quiz-blank {
+  display: inline-block;
+  margin: 0 0.15em;
+  white-space: nowrap;
+  border-bottom: var(--strong-stroke) solid var(--ink);
+  line-height: 1.25;
+}
+
+.quiz-blank.filled {
+  border-bottom-color: var(--green);
+  color: var(--green);
+}
+
+.quiz-sentence-korean {
+  margin-top: var(--s8);
+  color: var(--secondary);
+  font-size: var(--font-18);
+}
+
+.quiz-sentence-reading {
+  margin-top: var(--s4);
+  color: var(--muted);
+  font-size: var(--font-15);
+}
+
+.quiz-sentence .hidden {
+  visibility: hidden;
+}
+
+/* 듣기. 표기의 자리에 "다시 듣기"를 놓는다. 고른 뒤에 나오는 읽기와 뜻의 자리는 처음부터 차지한다. */
+.quiz-word .hidden {
+  visibility: hidden;
+}
+
+.quiz-listen-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s12);
+  height: 100px;
+  margin-top: 10px;
+  padding: 0 40px;
+  border: var(--strong-stroke) solid var(--ink);
+  border-radius: 55px;
+  font-size: var(--font-28);
+  font-weight: 500;
+}
+
+.quiz-listen-button:active {
+  background: var(--gray);
+}
+
+.quiz-listen-icon {
+  font-size: var(--font-22);
+}
+
+.quiz-listen-none {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 110px;
+  color: var(--muted);
+  font-size: var(--font-14);
+}
+
+.quiz-listen-none [lang="ja"] {
+  color: var(--ink);
+  font-size: 44px;
+  font-weight: 500;
+}
+
+/* 붙는 꼴. 표현의 표제는 길어 작게 쓴다. 높이는 다른 유형의 단어와 같다. */
+.quiz-word.pattern .quiz-word-surface {
+  font-size: 56px;
+  line-height: 110px;
+}
+
+/* 문장 만들기. 위가 놓은 조각의 줄, 아래가 남은 조각이다. */
+.quiz-arrange {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s20);
+  width: calc(100% - var(--s8));
+  margin-top: var(--s24);
+}
+
+.quiz-arrange-hint {
+  color: var(--secondary);
+  font-size: var(--font-20);
+  text-align: center;
+}
+
+/* 조각 두 줄이 들 높이를 처음부터 차지한다. 놓는 동안 아래의 조각이 움직이지 않는다. */
+.quiz-arrange-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--s10);
+  min-height: 150px;
+  padding: var(--s14);
+  border: var(--strong-stroke) dashed var(--strong-line);
+  border-radius: var(--s12);
+}
+
+.quiz-arrange-line.right {
+  border-style: solid;
+  border-color: var(--green);
+  background: var(--quiz-green-soft);
+}
+
+.quiz-arrange-line.wrong {
+  border-style: solid;
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+
+.quiz-arrange-empty {
+  margin: auto;
+  color: var(--muted);
+  font-size: var(--font-15);
+}
+
+.quiz-arrange-pool {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s10);
+}
+
+.quiz-piece {
+  min-height: 56px;
+  padding: 0 var(--s18);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s10);
+  background: var(--paper);
+  font-size: var(--font-26);
+  font-weight: 500;
+}
+
+.quiz-arrange-line .quiz-piece {
+  border-color: var(--ink);
+}
+
+.quiz-piece:active:not(:disabled) {
+  background: var(--gray);
+}
+
+/* 놓은 조각의 자리는 비워 둔다. 남은 조각을 누를 자리가 움직이지 않는다. */
+.quiz-piece.used {
+  visibility: hidden;
+}
+
+.quiz-arrange-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  text-align: center;
+}
+
+.quiz-arrange-check {
+  margin-top: 0;
+}
+
+.quiz-arrange-answer p:first-child {
+  font-size: var(--font-22);
+  font-weight: 500;
+}
+
+.quiz-arrange-answer .quiz-explain-label {
+  margin-right: var(--s10);
+}
+
+.quiz-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s16);
+  width: calc(100% - var(--s8));
+}
+
+.quiz-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s12);
+  min-height: 88px;
+  padding: var(--s12) var(--s16);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s12);
+  font-size: var(--font-28);
+  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.quiz-options.meaning .quiz-option {
+  font-size: var(--font-22);
+}
+
+.quiz-options.kanji .quiz-option {
+  font-size: 44px;
+}
+
+.quiz-options.pattern .quiz-option {
+  font-size: var(--font-22);
+}
+
+.quiz-option.right, .quiz-option.wrong {
+  border-width: var(--strong-stroke);
+  padding: calc(var(--s12) - var(--stroke)) calc(var(--s16) - var(--stroke));
+}
+
+.quiz-option.right {
+  border-color: var(--green);
+  background: var(--quiz-green-soft);
+}
+
+.quiz-option.right .quiz-badge {
+  color: var(--green);
+}
+
+.quiz-option.wrong {
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+
+.quiz-option.wrong .quiz-badge {
+  color: var(--red);
+}
+
+/* 틀렸을 때의 한 줄이 들어갈 자리를 늘 비워 둔다. 고른 뒤에 보기가 움직이지 않는다. */
+.quiz-after {
+  width: calc(100% - var(--s8));
+  min-height: 94px;
+  padding-top: var(--s28);
+}
+
+/* 같은 카테고리, 동의어, 반의어는 정답인 단어의 줄이 하나 더 들어간다. */
+.quiz-after.pair {
+  min-height: 130px;
+}
+
+.quiz-explain {
+  display: flex;
+  align-items: center;
+  gap: var(--s16);
+  min-height: 66px;
+  padding: var(--s14) var(--s20);
+  border-radius: var(--s12);
+  background: var(--gray);
+}
+
+.quiz-explain-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+.quiz-explain-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s16);
+}
+
+.quiz-explain-label {
+  flex: none;
+  color: var(--green);
+  font-size: var(--font-12);
+}
+
+.quiz-explain-pair .quiz-explain-label {
+  margin-right: calc(-1 * var(--s8));
+}
+
+/* 정답의 줄에서는 뜻이 줄을 채우지 않는다. 함께 든 카테고리가 바로 뒤에 붙는다. */
+.quiz-explain-pair .quiz-explain-gloss {
+  flex: 0 1 auto;
+}
+
+.quiz-explain-note {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-13);
+}
+
+.quiz-explain-surface {
+  flex: none;
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.quiz-explain-reading {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-15);
+}
+
+.quiz-explain-gloss {
+  flex: 1;
+  min-width: 0;
+}
+
+.quiz-next {
+  flex: none;
+  align-self: center;
+  min-height: 38px;
+  padding: 0 var(--s24);
+  border-radius: var(--s8);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 500;
+}
+
+.quiz-next:active:not(:disabled) {
+  background: var(--secondary);
+}
+
+/* 결과 */
+.quiz-result {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+}
+
+.quiz-score {
+  flex: none;
+  font-size: 80px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.quiz-wrong-title {
+  flex: none;
+  margin-top: var(--s10);
+  color: var(--muted);
+  font-size: var(--font-16);
+  font-weight: 400;
+  text-align: center;
+}
+
+.quiz-wrong-list {
+  flex: 0 1 auto;
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s10);
+  margin: var(--s18) 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.quiz-wrong {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s16);
+  min-height: 76px;
+  padding: var(--s10) var(--s18);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s10);
+}
+
+/* 단어 칸의 누르는 자리가 줄 전체를 덮게 한다. */
+.quiz-wrong .word-cell {
+  position: static;
+  flex: 1;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.quiz-wrong .word-term, .quiz-wrong .word-go {
+  padding-block: 0;
+}
+
+.quiz-wrong .word-term {
+  min-width: min(calc(var(--word-term-width) + var(--s4)), 100%);
+  padding-left: 0;
+}
+
+.quiz-wrong .word-go {
+  padding-right: 0;
+}
+
+.quiz-wrong:has(.word-hit:active) {
+  background: var(--blue-soft);
+}
+
+.quiz-wrong .word-hit {
+  border-radius: var(--s10);
+}
+
+.quiz-picked {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s8);
+  max-width: 45%;
+}
+
+.quiz-picked-pair {
+  display: contents;
+}
+
+/* 문장 만들기와 붙는 꼴: 정답과 고른 답을 한 줄씩 */
+.quiz-picked.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s4);
+  max-width: 60%;
+}
+
+.quiz-picked.stack .quiz-picked-pair {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s8);
+}
+
+.quiz-picked.stack .quiz-picked-label {
+  min-width: 3.5em;
+  text-align: right;
+}
+
+.quiz-picked.stack .quiz-picked-right {
+  margin-right: 0;
+}
+
+.quiz-picked-label {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-12);
+}
+
+.quiz-picked-answer {
+  color: var(--red);
+  font-size: var(--font-16);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.quiz-picked-right {
+  margin-right: var(--s8);
+  color: var(--green);
+  font-size: var(--font-16);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.quiz-unsaved {
+  flex: none;
+  margin-top: var(--s12);
+  font-size: var(--font-14);
+}
+
+.quiz-again-heading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-top: var(--s24);
+}
+
+.quiz-again-heading .quiz-label {
+  flex: 1;
+}
+
+.quiz-scope {
+  color: var(--muted);
+  font-size: var(--font-13);
+}
+
+.quiz-again-heading .text-button {
+  margin-right: calc(-1 * var(--s8));
+  font-size: var(--font-13);
+  font-weight: 500;
+}
+
+.quiz-again {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s12);
+}
+
+.quiz-again-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 68px;
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s10);
+}
+
+.quiz-again-button.primary {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--paper);
+}
+
+.quiz-again-button.pending:not(.primary) {
+  background: transparent;
+}
+
+.quiz-again-name {
+  font-size: var(--font-17);
+  font-weight: 500;
+}
+
+.quiz-again-line {
+  padding: 0 var(--s8);
+  font-size: var(--font-12);
+  text-align: center;
+  opacity: 0.85;
+}
+
+.quiz-again-button.none > * {
+  opacity: var(--disabled-menu-opacity);
+}
+
+.quiz-again-button:not(.primary) .quiz-again-line {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* 오늘의 복습과 틀린 문제 다시 풀기는 유형들 아래의 한 줄에 반씩 나란히 놓는다. */
+.quiz-again-mixed {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s12);
+}
+
+.quiz-again-slot.mixed .quiz-again-button {
+  min-height: 52px;
+}
+
+.quiz-again-slot .query-error, .quiz-again-slot .quiz-nothing {
+  margin-top: var(--s8);
+  font-size: var(--font-14);
+}
+
+/* 틀린 문제의 이력 */
+.quiz-history {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  margin-top: 0;
+}
+
+.quiz-history-heading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.quiz-history-heading .text-button {
+  margin-right: calc(-1 * var(--s8));
+  font-weight: 500;
+}
+
+.quiz-rates {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s4) var(--s16);
+  margin: var(--s12) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-rate {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s8);
+  min-height: var(--s28);
+  border-bottom: var(--stroke) solid var(--line);
+  font-size: var(--font-13);
+}
+
+.quiz-rate-value {
+  color: var(--secondary);
+  white-space: nowrap;
+}
+
+.quiz-retry {
+  flex: none;
+  min-height: 48px;
+  margin-top: var(--s16);
+}
+
+.quiz-history .quiz-nothing, .quiz-history > .query-error {
+  margin-top: var(--s28);
+  font-size: var(--font-15);
+  text-align: center;
+}
+
+.quiz-miss-list {
+  margin-top: var(--s8);
+}
+
+.quiz-miss-slot {
+  flex: none;
+}
+
+.quiz-miss-slot .query-error {
+  margin-top: var(--s4);
+  font-size: var(--font-14);
+}
+
+.quiz-miss {
+  padding-right: var(--s8);
+}
+
+.quiz-miss-about {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s2);
+  max-width: 45%;
+}
+
+.quiz-miss-about .quiz-picked {
+  max-width: 100%;
+}
+
+.quiz-miss-count {
+  color: var(--muted);
+  font-size: var(--font-12);
+}
+
+/* 줄 전체를 덮는 누르는 자리 위에 둔다. */
+.quiz-miss .quiz-miss-remove {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  min-width: var(--touch-large);
+  min-height: var(--touch-large);
+  justify-content: center;
+  color: var(--muted);
+}

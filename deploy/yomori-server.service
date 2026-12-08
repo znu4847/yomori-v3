@@ -1,0 +1,17 @@
+# yomori 서버. `tools/yomori-service install`이 @SUFFIX@를 채워 ~/.config/systemd/user/에 놓는다.
+# 경로와 주소는 여기 적지 않는다. 환경 파일(~/.config/yomori/env@SUFFIX@)에서 읽는다.
+[Unit]
+Description=yomori 서버@SUFFIX@
+# 몇 번을 죽어도 다시 띄우기를 그만두지 않는다.
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=%h/.config/yomori/env@SUFFIX@
+SyslogIdentifier=yomori-server@SUFFIX@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/sh -c 'cd "${YOMORI_ROOT}/server" && exec .venv/bin/python -m yomori'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

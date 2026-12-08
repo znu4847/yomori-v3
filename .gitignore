@@ -1,0 +1,32 @@
+# 책에서 옮긴 노트와 실행 데이터는 git에 넣지 않는다
+/data/
+/Study/
+*.sqlite3
+*.sqlite3-*
+*.db
+jmdict*.json
+jmdict*.json.*
+.env
+.env.*
+!.env.example
+
+# 도구
+.venv/
+__pycache__/
+*.egg-info/
+*.pyc
+node_modules/
+dist/
+.pytest_cache/
+.ruff_cache/
+.claude/worktrees/
+.DS_Store
+
+# 받은 한자 사전
+kanjidic*.json
+kanjidic*.json.*
+
+# 받은 한자 관계의 원본
+kanjivg-*.xml*
+kanjium-*.txt
+yencken-*.csv

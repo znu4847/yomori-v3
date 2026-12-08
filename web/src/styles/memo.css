@@ -1,0 +1,275 @@
+/* 메모 상세. 그림은 figma 07-memo-detail이다. */
+.memo-detail, .memo-summary-heading {
+  --supplement-bg: #fdf1e2;
+  --supplement-row: #fffaf2;
+  --memo-title: 44px;
+}
+
+.memo-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s14);
+  padding-top: var(--s4);
+}
+
+.memo-heading h1 {
+  min-width: 0;
+  font-size: var(--memo-title);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.memo-kind {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-15);
+}
+
+.memo-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  flex: none;
+  min-height: var(--touch-target);
+  margin-left: auto;
+}
+
+.memo-toggle span {
+  padding: var(--s5) var(--s12);
+  border: var(--stroke) solid var(--ink);
+  border-radius: var(--pill-radius);
+  font-size: var(--font-14);
+  white-space: nowrap;
+}
+
+.memo-toggle:active span {
+  background: var(--blue-soft);
+}
+
+.memo-covers {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s8);
+}
+
+.memo-covers-label {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-13);
+}
+
+.memo-cover {
+  gap: var(--s6);
+  padding: var(--s4) var(--s12);
+  font-size: var(--font-16);
+  line-height: 1.3;
+}
+
+.memo-cover.selected {
+  color: var(--blue);
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.memo-cover-plain {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
+/* 단어장에 없어 이어지지 않은 표기. 누를 수 없다 */
+.memo-cover-plain .pill {
+  border-color: var(--light-line);
+  color: var(--muted);
+}
+
+/* parts.css의 .small-tag보다 먼저 실리므로 둘을 함께 적어 이기게 한다 */
+.small-tag.supplement-tag {
+  border-color: transparent;
+  color: var(--orange);
+  background: var(--supplement-bg);
+  font-family: var(--font-ui);
+  font-size: var(--font-11);
+  font-weight: 500;
+}
+
+.memo-section {
+  margin-top: var(--s16);
+}
+
+.memo-section h2 {
+  margin-bottom: var(--s8);
+  font-size: var(--font-18);
+  font-weight: 700;
+}
+
+.memo-table-frame {
+  border: var(--stroke) solid var(--line);
+  border-radius: var(--s6);
+  overflow: hidden;
+}
+
+.memo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-14);
+  line-height: 1.35;
+  text-align: left;
+}
+
+.memo-table.overview {
+  table-layout: fixed;
+}
+
+.memo-table .col-surface {
+  width: 100px;
+}
+
+.memo-table .col-core {
+  width: 200px;
+}
+
+.memo-table .col-target {
+  width: 220px;
+}
+
+.memo-table th, .memo-table td {
+  padding: var(--s8) var(--s10);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.memo-table thead th {
+  background: var(--gray);
+  font-size: var(--font-13);
+  font-weight: 700;
+}
+
+.memo-table tbody tr {
+  border-top: var(--stroke) solid var(--line);
+}
+
+.memo-table tbody th {
+  font-size: var(--font-17);
+  font-weight: 500;
+}
+
+.memo-table tbody th .supplement-tag {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--s4);
+}
+
+.memo-table tr.supplemented {
+  background: var(--supplement-row);
+}
+
+.memo-item-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s8);
+  margin-top: var(--s12);
+  font-size: var(--font-20);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.memo-paragraph {
+  margin-top: var(--s2);
+  font-size: var(--font-15);
+  line-height: 1.5;
+}
+
+.memo-list {
+  margin-top: var(--s2);
+  padding-left: var(--s16);
+  list-style: none;
+  font-size: var(--font-15);
+  line-height: 1.5;
+}
+
+.memo-list li {
+  position: relative;
+  padding: var(--s2) 0;
+}
+
+.memo-list li::before {
+  content: "•";
+  position: absolute;
+  left: calc(-1 * var(--s16));
+  color: var(--muted);
+}
+
+.memo-list li.nested {
+  margin-left: var(--s16);
+}
+
+.memo-example {
+  margin-right: var(--s10);
+  font-size: var(--font-16);
+}
+
+.memo-example-gloss {
+  color: var(--muted);
+  font-size: var(--font-14);
+}
+
+.memo-additions {
+  display: grid;
+  gap: var(--s6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--secondary);
+  font-size: var(--font-14);
+}
+
+.memo-additions li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s8);
+}
+
+.memo-additions .supplement-tag {
+  flex: none;
+}
+
+.memo-original {
+  margin-top: var(--s16);
+  font-family: var(--font-ui);
+  font-size: var(--font-15);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memo-empty-original {
+  margin-top: var(--s16);
+}
+
+.memo-summary-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-bottom: var(--s8);
+  border-radius: var(--s8);
+  text-align: left;
+}
+
+.memo-summary-heading strong {
+  font-size: var(--font-28);
+  font-weight: 500;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.memo-summary-heading span {
+  color: var(--muted);
+  font-size: var(--font-13);
+}
+
+.memo-table-frame + .memo-paragraph, .memo-list + .memo-paragraph {
+  margin-top: var(--s8);
+}

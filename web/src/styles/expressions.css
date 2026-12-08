@@ -1,0 +1,63 @@
+/* 고르는 곳의 "표현". 검색의 단어 묶음과 같은 칸을 카테고리마다 쌓는다. */
+.expression-list {
+  --expression-side: var(--s32);
+  --expression-gap: var(--s20);
+  max-width: calc(var(--search-list-width) + var(--expression-side) * 2);
+  padding: var(--s12) var(--expression-side) var(--s32);
+}
+
+.expression-list.compact {
+  --expression-side: var(--s12);
+  --expression-gap: var(--s12);
+  padding-top: var(--s4);
+}
+
+.expression-total {
+  color: var(--secondary);
+  font-size: var(--font-14);
+}
+
+.expression-group {
+  margin-top: var(--expression-gap);
+}
+
+.expression-group h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s8);
+  font-size: var(--font-16);
+  font-weight: 700;
+  line-height: var(--s24);
+}
+
+.expression-group h2.uncategorized {
+  color: var(--secondary);
+}
+
+.expression-count {
+  color: var(--muted);
+  font-size: var(--font-14);
+  font-weight: 400;
+}
+
+.expression-group .word-grid {
+  margin-top: var(--s4);
+}
+
+.expression-empty {
+  margin-top: var(--s12);
+  font-size: var(--font-15);
+}
+
+.expression-empty .muted {
+  margin-top: var(--s4);
+  color: var(--muted);
+  font-size: var(--font-14);
+}
+
+.narrow .expression-list {
+  --expression-side: var(--side);
+  --expression-gap: var(--s16);
+  max-width: none;
+  padding-top: var(--s4);
+}
