@@ -955,16 +955,19 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 `POST /api/imports/upload`
 
 - multipart. `file`은 `.md`나 `.txt`(UTF-8, BOM 허용), `mode`는 `v2`/`A`/`B`이고 없으면 `v2`다
+- 실험실: `model`, `provider`, `memo`는 없어도 된다. 빈칸을 줄이고 비었으면 넣지 않는다(모델과 공급자는 작업꾼의 기본값). 모델과 공급자는 Hermes의 인자로 가므로 영문자나 숫자로 시작하고 빈칸이 없는 100자 안쪽의 이름이어야 하고, 아니면 400 `bad_model`이다. 메모는 200자까지이고 넘으면 400 `bad_field`다. 둘 다 파일을 두지 않고 실행 기록을 만들지 않는다
 - 파일에 카드가 하나도 없으면 400 `no_cards`이고 파일을 두지 않는다. 확장자가 다르거나 UTF-8이 아니면 400 `bad_file`, 방식이 다르면 400 `bad_mode`
 - 노트 폴더(`YOMORI_NOTES_DIR`) 맨 위에 NFC 이름으로 둔다. 넣기는 숫자로 시작하는 `.md`만 카드 파일로 읽으므로 `.txt`는 `.md`로 바꾸고, 숫자로 시작하지 않는 이름은 앞에 `0000-`을 붙인다. 같은 이름이 있으면 덮어쓴다
-- 그 뒤는 `POST /api/imports`와 같다. 응답 모양도, 409와 500도 같다. 앞 넣기의 작업이 남아 409가 나면 파일을 두지 않는다. 사전 파일이 없어 409가 나면 파일은 이미 두었다
+- 그 뒤는 `POST /api/imports`와 같다. 응답 모양도, 409와 500도 같다. 앞 넣기가 남아 나는 409의 메시지는 "넣기 #4 B가 아직 돌고 있다(남은 작업 12개). 끝난 뒤에 넣는다"의 꼴이다. 앞 넣기의 작업이 남아 409가 나면 파일을 두지 않는다. 사전 파일이 없어 409가 나면 파일은 이미 두었다
 - 파일 쓰기와 넣기는 이벤트 루프 밖(스레드)에서 한다. 넣는 동안에도 도구 호출(`/api/tools/*`)이 멈추지 않는다
 
 `GET /api/experiment/runs`
 
 ```json
 { "runs": [
-  { "run_id": 3, "mode": "A", "started_at": "2026-12-08T20:00:00+09:00", "finished_at": null,
+  { "run_id": 3, "mode": "A", "model": "gpt-5.5", "provider": null, "models_used": ["gpt-5.5"],
+    "prompt_version": "A-1", "memo": "모델만 바꿔 본다",
+    "started_at": "2026-12-08T20:00:00+09:00", "finished_at": null,
     "active_tasks": 4, "error": null,
     "cards": 20, "tokens": 412000, "seconds": 1830, "tool_calls": 512, "tool_refused": 9,
     "fixes": 13, "examples": 120, "examples_rejected": 7, "relations": 44,
@@ -973,6 +976,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 ```
 
 - 최근 넣기가 위다
+- 실험실: `model`, `provider`, `memo`는 넣을 때 적은 것이고 없으면 `null`이다. `models_used`는 그 넣기의 작업이 실제로 부른 모델(작업꾼이 알린 것)이고, 모델을 정하지 않은 넣기에서 기본값이 무엇이었는지 보인다. `prompt_version`은 그 넣기의 작업이 쓴 지시문의 판이다. 방식의 판(`A-1`, `B-2`)이 있으면 그것들을 쉼표로 잇고, 없으면 `v2`, 아직 판이 적힌 작업이 없으면 `null`이다. B 넣기의 `kanji_meaning` 같은 v2로 도는 종류는 빼고 보인다
 - `cards`는 그 넣기가 새로 넣거나 고친 한자 카드의 수(보고의 한자 수에서 단어 때문에 생긴 임시 한자를 뺀 것), `seconds`는 끝난 때까지(안 끝났으면 지금까지) 걸린 초다
 - `finished_at`은 그 넣기의 작업이 예문(뒤에서 도는 종류)까지 모두 끝났을 때만 있고, 작업이 끝난 가장 늦은 때다. 실행 기록의 `finished_at`(`GET /api/imports/{id}`)은 예문을 기다리지 않으므로 다르다. 그래야 v2/A의 시간에 B처럼 예문의 시간이 든다. `active_tasks`는 그 넣기의 대기와 진행 중인 작업의 수, `error`는 넣다가 멈춘 넣기의 까닭이다
 - `tool_calls`는 그 넣기의 작업이 부른 도구의 수, `tool_refused`는 그 가운데 거절된 것이다
@@ -1021,7 +1025,8 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 할 일이 있을 때
 
 ```json
-{ "task": { "id": 5512, "kind": "write_gloss", "input": { "surface": "勘案", "reading": "かんあん" } } }
+{ "task": { "id": 5512, "kind": "write_gloss", "input": { "surface": "勘案", "reading": "かんあん" },
+            "mode": "v2", "model": null, "provider": null } }
 ```
 
 할 일이 없거나 멈췄을 때
@@ -1033,6 +1038,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 - `reason`은 `empty`(큐가 비었다) 또는 `token_limit`(오늘 쓴 양이 멈춤 선에 닿았다)이다. `wait_seconds`는 `empty`이면 30, `token_limit`이면 300이고 09:00까지 남은 시간이 그보다 짧으면 그 시간이다
 - 주는 순서는 화면 입력에서 온 작업이 먼저, 그다음이 옵시디언 노트에서 온 작업이다. 같은 쪽 안에서는 들어온 순서다. 화면 입력은 먼저 등록한 단어의 작업부터 준다. 한 단어의 단계가 다 지나간 뒤에 다음 단어로 간다
 - 예문(`example`), 관련 단어 다시 보기(`recheck_relations`), 임시 한자의 음훈(`kanji_readings`)은 맨 뒤다. 다른 종류의 작업이 대기 중이면 주지 않는다. 이 둘끼리도 화면에서 넣은 단어의 예문이 먼저이고, 그다음은 들어온 순서다
+- v3 실험실: `model`과 `provider`는 그 작업의 넣기에 정해 둔 모델과 공급자다. 없으면 `null`이고 작업꾼이 자기 기본값으로 부른다. 작업꾼은 이것을 자기 환경보다 앞세운다. 그래서 작업꾼 하나가 모델이 다른 넣기들의 작업을 차례로 받을 수 있다
 - 받아 간 작업은 "진행 중"이 된다. 10분이 지나도 결과가 오지 않으면 다시 큐로 돌린다. 실패한 시도로 센다. 세 번째에는 실패로 둔다. 되돌리는 일은 누가 `claim`을 부를 때 한다
 - 받는 것은 없어도 된다. `{ "kinds": ["kanji_meaning"] }`을 주면 그 종류의 작업만 받는다. 일부만 돌려 볼 때 쓴다
 - `categorize` 작업은 내줄 때 입력의 `categories`와 `suggested`를 그때의 카테고리 목록과 기다리는 추천의 이름으로 맞춰서 준다. 저장된 입력도 그렇게 바뀐다. 종류마다 내주기 직전에 할 일은 `HANDLERS`의 `prepare`에 둔다
@@ -1050,6 +1056,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 - 모양이 맞으면 서버가 결과를 데이터베이스에 넣고 `{ "status": "끝남" }`으로 답한다. 화면 입력에서 온 작업이면 같은 자리에서 그 단어의 단계를 다음으로 넘긴다. 코드로 끝나는 단계는 이어서 지나가고, 에이전트가 할 일이 있는 단계에서 작업을 올리고 멈춘다. 넘기는 곳은 `server/yomori/intake/steps.py` 하나다
 - 넘어간 단계의 코드가 깨지면 그 단계가 고친 것만 되돌리고 줄을 불가로 둔다. 받은 결과는 넣어진 채이고 작업은 끝난 것이다. 같은 일을 에이전트에게 다시 시키지 않는다
 - 모양이 맞지 않으면 400으로 답하고 작업을 다시 큐로 돌린다. `message`에 무엇이 틀렸는지 적는다. 세 번 틀리면 실패로 둔다
+- v3 실험실: `model`(없어도 된다)은 작업꾼이 실제로 부른 모델이다. 작업의 `model`에 적는다. 문자열이 아니면 400이다. 실패 알리기도 같다
 - `tokens`는 이 시도에 쓴 토큰이다. 작업꾼이 Hermes의 사용량 기록에서 읽어 싣는다. 서버가 오늘 쓴 양에 더한다. 모양이 틀려 돌려보낸 시도의 것도 더한다
 - 같은 작업의 결과가 두 번 와도 한 번만 넣는다. 이미 끝난 작업의 결과에는 `{ "status": "끝남", "duplicate": true }`로 답하고 아무것도 하지 않는다. 토큰도 다시 세지 않는다
 - 결과를 넣다가 서버에서 오류가 나면 500이다. 넣던 것은 되돌리고, 그 시도의 토큰과 시도한 수는 남기고, 작업을 다시 큐로 돌린다
@@ -1073,7 +1080,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 
 ### 누가 부르는가
 
-작업꾼이 부른다. 서버와 따로 도는 작은 프로세스이고, 한 번에 작업 하나를 한다. 하나만 띄운다. `claim`은 둘이 동시에 부르는 경우를 막지 않는다. `python -m yomori.worker`로 띄우고 Ctrl-C나 SIGTERM으로 내린다. 하던 작업은 끝내고 내려간다. 실제 단어장의 작업꾼은 사용자 단위의 서비스 하나로 띄워 둔다(README의 "띄워 두기"). 죽으면 다시 뜨지만, Hermes가 잇달아 세 번 안 돼 스스로 내려간 것은 저절로 다시 뜨지 않는다.
+작업꾼이 부른다. 서버와 따로 도는 작은 프로세스이고, 한 번에 작업 하나를 한다. 서버 하나에 하나만 띄운다. `claim`은 둘이 동시에 부르는 경우를 막지 않는다(고르고 고치는 사이에 잠금이 없어 둘이 같은 작업을 받을 수 있다). 실험실도 작업꾼 하나다. `python -m yomori.worker`로 띄우고 Ctrl-C나 SIGTERM으로 내린다. 하던 작업은 끝내고 내려간다. 실제 단어장의 작업꾼은 사용자 단위의 서비스 하나로 띄워 둔다(README의 "띄워 두기"). 죽으면 다시 뜨지만, Hermes가 잇달아 세 번 안 돼 스스로 내려간 것은 저절로 다시 뜨지 않는다.
 
 1. `claim`으로 작업을 받는다. 없으면 `wait_seconds`만큼 쉬고 다시 부른다
 2. Hermes에 줄 글을 만든다. 순서는 공통 지시문, 그 종류의 지시문, "출력"과 출력의 예, "입력"과 작업의 `input`이다. 지시문과 예는 [yomori 에이전트 지시문](agent-prompts.md)의 것이다
@@ -1092,6 +1099,7 @@ hermes -z "<글>" -m <모델> --provider openai-api -t todo --ignore-rules --usa
 - `--ignore-rules`는 Hermes의 기억과 작업 폴더의 규칙 파일을 싣지 않게 한다. 빈 폴더에서 부른다
 - `tokens`는 `--usage-file`이 남기는 JSON의 `total_including_auxiliary.total_tokens`다. 입력과 출력을 더한 값이고, 한 작업에서 모델을 여러 번 부른 것(웹 검색)도 들어 있다
 - Hermes의 설정은 바꾸지 않는다. 필요한 것은 호출마다 인자로 준다
+- v3 실험실: 받아 간 작업에 `model`이나 `provider`가 있으면 종류와 환경 변수에 상관없이 그것으로 부르고, 실제로 부른 모델을 결과나 실패에 실어 보낸다. 작업 한 줄의 기록에도 모델을 적는다
 - 모델은 종류마다 고른다(`server/yomori/agent/prompts.py`의 `MODELS`와 `model()`). `memo`는 `gpt-5.6-terra`이고, 거기에 없는 종류는 `gpt-5.6-luna`다. 메모는 수가 적고 원본을 빼지 않고 다시 쓰는 일이라 큰 모델을 쓴다
 - `--reasoning`은 그 호출의 추론의 세기다. 주지 않으면 Hermes의 설정대로 돈다. `relate`에만 `medium`을 준다(`server/yomori/agent/prompts.py`의 `REASONING`). 설정대로 돌리면 토큰의 절반 넘게가 추론에 들어서다. 잰 값은 [yomori 에이전트 지시문](agent-prompts.md)의 "돌려 보며 확인할 것"에 있다
 - 내리라는 신호를 받으면 하던 작업을 끝내고 결과를 보낸 뒤 내려간다. Hermes는 따로 떼어 띄우므로 Ctrl-C가 Hermes까지 가지 않는다
@@ -1102,7 +1110,7 @@ hermes -z "<글>" -m <모델> --provider openai-api -t todo --ignore-rules --usa
 - 띄울 때 hermes를 찾지 못하면 작업을 받지 않고 끝난다
 - `--kinds check_words,merge_glosses`는 그 종류만 받고, `--max-tasks 10`은 열 개를 하고 내려가고, `--until-empty`는 받을 것이 없으면 내려간다. 서버의 주소는 `--server`(기본은 `YOMORI_HOST`, `YOMORI_PORT`), hermes의 자리는 `--hermes`(`YOMORI_HERMES_BIN`)로 준다
 - 작업 하나에 한 줄을 표준 출력에 적는다. 파일로 남기지 않는다
-- v3: MCP 서버의 도구를 쓰는 작업(방식 A의 도구 종류, 방식 B의 `card_agent`)은 프로필 `yomori`(`-p yomori`)로 부르고 `-t`에 그 방식의 MCP 서버(`yomori-a`, `yomori-b`)를 준다. `YOMORI_MCP_SERVER`를 주면 그 등록 이름을 대신 쓴다. 비교 실험(`tools/experiment`)의 작업꾼이 실험 서버(8752, 8753)를 가리키는 `yomori-exp-a`, `yomori-exp-b`를 쓸 때다. 작업꾼 하나는 한 방식의 서버만 받으므로 이름 하나면 된다
+- v3: MCP 서버의 도구를 쓰는 작업(방식 A의 도구 종류, 방식 B의 `card_agent`)은 프로필 `yomori`(`-p yomori`)로 부르고 `-t`에 그 방식의 MCP 서버(`yomori-a`, `yomori-b`)를 준다. `YOMORI_MCP_SERVER`를 주면 그 등록 이름을 대신 쓴다. 비교 실험(`tools/experiment`)의 작업꾼이 실험 서버(8752, 8753)를 가리키는 `yomori-exp-a`, `yomori-exp-b`를 쓸 때다. 작업꾼 하나는 서버 하나만 받고 MCP 서버는 방식과 상관없이 같은 도구를 내므로 이름 하나면 된다. 실험실(8761)의 작업꾼은 A와 B를 모두 `yomori-lab`으로 부른다
 
 Hermes가 세 주소를 직접 부르는 방식은 쓰지 않는다. 2026-11-29에 둘 다 돌려 보았다(`changes/archive/01-hermes-spike`). 직접 부르면 같은 `write_gloss` 하나에 토큰이 네 배쯤 들고, 쓴 토큰을 Hermes가 스스로 알 수 없어 `tokens`를 채우지 못하고, Hermes에 터미널을 열어 주거나 다른 프로젝트와 함께 쓰는 설정에 도구를 등록해야 한다.
 

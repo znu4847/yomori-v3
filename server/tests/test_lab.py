@@ -1,0 +1,249 @@
+"""v3 실험실: 넣기마다의 모델, 공급자, 메모. 작업꾼은 모델을 자기 환경이 아니라 받아 간 작업에서 안다."""
+import json
+
+from alembic import command
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect, select
+
+from test_admin import BACKEND_OPTIONS
+from test_agent_queue import add_task, claim, clock, merge_task, word_with_glosses  # noqa: F401
+from test_experiment_api import CARD, upload
+from test_experiment_tool import load_tool
+from test_import_run import notes, write  # noqa: F401  (fixture)
+from test_mode_b import AN, MING
+from test_worker import hermes, run_worker  # noqa: F401  (fixture)
+from yomori import worker
+from yomori.agent import card_agent_prompt, prompts, queue
+from yomori.agent.tool_prompts import prompt_version
+from yomori.config import get_settings
+from yomori.db import utc_now
+from yomori.importer.run import run_import
+from yomori.main import create_app
+from yomori.models import Run, Task
+
+import pytest
+
+
+@pytest.fixture
+def client(session, clock):
+    with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
+        yield client
+
+
+@pytest.fixture
+def post(client):
+    def post(path, body):
+        response = client.post(f"/api/agent/tasks/{path}", json=body)
+        return response.status_code, response.json()
+    return post
+
+
+# 마이그레이션
+
+def test_migration_adds_and_drops_the_lab_columns(database):
+    config, engine = database
+    columns = lambda table: {column["name"] for column in inspect(engine).get_columns(table)}  # noqa: E731
+    assert {"model", "provider", "memo"} <= columns("run") and "model" in columns("task")
+    command.downgrade(config, "0020")
+    assert not {"model", "provider", "memo"} & columns("run") and "model" not in columns("task")
+    assert "mode" in columns("run")
+    command.upgrade(config, "head")
+    assert {"model", "provider", "memo"} <= columns("run")
+
+
+# 모델 고르기
+
+def test_override_beats_kind_and_environment(monkeypatch):
+    monkeypatch.setenv(prompts.MODEL_ENV, "env/light")
+    monkeypatch.setenv(prompts.HEAVY_MODEL_ENV, "env/heavy")
+    monkeypatch.setenv(prompts.PROVIDER_ENV, "env-provider")
+    assert prompts.model("memo", "gpt-6-astra") == "gpt-6-astra"
+    assert prompts.model("card_agent", "gpt-6-astra") == "gpt-6-astra"
+    assert prompts.model("memo", None) == "env/heavy" and prompts.model("relate", "") == "env/light"
+    assert prompts.provider("other") == "other" and prompts.provider(None) == "env-provider"
+
+
+def test_b_prompt_asks_three_examples_and_its_version_survives_claim(session, notes):
+    assert card_agent_prompt.VERSION == "B-2"
+    assert "문장을 셋 넣는다" in card_agent_prompt.INSTRUCTION
+    assert prompt_version("card_agent", "B") == "B-2"
+    write(notes, "0001.md", MING)
+    run_import(session, get_settings(), mode="B")
+    claimed = queue.claim(session, get_settings(), utc_now(), ["card_agent"])["task"]
+    # 받아 갈 때 판을 다시 적어도 v2로 덮지 않는다
+    assert session.get(Task, claimed["id"]).prompt_version == "B-2"
+
+
+# 받아 가기와 결과
+
+def test_claim_carries_the_run_model_and_null_without_one(session, client):
+    word = word_with_glosses(session, "내일 아침", "명조")
+    run = Run(mode="v2", model="gpt-5.5", provider="openai-api", report={})
+    plain = Run(mode="v2", report={})
+    session.add_all([run, plain])
+    session.commit()
+    chosen = merge_task(session, word, run=run)
+    default = add_task(session, "kanji_meaning", run=plain, payload={"kanji": []}, target={"kanji": []})
+    got = claim(client, kinds=["merge_glosses"])["task"]
+    assert (got["id"], got["model"], got["provider"]) == (chosen.id, "gpt-5.5", "openai-api")
+    got = claim(client, kinds=["kanji_meaning"])["task"]
+    assert (got["id"], got["model"], got["provider"]) == (default.id, None, None)
+    session.expire_all()
+    assert (chosen.model, default.model) == ("gpt-5.5", None)
+
+
+def test_result_and_fail_record_the_model_used(session, client):
+    word = word_with_glosses(session, "내일 아침", "명조")
+    task = merge_task(session, word)
+    claim(client)
+    assert client.post(f"/api/agent/tasks/{task.id}/fail",
+                       json={"reason": "x", "tokens": 1, "retry": True, "model": "gpt-5.6-luna"}).status_code == 200
+    session.expire_all()
+    assert task.model == "gpt-5.6-luna"
+    claim(client)
+    assert client.post(f"/api/agent/tasks/{task.id}/result",
+                       json={"output": {}, "tokens": 1, "model": 3}).status_code == 400
+    output = {"result": "merged", "glosses": ["내일 아침"], "note": ""}
+    assert client.post(f"/api/agent/tasks/{task.id}/result",
+                       json={"output": output, "tokens": 1, "model": "gpt-5.5"}).status_code == 200
+    session.expire_all()
+    assert (task.status, task.model) == ("끝남", "gpt-5.5")
+
+
+def test_one_worker_uses_the_model_of_each_task_not_its_environment(session, client, post, hermes, tmp_path,
+                                                                     monkeypatch):
+    # 같은 작업꾼이 모델이 다른 두 넣기의 작업을 받는다. 작업꾼의 환경 변수는 넣기의 모델에 진다
+    monkeypatch.setenv(prompts.MODEL_ENV, "env/light")
+    calls = []
+    real = worker.run_hermes
+
+    def spy(hermes_bin, prompt, kind, timeout, mode="v2", model_name=None, provider_name=None):
+        record = tmp_path / f"args-{len(calls)}.json"
+        monkeypatch.setenv("FAKE_HERMES_ARGS", str(record))
+        result = real(hermes_bin, prompt, kind, timeout, mode, model_name, provider_name)
+        args = json.loads(record.read_text(encoding="utf-8"))
+        calls.append((args[args.index("-m") + 1], args[args.index("--provider") + 1]))
+        return result
+
+    monkeypatch.setattr(worker, "run_hermes", spy)
+    first, second = word_with_glosses(session, "내일 아침", "명조"), word_with_glosses(
+        session, "내일 아침", "명조", surface="明日", reading="あす")
+    astra = Run(mode="v2", model="gpt-6-astra", provider="other-api", report={})
+    plain = Run(mode="v2", report={})
+    session.add_all([astra, plain])
+    session.commit()
+    one, two = merge_task(session, first, run=astra), merge_task(session, second, run=plain)
+    done, lines = run_worker(post, hermes)
+    assert done == 2
+    assert calls == [("gpt-6-astra", "other-api"), ("env/light", "openai-api")]
+    assert "gpt-6-astra" in lines[0]
+    session.expire_all()
+    assert (one.status, one.model, two.status, two.model) == ("끝남", "gpt-6-astra", "끝남", "env/light")
+
+
+# 올리기와 넣기 목록
+
+def upload_lab(client, name, text, **data):
+    return client.post("/api/imports/upload", files={"file": (name, text.encode("utf-8"))}, data=data)
+
+
+def test_upload_records_model_and_memo_and_runs_list_them(session, notes, client):
+    response = upload_lab(client, "0001.md", CARD, mode="B", model=" gpt-5.5 ", memo="  예문  셋 시험 ")
+    assert response.status_code == 200
+    run = session.get(Run, response.json()["id"])
+    assert (run.mode, run.model, run.provider, run.memo) == ("B", "gpt-5.5", None, "예문 셋 시험")
+    listed = client.get("/api/experiment/runs").json()["runs"][0]
+    assert {key: listed[key] for key in ("mode", "model", "provider", "memo", "prompt_version", "models_used")} == {
+        "mode": "B", "model": "gpt-5.5", "provider": None, "memo": "예문 셋 시험", "prompt_version": "B-2",
+        "models_used": [],
+    }
+    claimed = claim(client)["task"]
+    assert claimed["kind"] == "card_agent" and claimed["model"] == "gpt-5.5"
+    client.post(f"/api/agent/tasks/{claimed['id']}/result",
+                json={"output": {"summary": "끝", "words_checked": 2}, "tokens": 5, "model": "gpt-5.5"})
+    listed = client.get("/api/experiment/runs").json()["runs"][0]
+    assert (listed["prompt_version"], listed["models_used"]) == ("B-2", ["gpt-5.5"])
+
+
+def test_upload_empty_model_is_the_default(session, notes, client):
+    response = upload_lab(client, "0001.md", CARD, mode="A", model="", memo="")
+    run = session.get(Run, response.json()["id"])
+    assert (run.model, run.provider, run.memo) == (None, None, None)
+    assert claim(client)["task"]["model"] is None
+
+
+@pytest.mark.parametrize("fields", [{"model": "-z"}, {"model": "gpt 5"}, {"provider": "--yolo"},
+                                    {"model": "x" * 101}, {"memo": "가" * 201}])
+def test_upload_rejects_bad_lab_fields(session, notes, client, fields):
+    response = upload_lab(client, "0001.md", CARD, mode="A", **fields)
+    assert response.status_code == 400 and response.json()["code"] in {"bad_model", "bad_field"}
+    assert list(notes.iterdir()) == [] and session.scalars(select(Run)).first() is None
+
+
+def test_overlapping_upload_says_which_run_is_still_going(session, notes, client):
+    assert upload(client, "0001.md", CARD, "B").status_code == 200
+    response = upload(client, "0002.md", CARD.replace("明", "暗"), "A")
+    assert response.status_code == 409
+    assert "넣기 #1 B가 아직 돌고 있다(남은 작업" in response.json()["message"]
+
+
+def test_one_server_takes_runs_of_every_mode_in_turn(session, notes, client):
+    # 서버 하나가 넣기마다 방식을 받는다. 앞 넣기가 끝나면 다음 방식으로 넣는다
+    ids = []
+    for mode, name, text in (("v2", "0001.md", MING), ("B", "0002.md", AN)):
+        response = upload(client, name, text, mode)
+        assert response.status_code == 200, response.json()
+        ids.append(response.json()["id"])
+        while (task := claim(client)["task"]) is not None:
+            assert task["mode"] == mode
+            client.post(f"/api/agent/tasks/{task['id']}/fail", json={"reason": "시험", "tokens": 0, "retry": False})
+    runs = client.get("/api/experiment/runs").json()["runs"]
+    assert [(run["run_id"], run["mode"]) for run in runs] == [(ids[1], "B"), (ids[0], "v2")]
+
+
+# tools/experiment의 실험실
+
+tool = load_tool()
+
+
+def test_lab_environments_and_mcp_command(tmp_path):
+    base = {"PATH": "/bin", "YOMORI_HERMES_MODEL": "env/light", "YOMORI_HERMES_BIN": "/opt/hermes"}
+    server = tool.lab_server_env(tmp_path, base)
+    assert server["YOMORI_DATA_DIR"] == str(tmp_path / "lab")
+    assert (server["YOMORI_HOST"], server["YOMORI_PORT"]) == ("127.0.0.1", "8761")
+    assert server["YOMORI_TOKEN_PAUSE_AT"] == "6000000"
+    worker_env = tool.lab_worker_env(base)
+    # 모델은 넣기가 정한다. 작업꾼의 환경에 남기지 않는다
+    assert "YOMORI_HERMES_MODEL" not in worker_env
+    assert (worker_env["YOMORI_PORT"], worker_env["YOMORI_MCP_SERVER"]) == ("8761", "yomori-lab")
+    assert tool.LAB_PORT not in tool.PORTS.values() and tool.LAB_STATE != tool.STATE
+    assert tool.lab_mcp_command("/bin/hermes", tool.Path("/venv/bin/python")) == [
+        "/bin/hermes", "-p", "yomori", "mcp", "add", "yomori-lab", "--command", "/venv/bin/python",
+        "--env", "YOMORI_SERVER=http://127.0.0.1:8761", "--args", "-m", "yomori.mcp"]
+
+
+LAB_RUN = {"run_id": 2, "mode": "B", "model": None, "provider": None, "models_used": ["gpt-5.6-luna"],
+           "prompt_version": "B-2", "memo": "책의 글이 들 수 있는 메모", "started_at": "x", "finished_at": "y",
+           "active_tasks": 0, "error": None, "cards": 3, "tokens": 120000, "seconds": 95, "tool_calls": 40,
+           "tool_refused": 1, "fixes": 2, "examples": 27, "examples_rejected": 1, "relations": 4,
+           "judged": {"fix": [1, 2], "relation": [0, 0], "example": [9, 10]}}
+
+
+def test_lab_table_has_model_and_no_memo():
+    table = tool.lab_table([{**LAB_RUN, "run_id": 3, "model": "gpt-5.5", "models_used": ["gpt-5.5"]}, LAB_RUN],
+                           "20261208-1900", "2026-12-08 19:30")
+    lines = table.splitlines()
+    assert lines[0] == "### 실험실 단어장 20261208-1900"
+    assert lines[4].startswith("| 넣기 | 방식 | 모델 | 프롬프트 버전 |")
+    assert lines[6].startswith("| #2 | B | 기본값(gpt-5.6-luna) | B-2 | 예 | 3 | 120,000 | 1분 35초 |")
+    assert lines[7].startswith("| #3 | B | gpt-5.5 | B-2 |")
+    assert "메모" not in table
+    assert all(line.count("|") == lines[4].count("|") for line in lines[4:])
+
+
+def test_lab_blocks_are_kept_per_vocabulary():
+    first = tool.splice_lab("# 문서\n", "a", "표 a1")
+    second = tool.splice_lab(first, "b", "표 b1")
+    third = tool.splice_lab(second, "a", "표 a2")
+    assert "표 a1" not in third and "표 a2" in third and "표 b1" in third
+    assert third.index("표 a2") < third.index("표 b1")

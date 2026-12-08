@@ -160,7 +160,11 @@ def kanji_dictionary_missing(settings: Settings) -> bool:
         return False
 
 
-def run_import(session: Session, settings: Settings, mode: str = "v2") -> Run:
+def run_import(
+    session: Session, settings: Settings, mode: str = "v2", *,
+    model: str | None = None, provider: str | None = None, memo: str | None = None,
+) -> Run:
+    """`model`, `provider`, `memo`는 v3 실험실의 것이다. 모델과 공급자는 이 넣기의 작업을 부를 때 쓴다(큐가 내준다)."""
     if not settings.notes_dir.is_dir():
         raise ImportUnavailable(f"노트 폴더가 없다: {settings.notes_dir}")
     if not settings.dictionary_path.is_file():
@@ -173,7 +177,7 @@ def run_import(session: Session, settings: Settings, mode: str = "v2") -> Run:
     autoflush, session.autoflush = session.autoflush, True
     if mode not in values.AGENT_MODES:
         raise ValueError(f"모르는 방식: {mode}")
-    run = Run(mode=mode)
+    run = Run(mode=mode, model=model, provider=provider, memo=memo)
     session.add(run)
     session.commit()
     try:

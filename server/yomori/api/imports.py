@@ -38,10 +38,15 @@ def busy_error(session: Session) -> JSONResponse | None:
     넣기가 겹치면 뒤 넣기가 앞 넣기의 결과를 가져간다."""
     from yomori.experiment import busy_run
 
+    from yomori.experiment import active_tasks
+
     run = busy_run(session)
     if run is None:
         return None
-    return error(409, "conflict", f"넣기 #{run.id}의 작업이 아직 남아 있다. 끝난 뒤에 넣는다")
+    return error(
+        409, "conflict",
+        f"넣기 #{run.id} {run.mode}가 아직 돌고 있다(남은 작업 {active_tasks(session, run)}개). 끝난 뒤에 넣는다",
+    )
 
 
 def details(session: Session, run: Run | None) -> dict[str, Any] | JSONResponse:

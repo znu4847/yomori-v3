@@ -5,6 +5,7 @@
 """
 
 import random
+import re
 import unicodedata
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -29,6 +30,27 @@ class UploadError(ValueError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+# 실험실: 넣기에 적는 모델과 공급자. Hermes의 인자로 가므로 `-`로 시작하는 것(다른 인자로 읽힌다)과 빈칸을 받지 않는다
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}")
+MEMO_LENGTH = 200
+
+
+def lab_fields(form: Any) -> dict[str, str | None]:
+    """올리기 폼의 `model`, `provider`, `memo`. 비었으면 None(모델과 공급자는 작업꾼의 기본값)이다."""
+    fields: dict[str, str | None] = {}
+    for key in ("model", "provider", "memo"):
+        value = form.get(key)
+        if value is not None and not isinstance(value, str):
+            raise UploadError("bad_field", f"{key}는 글이다")
+        value = " ".join((value or "").split())
+        if key != "memo" and value and not NAME.fullmatch(value):
+            raise UploadError("bad_model", f"{key}는 영문자와 숫자로 시작하고 빈칸이 없는 100자 안쪽의 이름이다")
+        if key == "memo" and len(value) > MEMO_LENGTH:
+            raise UploadError("bad_field", f"메모는 {MEMO_LENGTH}자까지다")
+        fields[key] = value or None
+    return fields
 
 
 # 넣기의 구간과 그 안의 결과
@@ -141,6 +163,23 @@ def busy_run(session: Session) -> Run | None:
     )
 
 
+def prompt_versions(session: Session, run: Run) -> str | None:
+    """그 넣기의 작업이 부를 때 쓴 지시문의 판. 방식의 판(`A-1`, `B-2`)이 있으면 그것, 없으면 `v2`다.
+    B 넣기에도 v2로 도는 종류(`kanji_meaning` 들)가 있어서 그것은 빼고 보인다. 아직 부른 작업이 없으면 None."""
+    versions = set(session.scalars(select(Task.prompt_version).where(
+        Task.run_id == run.id, Task.prompt_version.is_not(None),
+    ).distinct()))
+    own = sorted(versions - {"v2"})
+    return ", ".join(own) if own else ("v2" if versions else None)
+
+
+def models_used(session: Session, run: Run) -> list[str]:
+    """그 넣기의 작업이 실제로 부른 모델(작업꾼이 알린 것). 넣기에 모델을 정하지 않았을 때 기본값이 무엇이었는지 보인다."""
+    return sorted(session.scalars(select(Task.model).where(
+        Task.run_id == run.id, Task.model.is_not(None),
+    ).distinct()))
+
+
 def summarize(session: Session, run: Run) -> dict[str, Any]:
     calls = select(ToolCall.ok).join(Task, ToolCall.task_id == Task.id).where(Task.run_id == run.id).subquery()
     tool_calls = session.scalar(select(func.count()).select_from(calls)) or 0
@@ -149,7 +188,9 @@ def summarize(session: Session, run: Run) -> dict[str, Any]:
     end = finished or utc_now()
     queries = result_queries(session, run)
     return {
-        "run_id": run.id, "mode": run.mode,
+        "run_id": run.id, "mode": run.mode, "model": run.model, "provider": run.provider,
+        "models_used": models_used(session, run),
+        "prompt_version": prompt_versions(session, run), "memo": run.memo,
         "started_at": local_time(run.started_at), "finished_at": local_time(finished),
         "active_tasks": active_tasks(session, run), "error": (run.report or {}).get("error"),
         "cards": card_count(run), "tokens": run.tokens,

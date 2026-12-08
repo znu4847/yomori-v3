@@ -248,6 +248,11 @@ class Run(Base):
     report: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # v3: 이 넣기가 올린 작업을 어느 방식으로 돌리는가
     mode: Mapped[str] = mapped_column(choice("mode", values.AGENT_MODES), default="v2", server_default="v2")
+    # v3 실험실: 이 넣기의 작업을 모두 이 Hermes 모델과 공급자로 부른다. 비어 있으면 작업꾼의 기본값이다
+    model: Mapped[str | None]
+    provider: Mapped[str | None]
+    # v3 실험실: 넣을 때 적은 한 줄
+    memo: Mapped[str | None] = mapped_column(Text)
 
     def __str__(self) -> str:
         return f"실행 {self.id} ({self.started_at})"
@@ -299,6 +304,8 @@ class Task(Base):
     mode: Mapped[str] = mapped_column(choice("mode", values.AGENT_MODES), default="v2", server_default="v2")
     # v3: 지시문의 판("v2", "A-1", "B-1"). 작업꾼이 부를 때 적는다
     prompt_version: Mapped[str | None]
+    # v3 실험실: 마지막 시도에 실제로 부른 모델. 작업꾼이 결과나 실패와 함께 알린다
+    model: Mapped[str | None]
 
     run: Mapped[Run | None] = relationship()
     intake: Mapped[Intake | None] = relationship()

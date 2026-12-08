@@ -8,8 +8,8 @@ import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experi
 import { QueryError } from "../parts/Feedback";
 import { viewUrl } from "../state/view";
 import {
-  blockedBy, chosenRun, COLUMNS, compareCells, fileProblem, judgedCount, MODE_NOTES, MODES, progressText, runLabel,
-  TARGET_NAMES, TARGETS,
+  blockedBy, chosenRun, COLUMNS, compareCells, fileProblem, judgedCount, knownModels, MODE_NOTES, MODEL_NAMES,
+  modelProblem, MODES, progressText, runLabel, TARGET_NAMES, TARGETS,
 } from "./agentPage";
 import "../styles/agent.css";
 
@@ -38,20 +38,29 @@ export function AgentLayout({ importer, compare, judge, back = "/" }: {
   </div>;
 }
 
-// 가져오기: 파일, 방식, "분석 시작", 지금 넣기의 진행. 앞 넣기가 남아 있으면(blocked) 시작하지 못한다
-export function ImportForm({ file, mode, busy, blocked, error, progress, onFile, onMode, onStart }: {
+// 가져오기: 파일, 방식, 모델, 메모, "분석 시작", 지금 넣기의 진행. 앞 넣기가 남아 있으면(blocked) 시작하지 못한다
+export function ImportForm({
+  file, mode, model = "", memo = "", models = MODEL_NAMES, busy, blocked, error, progress,
+  onFile, onMode, onModel = () => {}, onMemo = () => {}, onStart,
+}: {
   file: File | null;
   mode: Mode;
+  model?: string;
+  memo?: string;
+  models?: string[];
   busy: boolean;
   blocked: string | null;
   error: string | null;
   progress: { label: string; text: string } | null;
   onFile: (file: File | null) => void;
   onMode: (mode: Mode) => void;
+  onModel?: (model: string) => void;
+  onMemo?: (memo: string) => void;
   onStart: () => void;
 }) {
-  const problem = fileProblem(file?.name ?? null);
+  const problem = fileProblem(file?.name ?? null) ?? modelProblem(model);
   return <div className="agent-import">
+    {blocked && <p className="agent-busy" role="status">{blocked}</p>}
     <label className="agent-file">
       <input type="file" accept=".md,.txt" onChange={(event) => onFile(event.target.files?.[0] ?? null)} />
       <span className="agent-file-name">{file ? file.name : "카드 파일(.md, .txt) 고르기"}</span>
@@ -62,9 +71,20 @@ export function ImportForm({ file, mode, busy, blocked, error, progress, onFile,
         className={"agent-mode" + (option === mode ? " on" : "")} onClick={() => onMode(option)}>{option}</button>)}
     </div>
     <p className="agent-hint">{MODE_NOTES[mode]}</p>
+    <label className="agent-field">
+      <span className="agent-field-name">모델</span>
+      <input type="text" list="agent-models" value={model} placeholder="기본값" autoComplete="off"
+        autoCapitalize="off" spellCheck={false} onChange={(event) => onModel(event.target.value)} />
+    </label>
+    <datalist id="agent-models">{models.map((name) => <option key={name} value={name} />)}</datalist>
+    {modelProblem(model) && <p className="agent-hint">{modelProblem(model)}</p>}
+    <label className="agent-field">
+      <span className="agent-field-name">메모</span>
+      <input type="text" value={memo} maxLength={200} placeholder="없어도 된다"
+        onChange={(event) => onMemo(event.target.value)} />
+    </label>
     <button type="button" className="agent-start" disabled={busy || blocked !== null || problem !== null}
       onClick={onStart}>{busy ? "올리는 중" : "분석 시작"}</button>
-    {blocked && <p className="agent-hint">{blocked}</p>}
     {error && <p className="agent-error" role="alert">{error}</p>}
     {progress && <p className="agent-progress" role="status">
       <span className="agent-progress-run">{progress.label}</span> {progress.text}</p>}
@@ -76,11 +96,12 @@ export function CompareTable({ runs }: { runs: ExperimentRun[] }) {
   if (runs.length === 0) return <p className="agent-empty">아직 넣기가 없다</p>;
   return <div className="agent-table-scroll">
     <table className="agent-table">
-      <thead><tr>{COLUMNS.map(({ key, label, title }) => <th key={key} scope="col" title={title}>{label}</th>)}</tr></thead>
+      <thead><tr>{COLUMNS.map(({ key, label, title }) =>
+        <th key={key} scope="col" title={title} className={"agent-cell-" + key}>{label}</th>)}</tr></thead>
       <tbody>{runs.map((run) => <tr key={run.run_id}>
         {compareCells(run).map((cell, index) => index === 0
           ? <th key={cell.key} scope="row">{cell.value}</th>
-          : <td key={cell.key}>{cell.value}</td>)}
+          : <td key={cell.key} className={"agent-cell-" + cell.key}>{cell.value}</td>)}
       </tr>)}</tbody>
     </table>
   </div>;
@@ -158,6 +179,8 @@ export function SampleList({ sample, pending, error, onJudge }: {
 function ImportSection({ runs }: { runs: ExperimentRun[] }) {
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<Mode>("A");
+  const [model, setModel] = useState("");
+  const [memo, setMemo] = useState("");
   const [started, setStarted] = useState<number | null>(null);
   const upload = useUploadImport();
   // 이 페이지에서 시작한 넣기, 없으면 아직 도는 넣기의 진행을 보인다. 넣기 목록은 도는 동안 5초마다 다시 받는다
@@ -165,14 +188,15 @@ function ImportSection({ runs }: { runs: ExperimentRun[] }) {
 
   function start() {
     if (!file) return;
-    upload.mutate({ file, mode }, { onSuccess: (result) => setStarted(result.id) });
+    upload.mutate({ file, mode, model, memo }, { onSuccess: (result) => { setStarted(result.id); setMemo(""); } });
   }
 
-  return <ImportForm file={file} mode={mode} busy={upload.isPending} blocked={blockedBy(runs)}
+  return <ImportForm file={file} mode={mode} model={model} memo={memo} models={knownModels(runs)}
+    busy={upload.isPending} blocked={blockedBy(runs)}
     error={upload.error ? messageOf(upload.error) : null}
     progress={watched ? { label: runLabel(watched), text: progressText(watched) } : null}
     onFile={(next) => { upload.reset(); setFile(next); }}
-    onMode={setMode} onStart={start} />;
+    onMode={setMode} onModel={(next) => { upload.reset(); setModel(next); }} onMemo={setMemo} onStart={start} />;
 }
 
 function JudgeSection({ runs }: { runs: ExperimentRun[] }) {

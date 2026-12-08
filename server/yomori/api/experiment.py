@@ -29,6 +29,10 @@ async def upload_import(
     mode = form.get("mode") or "v2"
     if mode not in values.AGENT_MODES:
         return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
+    try:
+        lab = experiment.lab_fields(form)
+    except experiment.UploadError as exc:
+        return error(400, exc.code, str(exc))
     upload = form.get("file")
     if not isinstance(upload, UploadFile) or not upload.filename:
         return error(400, "bad_file", "파일을 고른다")
@@ -37,10 +41,12 @@ async def upload_import(
     except experiment.UploadError as exc:
         return error(400, exc.code, str(exc))
     # 파일 쓰기와 넣기는 오래 걸리고 막는 일이다. 이벤트 루프에서 하면 그동안 도구 호출(/api/tools/*)도 멈춘다.
-    return await run_in_threadpool(start_upload, session, name, text, mode)
+    return await run_in_threadpool(start_upload, session, name, text, mode, lab)
 
 
-def start_upload(session: Session, name: str, text: str, mode: str) -> dict[str, Any] | JSONResponse:
+def start_upload(
+    session: Session, name: str, text: str, mode: str, lab: dict[str, str | None] | None = None,
+) -> dict[str, Any] | JSONResponse:
     if not import_lock.acquire(blocking=False):
         return error(409, "conflict", "이미 넣기가 진행 중이다")
     try:
@@ -51,7 +57,7 @@ def start_upload(session: Session, name: str, text: str, mode: str) -> dict[str,
             return error(409, "conflict", f"노트 폴더가 없다: {settings.notes_dir}")
         # 같은 이름이면 덮어쓴다. 같은 카드 파일을 고쳐 다시 넣는 일이 흔하다
         (settings.notes_dir / name).write_text(text, encoding="utf-8")
-        run = run_import(session, settings, mode)
+        run = run_import(session, settings, mode, **(lab or {}))
         return summary(run, sum(run.report["tasks"].values()))
     except ImportUnavailable as exc:
         return error(409, "conflict", str(exc))

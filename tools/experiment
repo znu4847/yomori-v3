@@ -8,6 +8,14 @@
     tools/experiment report            세 서버의 GET /api/experiment/runs를 docs/experiment.md의 표로 모은다(숫자만)
     tools/experiment stop              이 명령이 띄운 것만 내린다(pid 파일). 작업꾼은 하던 호출을 끝내고 내려간다
 
+실험실(lab): 서버 하나와 작업꾼 하나가 방식(v2, A, B)과 모델을 넣기마다 골라 돌린다. 페이지 `?view=agent`에서 넣는다.
+
+    tools/experiment lab setup [--reset]   lab 폴더를 만든다. 빈 단어장(마이그레이션), 사전 사본, 빈 노트 폴더
+    tools/experiment lab start             서버(8761)와 작업꾼을 띄운다. 작업꾼은 MCP 등록 `yomori-lab`을 쓴다
+    tools/experiment lab status            넣기마다 한 줄
+    tools/experiment lab stop              lab에서 띄운 것만 내린다
+    tools/experiment lab mcp               `yomori-lab` 등록 명령을 보여 준다(실행하지 않는다)
+
 서버는 127.0.0.1에만 붙인다. 포트는 v2 8751, A 8752, B 8753이다(8731~8733은 다른 확인에 쓴다).
 A와 B의 작업꾼은 이 포트를 가리키는 MCP 등록(`yomori-exp-a`, `yomori-exp-b`)을 쓴다. 등록은
 `tools/experiment mcp`가 보여 주는 명령으로 Hermes 프로필 `yomori`에만 한 번 넣는다. docs/experiment.md의 "띄우는 법".
@@ -48,6 +56,16 @@ TOKEN_PAUSE_AT = {"v2": 1_000_000, "A": 1_000_000, "B": 2_000_000}
 STATE = "experiment-pids.json"
 BEGIN, END = "<!-- experiment:begin -->", "<!-- experiment:end -->"
 
+# 실험실. 서버 하나가 방식과 모델을 넣기마다 받는다. 비교 실험의 포트, pid 파일과 겹치지 않는다
+LAB = "lab"
+LAB_PORT = 8761
+LAB_MCP = "yomori-lab"
+LAB_TOKEN_LIMIT = 10_000_000
+LAB_TOKEN_PAUSE_AT = 6_000_000
+LAB_STATE = "lab-pids.json"
+# 단어장을 새로 만들 때마다 붙는 이름. report가 단어장마다 표를 따로 둔다(옛 단어장의 표는 남는다)
+LAB_ID = "lab-id"
+
 
 class Failure(Exception):
     pass
@@ -64,7 +82,11 @@ def mode_dir(root: Path, mode: str) -> Path:
 
 
 def server_url(mode: str) -> str:
-    return f"http://{HOST}:{PORTS[mode]}"
+    return f"http://{HOST}:{LAB_PORT if mode == LAB else PORTS[mode]}"
+
+
+def lab_dir(root: Path) -> Path:
+    return root / LAB
 
 
 def note_name(path: Path) -> str:
@@ -100,6 +122,27 @@ def worker_env(root: Path, mode: str, base: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def lab_server_env(root: Path, base: dict[str, str]) -> dict[str, str]:
+    folder = lab_dir(root)
+    env = {key: value for key, value in base.items() if not key.startswith("YOMORI_")}
+    env.update({
+        "YOMORI_DATA_DIR": str(folder), "YOMORI_NOTES_DIR": str(folder / "notes"),
+        "YOMORI_HOST": HOST, "YOMORI_PORT": str(LAB_PORT), "YOMORI_WEB_DIR": str(WEB_DIST),
+        "YOMORI_TOKEN_LIMIT": str(LAB_TOKEN_LIMIT), "YOMORI_TOKEN_PAUSE_AT": str(LAB_TOKEN_PAUSE_AT),
+    })
+    return env
+
+
+def lab_worker_env(base: dict[str, str]) -> dict[str, str]:
+    """모델과 공급자는 넣기마다 서버가 작업과 함께 준다. 작업꾼의 환경에는 두지 않는다(YOMORI_*를 모두 뺀다)."""
+    env = {key: value for key, value in base.items() if not key.startswith("YOMORI_")}
+    env.update({
+        "YOMORI_HOST": HOST, "YOMORI_PORT": str(LAB_PORT), "YOMORI_HERMES_BIN": hermes_bin(base),
+        "YOMORI_HERMES_TIMEOUT": str(HERMES_TIMEOUT), "YOMORI_MCP_SERVER": LAB_MCP,
+    })
+    return env
+
+
 def hermes_bin(base: dict[str, str]) -> str:
     return base.get("YOMORI_HERMES_BIN") or str(Path("~/.local/bin/hermes").expanduser())
 
@@ -111,6 +154,12 @@ def mcp_commands(hermes: str, python: Path = MCP_PYTHON) -> list[list[str]]:
          "--env", f"YOMORI_SERVER={server_url(mode)}", "--args", "-m", "yomori.mcp"]
         for mode, name in MCP_SERVERS.items()
     ]
+
+
+def lab_mcp_command(hermes: str, python: Path = MCP_PYTHON) -> list[str]:
+    """실험실 서버를 가리키는 MCP 등록. A와 B가 함께 쓴다(MCP 서버는 방식과 상관없이 같은 도구를 낸다)."""
+    return [hermes, "-p", "yomori", "mcp", "add", LAB_MCP, "--command", str(python),
+            "--env", f"YOMORI_SERVER={server_url(LAB)}", "--args", "-m", "yomori.mcp"]
 
 
 # pid 파일. 띄운 것만 내린다. pid가 다른 프로세스에 다시 쓰였으면 건드리지 않는다
@@ -128,15 +177,15 @@ def same_process(entry: dict, start_of=process_start) -> bool:
     return entry.get("start") is not None and start_of(entry["pid"]) == entry["start"]
 
 
-def load_state(root: Path) -> list[dict]:
+def load_state(root: Path, name: str = STATE) -> list[dict]:
     try:
-        return json.loads((root / STATE).read_text(encoding="utf-8"))
+        return json.loads((root / name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
 
 
-def save_state(root: Path, entries: list[dict]) -> None:
-    (root / STATE).write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+def save_state(root: Path, entries: list[dict], name: str = STATE) -> None:
+    (root / name).write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 # HTTP
@@ -325,8 +374,8 @@ def start(root: Path, base: dict[str, str]) -> None:
         raise
 
 
-def stop(root: Path, wait: float = 30) -> None:
-    entries = load_state(root)
+def stop(root: Path, wait: float = 30, name: str = STATE) -> None:
+    entries = load_state(root, name)
     alive = [entry for entry in entries if same_process(entry)]
     # 작업꾼 먼저. SIGTERM을 받으면 하던 Hermes 호출을 끝내고 결과를 보낸 뒤 내려간다
     for role in ("worker", "server"):
@@ -341,7 +390,7 @@ def stop(root: Path, wait: float = 30) -> None:
             if same_process(entry):
                 print(f"{entry['mode']} {role} {entry['pid']}: 아직 돈다(하던 호출을 끝내는 중일 수 있다)")
     left = [entry for entry in entries if same_process(entry)]
-    save_state(root, left)
+    save_state(root, left, name)
     if not entries:
         print("띄운 것이 없다")
 
@@ -371,11 +420,161 @@ def status(root: Path) -> None:
               f"토큰 {run_summary['tokens']:,}, {duration(run_summary['seconds'])}, 도구 호출 {run_summary['tool_calls']}")
 
 
-def report() -> None:
+def report(root: Path) -> None:
     runs = latest_runs(fetch_runs)
+    collected = f"{datetime.now():%Y-%m-%d %H:%M}"
     document = REPORT.read_text(encoding="utf-8") if REPORT.is_file() else DOCUMENT
-    REPORT.write_text(splice(document, report_table(runs, f"{datetime.now():%Y-%m-%d %H:%M}")), encoding="utf-8")
+    document = splice(document, report_table(runs, collected))
+    REPORT.write_text(report_lab(root, document, collected), encoding="utf-8")
     print(f"{REPORT.relative_to(REPO)}에 적었다")
+
+
+# 실험실
+
+def model_label(run: dict) -> str:
+    """넣기에 정한 모델. 정하지 않았으면 기본값이고, 작업꾼이 실제로 부른 모델을 괄호에 적는다."""
+    if run.get("model"):
+        return run["model"] + (f" ({run['provider']})" if run.get("provider") else "")
+    used = run.get("models_used") or []
+    return "기본값" + (f"({', '.join(used)})" if used else "")
+
+
+LAB_COLUMNS = (
+    ("넣기", lambda run: f"#{run['run_id']}"),
+    ("방식", lambda run: run["mode"]),
+    ("모델", model_label),
+    ("프롬프트 버전", lambda run: run.get("prompt_version") or "-"),
+    ("끝남", lambda run: "예" if run["finished_at"] else f"아니오(남은 작업 {run['active_tasks']})"),
+    ("카드", lambda run: str(run["cards"])),
+    ("토큰", lambda run: f"{run['tokens']:,}"),
+    ("시간", lambda run: duration(run["seconds"])),
+    ("도구 호출", lambda run: str(run["tool_calls"])),
+    ("거절된 호출", lambda run: str(run["tool_refused"])),
+    ("고칠 후보", lambda run: str(run["fixes"])),
+    ("예문", lambda run: str(run["examples"])),
+    ("물린 예문", lambda run: str(run["examples_rejected"])),
+    ("관련어", lambda run: str(run["relations"])),
+    ("후보 판정", lambda run: rate(run["judged"]["fix"])),
+    ("관련어 판정", lambda run: rate(run["judged"]["relation"])),
+    ("예문 판정", lambda run: rate(run["judged"]["example"])),
+)
+
+
+def lab_table(runs: list[dict], lab_id: str, collected: str) -> str:
+    """실험실 단어장 하나의 넣기마다 한 줄(오래된 것이 위). 숫자와 모델만이고 메모와 카드의 내용은 넣지 않는다."""
+    lines = [
+        f"### 실험실 단어장 {lab_id}",
+        "",
+        f"모은 때: {collected}. `tools/experiment report`로 다시 모은다.",
+        "",
+        "| " + " | ".join(name for name, _ in LAB_COLUMNS) + " |",
+        "| " + " | ".join("---" for _ in LAB_COLUMNS) + " |",
+    ]
+    for run in sorted(runs, key=lambda run: run["run_id"]):
+        lines.append("| " + " | ".join(value(run).replace("|", "/") for _, value in LAB_COLUMNS) + " |")
+    if not runs:
+        lines.append("| " + " | ".join(["-", "넣기가 없다"] + ["-"] * (len(LAB_COLUMNS) - 2)) + " |")
+    return "\n".join(lines)
+
+
+def lab_markers(lab_id: str) -> tuple[str, str]:
+    return f"<!-- lab:{lab_id}:begin -->", f"<!-- lab:{lab_id}:end -->"
+
+
+def splice_lab(document: str, lab_id: str, table: str) -> str:
+    """그 단어장의 표 자리를 바꾼다. 없으면 끝에 붙인다. 다른(옛) 단어장의 표는 그대로 둔다."""
+    begin, end = lab_markers(lab_id)
+    block = f"{begin}\n{table}\n{end}"
+    if begin in document and end in document:
+        head, rest = document.split(begin, 1)
+        return head + block + rest.split(end, 1)[1]
+    return document.rstrip("\n") + "\n\n" + block + "\n"
+
+
+def read_lab_id(root: Path) -> str | None:
+    try:
+        return (lab_dir(root) / LAB_ID).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def lab_setup(root: Path, reset: bool) -> None:
+    """빈 단어장, 사전 사본, 빈 노트 폴더. 카드 파일은 페이지에서 올린다. 이미 있으면 마이그레이션만 한다."""
+    dictionary = root / "jmdict.sqlite3"
+    if not dictionary.is_file():
+        raise Failure(f"사전이 없다: {dictionary}. tools/install-dictionaries {root}")
+    folder = lab_dir(root)
+    if folder.exists() and reset:
+        if any(same_process(entry) for entry in load_state(root, LAB_STATE)):
+            raise Failure("실험실이 떠 있다. tools/experiment lab stop")
+        aside = folder.with_name(f"{folder.name}.old-{datetime.now():%Y%m%d-%H%M%S}")
+        folder.rename(aside)
+        print(f"예전 것을 {aside.name}으로 옮겼다. 그 단어장의 표는 docs/experiment.md에 남는다")
+    if not folder.exists():
+        (folder / "notes").mkdir(parents=True)
+        shutil.copy2(dictionary, folder / "jmdict.sqlite3")
+        (folder / LAB_ID).write_text(f"{datetime.now():%Y%m%d-%H%M}\n", encoding="utf-8")
+    run([str(PYTHON), "-m", "alembic", "upgrade", "head"], cwd=SERVER, env=lab_server_env(root, dict(os.environ)),
+        stdout=subprocess.DEVNULL)
+    print(f"{folder} (단어장 {read_lab_id(root)})")
+
+
+def lab_start(root: Path, base: dict[str, str]) -> None:
+    if any(same_process(entry) for entry in load_state(root, LAB_STATE)):
+        raise Failure("이미 띄웠다. tools/experiment lab stop")
+    if not (WEB_DIST / "index.html").is_file():
+        raise Failure("화면을 빌드하지 않았다: cd web && npm run build")
+    if not (lab_dir(root) / "yomori.sqlite3").is_file():
+        raise Failure("실험실의 단어장이 없다. tools/experiment lab setup")
+    if port_open(LAB_PORT):
+        raise Failure(f"포트 {LAB_PORT}을 이미 누가 쓴다")
+    if shutil.which(hermes_bin(base)) is None:
+        raise Failure(f"hermes를 찾지 못했다: {hermes_bin(base)}")
+    logs = lab_dir(root) / "logs"
+    started: list[dict] = []
+    try:
+        server = spawn([str(PYTHON), "-m", "yomori"], lab_server_env(root, base), logs / "server.log", SERVER)
+        started.append({"mode": LAB, "role": "server", **server})
+        save_state(root, started, LAB_STATE)
+        if not wait_ready(LAB):
+            raise Failure(f"실험실 서버가 뜨지 않았다. {logs / 'server.log'}")
+        worker = spawn([str(PYTHON), "-m", "yomori.worker"], lab_worker_env(base), logs / "worker.log", SERVER)
+        started.append({"mode": LAB, "role": "worker", **worker})
+        save_state(root, started, LAB_STATE)
+        print(f"실험실: {server_url(LAB)}/?view=agent  서버 {server['pid']}, 작업꾼 {worker['pid']}")
+    except Exception:
+        stop(root, name=LAB_STATE)
+        raise
+
+
+def lab_status(root: Path) -> None:
+    running = {entry["role"] for entry in load_state(root, LAB_STATE) if same_process(entry)}
+    roles = "".join(role[0] for role in ("server", "worker") if role in running) or "-"
+    try:
+        _, body = fetch_runs(LAB)
+    except (OSError, ValueError):
+        print(f"실험실: 띄운 것 {roles}, 서버에 닿지 않는다")
+        return
+    print(f"실험실: 띄운 것 {roles}, 단어장 {read_lab_id(root)}, 넣기 {len(body.get('runs') or [])}개")
+    for item in body.get("runs") or []:
+        state = "끝남" if item["finished_at"] else f"남은 작업 {item['active_tasks']}개"
+        print(f"  #{item['run_id']} {item['mode']} {model_label(item)} {item.get('prompt_version') or '-'}: {state}, "
+              f"토큰 {item['tokens']:,}, {duration(item['seconds'])}, 예문 {item['examples']}")
+
+
+def report_lab(root: Path, document: str, collected: str) -> str:
+    """실험실 서버에 닿으면 그 단어장의 표를 새로 적는다. 닿지 않으면 문서를 그대로 둔다(옛 표를 지우지 않는다)."""
+    lab_id = read_lab_id(root)
+    if lab_id is None:
+        return document
+    try:
+        status_code, body = fetch_runs(LAB)
+    except (OSError, ValueError):
+        print("실험실 서버에 닿지 않아 실험실 표는 그대로 둔다")
+        return document
+    if status_code != 200:
+        return document
+    return splice_lab(document, lab_id, lab_table(body.get("runs") or [], lab_id, collected))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -391,6 +590,15 @@ def main(argv: list[str] | None = None) -> int:
     halt = commands.add_parser("stop", help="띄운 것을 내린다")
     halt.add_argument("--wait", type=float, default=30, help="작업꾼이 하던 호출을 끝내기를 기다리는 초")
     commands.add_parser("mcp", help="실험 서버를 가리키는 MCP 등록 명령을 보여 준다(실행하지 않는다)")
+    lab = commands.add_parser("lab", help="실험실: 서버 하나가 방식과 모델을 넣기마다 받는다(8761)")
+    lab_commands = lab.add_subparsers(dest="lab_command", required=True)
+    lab_made = lab_commands.add_parser("setup", help="빈 단어장, 사전 사본, 빈 노트 폴더. 있으면 마이그레이션만")
+    lab_made.add_argument("--reset", action="store_true", help="이미 있는 lab 폴더를 옆으로 치우고 새 단어장을 만든다")
+    lab_commands.add_parser("start", help="서버와 작업꾼을 띄운다")
+    lab_commands.add_parser("status", help="넣기마다 한 줄")
+    lab_halt = lab_commands.add_parser("stop", help="실험실에서 띄운 것만 내린다")
+    lab_halt.add_argument("--wait", type=float, default=30, help="작업꾼이 하던 호출을 끝내기를 기다리는 초")
+    lab_commands.add_parser("mcp", help="yomori-lab 등록 명령을 보여 준다(실행하지 않는다)")
     args = parser.parse_args(argv)
     root = exp_root()
     try:
@@ -403,12 +611,23 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "status":
             status(root)
         elif args.command == "report":
-            report()
+            report(root)
         elif args.command == "stop":
             stop(root, args.wait)
         elif args.command == "mcp":
             for command in mcp_commands(hermes_bin(dict(os.environ))):
                 print(" ".join(command))
+        elif args.command == "lab":
+            if args.lab_command == "setup":
+                lab_setup(root, args.reset)
+            elif args.lab_command == "start":
+                lab_start(root, dict(os.environ))
+            elif args.lab_command == "status":
+                lab_status(root)
+            elif args.lab_command == "stop":
+                stop(root, args.wait, LAB_STATE)
+            elif args.lab_command == "mcp":
+                print(" ".join(lab_mcp_command(hermes_bin(dict(os.environ)))))
     except Failure as exc:
         print(exc, file=sys.stderr)
         return 1

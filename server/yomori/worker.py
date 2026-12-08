@@ -85,8 +85,9 @@ def read_tokens(usage_file: Path) -> int:
 
 # v3: MCP 서버의 도구 모음. Hermes는 서버 `yomori-a`를 `mcp-yomori-a`로 묶고 `yomori-a`를 그 별칭으로 둔다.
 MCP_TOOLSETS = frozenset(MCP_SERVERS.values()) | {mode_toolset(mode) for mode in MCP_SERVERS}
-# v3 비교 실험: 이 작업꾼이 쓰는 MCP 서버의 등록 이름(예 `yomori-exp-a`). 실험 서버(8752, 8753)를 가리키는
-# 등록을 쓸 때 준다. 작업꾼 하나는 한 방식의 서버 하나만 받으므로 하나면 된다. 없으면 방식의 기본 등록이다.
+# v3 비교 실험: 이 작업꾼이 쓰는 MCP 서버의 등록 이름(예 `yomori-exp-a`, `yomori-lab`). 실험 서버를 가리키는
+# 등록을 쓸 때 준다. 작업꾼 하나는 서버 하나만 받고 MCP 서버는 방식과 상관없이 같은 도구를 내므로 하나면 된다.
+# 실험실(8761)의 작업꾼은 A와 B를 모두 `yomori-lab`으로 부른다. 없으면 방식의 기본 등록이다.
 MCP_SERVER_ENV = "YOMORI_MCP_SERVER"
 
 
@@ -99,13 +100,17 @@ def hermes_tools(kind: str, mode: str, mcp_server: str | None = None) -> tuple[l
     return ["-p", PROFILE], mcp_server or tools
 
 
-def run_hermes(hermes: str, prompt: str, kind: str, timeout: float, mode: str = "v2") -> HermesRun:
+def run_hermes(
+    hermes: str, prompt: str, kind: str, timeout: float, mode: str = "v2",
+    model_name: str | None = None, provider_name: str | None = None,
+) -> HermesRun:
+    """`model_name`, `provider_name`은 부를 모델과 공급자다. 없으면 종류와 환경 변수의 기본값이다."""
     # 빈 폴더에서 부른다. Hermes의 설정은 바꾸지 않고 필요한 것은 인자로 준다.
     with tempfile.TemporaryDirectory(prefix="yomori-worker-") as directory:
         usage_file = Path(directory) / "usage.json"
         profile, tools = hermes_tools(kind, mode, os.environ.get(MCP_SERVER_ENV) or None)
         command = [
-            hermes, *profile, "-z", prompt, "-m", model(kind), "--provider", provider(),
+            hermes, *profile, "-z", prompt, "-m", model_name or model(kind), "--provider", provider_name or provider(),
             "-t", tools, "--ignore-rules", "--usage-file", str(usage_file),
         ]
         if level := reasoning(kind):
@@ -170,10 +175,13 @@ def handle(
 
     mode = task.get("mode", "v2")
     prompt = build_prompt(kind, task["input"], mode, task_id)
-    run = run_hermes(hermes, prompt, kind, timeout, mode)
+    # v3 실험실: 넣기에 정해 둔 모델과 공급자가 작업과 함께 온다. 없으면(null) 이 작업꾼의 기본값이다.
+    # 실제로 부른 모델을 결과나 실패와 함께 알린다.
+    used_model, used_provider = model(kind, task.get("model")), provider(task.get("provider"))
+    run = run_hermes(hermes, prompt, kind, timeout, mode, used_model, used_provider)
     if run.returncode is None and run.tokens == 0:
         run.tokens = estimate_tokens(prompt)
-    label = f"#{task_id} {kind} {run.seconds:.1f}초 tokens={run.tokens}"
+    label = f"#{task_id} {kind} {used_model} {run.seconds:.1f}초 tokens={run.tokens}"
     reason = None
     if run.returncode is None:
         reason = f"Hermes가 {timeout:.0f}초 안에 끝나지 않아 멈췄다. 토큰은 어림이다"
@@ -186,10 +194,12 @@ def handle(
         except ValueError:
             reason = "답이 JSON이 아니다: " + " ".join(run.stdout.split())[:200]
     if reason is not None:
-        status, body = deliver(post, f"{task_id}/fail", {"reason": reason, "tokens": run.tokens, "retry": True}, wait)
+        status, body = deliver(
+            post, f"{task_id}/fail", {"reason": reason, "tokens": run.tokens, "retry": True, "model": used_model}, wait,
+        )
         return f"{label} 실패({body.get('status', status)}): {reason}", run.returncode == 0
 
-    status, body = deliver(post, f"{task_id}/result", {"output": output, "tokens": run.tokens}, wait)
+    status, body = deliver(post, f"{task_id}/result", {"output": output, "tokens": run.tokens, "model": used_model}, wait)
     if status == 200:
         return f"{label} 끝남", True
     return f"{label} 돌려보냄({status}): {body.get('message', '')}", True

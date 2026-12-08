@@ -189,11 +189,17 @@ MODEL_ENV = "YOMORI_HERMES_MODEL"
 HEAVY_MODEL_ENV = "YOMORI_HERMES_HEAVY_MODEL"
 
 
-def provider() -> str:
-    return os.environ.get(PROVIDER_ENV) or PROVIDER
+# v3 실험실: 넣기에 모델이나 공급자를 정해 두면(`Run.model`, `Run.provider`) 큐가 작업과 함께 내주고, 그 넣기의
+# 작업은 종류와 환경 변수에 상관없이 그것으로 부른다(`override`).
 
 
-def model(kind: str) -> str:
+def provider(override: str | None = None) -> str:
+    return override or os.environ.get(PROVIDER_ENV) or PROVIDER
+
+
+def model(kind: str, override: str | None = None) -> str:
+    if override:
+        return override
     if kind in MODELS:
         return os.environ.get(HEAVY_MODEL_ENV) or MODELS[kind]
     return os.environ.get(MODEL_ENV) or MODEL

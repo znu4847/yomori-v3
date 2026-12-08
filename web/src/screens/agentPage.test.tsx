@@ -7,8 +7,8 @@ import type { ExperimentRun, Sample } from "../api/experiment";
 import { viewOf } from "../state/view";
 import { AgentLayout, CompareTable, ImportForm, SampleList } from "./AgentPage";
 import {
-  anyRunning, blockedBy, chosenRun, compareCells, duration, fileProblem, judgedCount, progressText, rate, tokens,
-  withVerdict,
+  anyRunning, blockedBy, chosenRun, compareCells, duration, fileProblem, judgedCount, knownModels, modelLabel,
+  modelProblem, progressText, rate, tokens, withVerdict,
 } from "./agentPage";
 
 function render(node: ReactNode) {
@@ -17,7 +17,7 @@ function render(node: ReactNode) {
 }
 
 const run = (fields: Partial<ExperimentRun> = {}): ExperimentRun => ({
-  run_id: 3, mode: "A", started_at: "2026-12-08T20:00:00+09:00", finished_at: "2026-12-08T20:30:30+09:00",
+  run_id: 3, mode: "A", model: null, provider: null, models_used: [], prompt_version: "A-1", memo: null, started_at: "2026-12-08T20:00:00+09:00", finished_at: "2026-12-08T20:30:30+09:00",
   active_tasks: 0, error: null, cards: 20, tokens: 1_234_567, seconds: 1830, tool_calls: 512, tool_refused: 9, fixes: 13, examples: 120,
   examples_rejected: 7, relations: 44, judged: { fix: [9, 13], relation: [0, 0], example: [2, 3] }, ...fields,
 });
@@ -69,18 +69,50 @@ describe("글 만들기", () => {
     expect(progressText(run({ error: "사전이 없다" }))).toBe("오류: 사전이 없다");
   });
   it("앞 넣기가 남아 있으면 새 넣기를 막는다", () => {
-    expect(blockedBy([run({ run_id: 5 }), run({ run_id: 4, finished_at: null })])).toBe("넣기 #4 A가 끝난 뒤에 넣는다");
+    expect(blockedBy([run({ run_id: 5 }), run({ run_id: 4, finished_at: null, active_tasks: 7 })]))
+      .toBe("넣기 #4 A가 돌고 있다(남은 작업 7개). 끝난 뒤에 넣는다");
+    expect(blockedBy([run({ run_id: 4, finished_at: null, model: "gpt-5.5" })])).toContain("넣기 #4 A gpt-5.5가 돌고 있다");
     expect(blockedBy([run()])).toBeNull();
   });
   it("비교 표의 칸", () => {
     const cells = Object.fromEntries(compareCells(run()).map((cell) => [cell.key, cell.value]));
     expect(cells).toMatchObject({
-      run: "#3 A", tokens: "1.2M", seconds: "30분 30초", judged_fix: "9/13 (69%)", judged_relation: "-",
+      run: "#3", mode: "A", model: "기본값", prompt_version: "A-1", memo: "", tokens: "1.2M", seconds: "30분 30초", judged_fix: "9/13 (69%)", judged_relation: "-",
       judged_example: "2/3 (67%)", examples_rejected: "7",
     });
-    expect(compareCells(run({ finished_at: null }))[0].value).toBe("#3 A (진행 중)");
+    expect(compareCells(run({ finished_at: null }))[0].value).toBe("#3 (진행 중)");
     expect(anyRunning([run(), run({ finished_at: null })])).toBe(true);
     expect(anyRunning([run()])).toBe(false);
+  });
+});
+
+describe("실험실: 모델과 메모", () => {
+  it("모델 칸", () => {
+    expect(modelLabel(run())).toBe("기본값");
+    expect(modelLabel(run({ models_used: ["gpt-5.6-luna", "gpt-5.6-terra"] }))).toBe("기본값(gpt-5.6-luna, gpt-5.6-terra)");
+    expect(modelLabel(run({ model: "gpt-5.5", models_used: ["gpt-5.5"] }))).toBe("gpt-5.5");
+    expect(modelLabel(run({ model: "gpt-5.5", provider: "openai-api" }))).toBe("gpt-5.5 (openai-api)");
+  });
+  it("비교 표의 모델, 프롬프트 버전, 메모", () => {
+    const cells = Object.fromEntries(compareCells(run({
+      mode: "B", model: "gpt-6-astra", prompt_version: "B-2", memo: "예문 셋",
+    })).map((cell) => [cell.key, cell.value]));
+    expect(cells).toMatchObject({ mode: "B", model: "gpt-6-astra", prompt_version: "B-2", memo: "예문 셋" });
+    expect(compareCells(run({ prompt_version: null })).find((cell) => cell.key === "prompt_version")?.value).toBe("-");
+  });
+  it("datalist의 모델: 정해 둔 이름 뒤에 넣기에 쓴 이름", () => {
+    const names = knownModels([run({ model: "my-model" }), run({ models_used: ["gpt-5.6-luna", "other"] })]);
+    expect(names.slice(0, 2)).toEqual(["gpt-5.6-luna", "gpt-5.6-terra"]);
+    expect(names.filter((name) => name === "gpt-5.6-luna")).toHaveLength(1);
+    expect(names).toContain("my-model");
+    expect(names).toContain("other");
+  });
+  it("모델 이름의 검사. 비우면 기본값이다", () => {
+    expect(modelProblem("")).toBeNull();
+    expect(modelProblem("  ")).toBeNull();
+    expect(modelProblem("gpt-5.6-luna")).toBeNull();
+    expect(modelProblem("-z")).not.toBeNull();
+    expect(modelProblem("gpt 5")).not.toBeNull();
   });
 });
 
@@ -117,7 +149,8 @@ describe("AgentPage", () => {
     />);
     for (const heading of ["가져오기", "비교", "판정"]) expect(html).toContain(`<h2>${heading}</h2>`);
     expect(html).toContain("분석 시작");
-    expect(html).toContain("#5 B");
+    expect(html).toContain("<th scope=\"row\">#5</th><td class=\"agent-cell-mode\">B</td>");
+    for (const name of ["방식", "모델", "프롬프트 버전", "메모"]) expect(html).toContain(`>${name}</th>`);
     expect(html).toContain("9/13 (69%)");
     expect(html).toContain("事情を勘案する。");
     expect(html).toContain("고칠 후보 <span class=\"agent-count\">1/1</span>");
@@ -134,6 +167,24 @@ describe("AgentPage", () => {
     expect(html).toContain("accept=\".md,.txt\"");
   });
 
+  it("가져오기: 모델(datalist, 비우면 기본값)과 메모", () => {
+    const html = render(<ImportForm file={null} mode="B" model="" memo="" models={["gpt-5.6-luna", "gpt-5.5"]}
+      busy={false} blocked={null} error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
+    expect(html).toContain("list=\"agent-models\"");
+    expect(html).toContain("placeholder=\"기본값\"");
+    expect(html).toContain("<datalist id=\"agent-models\"><option value=\"gpt-5.6-luna\"></option><option value=\"gpt-5.5\"></option></datalist>");
+    expect(html).toContain(">메모</span>");
+    expect(html).toContain("maxLength=\"200\"");
+  });
+
+  it("가져오기: 모델 이름이 틀리면 분석 시작이 꺼진다", () => {
+    const file = new File(["## 明 밝을 명"], "0001.md");
+    const html = render(<ImportForm file={file} mode="B" model="-z" busy={false} blocked={null} error={null}
+      progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
+    expect(html).toContain("모델 이름은");
+  });
+
   it("가져오기: 진행 중인 넣기와 오류", () => {
     const html = render(<ImportForm file={null} mode="A" busy={false} blocked={null} error="파일에 카드가 없다"
       progress={{ label: "#4 A", text: "남은 작업 12개 · 3분 05초" }}
@@ -145,10 +196,12 @@ describe("AgentPage", () => {
 
   it("가져오기: 앞 넣기가 도는 동안은 파일을 골라도 분석 시작이 꺼진다", () => {
     const file = new File(["## 明 밝을 명"], "0001.md");
-    const html = render(<ImportForm file={file} mode="A" busy={false} blocked="넣기 #4 A가 끝난 뒤에 넣는다"
+    const blocked = "넣기 #4 A가 돌고 있다(남은 작업 7개). 끝난 뒤에 넣는다";
+    const html = render(<ImportForm file={file} mode="A" busy={false} blocked={blocked}
       error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
-    expect(html).toContain("넣기 #4 A가 끝난 뒤에 넣는다");
+    // 폼의 맨 위에 눈에 띄게 보인다
+    expect(html).toContain(`<div class="agent-import"><p class="agent-busy" role="status">${blocked}</p>`);
     const open = render(<ImportForm file={file} mode="A" busy={false} blocked={null}
       error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(open).not.toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
@@ -156,7 +209,7 @@ describe("AgentPage", () => {
 
   it("긴 서버 글은 375px에서 넘치지 않고 줄을 바꾼다", () => {
     const css = readFileSync(new URL("../styles/agent.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    for (const name of ["agent-error", "agent-hint"]) {
+    for (const name of ["agent-error", "agent-hint", "agent-busy"]) {
       const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
         .filter(([, selector]) => selector.split(",").some((part) => part.trim() === "." + name));
       expect(rules.some(([, , body]) => /overflow-wrap:\s*anywhere/.test(body))).toBe(true);

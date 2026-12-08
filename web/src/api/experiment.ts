@@ -10,6 +10,14 @@ export type Verdict = "맞음" | "틀림";
 export type ExperimentRun = {
   run_id: number;
   mode: Mode;
+  // 넣을 때 정한 모델과 공급자. null이면 작업꾼의 기본값이다
+  model: string | null;
+  provider: string | null;
+  // 작업꾼이 실제로 부른 모델
+  models_used: string[];
+  // 작업이 부를 때 쓴 지시문의 판(A-1, B-2, v2). 아직 부른 작업이 없으면 null
+  prompt_version: string | null;
+  memo: string | null;
   started_at: string;
   // 예문까지 그 넣기의 작업이 모두 끝난 때. 남아 있으면 null
   finished_at: string | null;
@@ -65,10 +73,13 @@ export function useRunSample(runId: number | null) {
 export function useUploadImport() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, mode }: { file: File; mode: Mode }) => {
+    mutationFn: ({ file, mode, model, memo }: { file: File; mode: Mode; model: string; memo: string }) => {
       const body = new FormData();
       body.append("file", file);
       body.append("mode", mode);
+      // 비워 두면 서버가 null로 둔다(작업꾼의 기본 모델)
+      body.append("model", model.trim());
+      body.append("memo", memo.trim());
       // Content-Type은 브라우저가 경계와 함께 정한다
       return fetchApi<ImportStarted>("/imports/upload", { method: "POST", body });
     },

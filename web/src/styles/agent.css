@@ -78,6 +78,19 @@
   overflow-wrap: anywhere;
 }
 
+/* 앞 넣기가 도는 동안. 왜 "분석 시작"이 꺼졌는지 맨 위에 보인다 */
+.agent-busy {
+  width: 100%;
+  margin: 0;
+  padding: var(--s10) var(--s12);
+  border-radius: var(--s8);
+  background: var(--blue-soft);
+  color: var(--ink);
+  font-size: var(--font-14);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* 가져오기 */
 .agent-import {
   display: flex;
@@ -137,6 +150,35 @@
   border-color: var(--ink);
   background: var(--ink);
   color: var(--paper);
+}
+
+/* 모델과 메모. 375px에서도 한 줄에 이름과 칸 */
+.agent-field {
+  display: flex;
+  align-items: center;
+  gap: var(--s10);
+  width: 100%;
+  max-width: 480px;
+}
+
+.agent-field-name {
+  flex: none;
+  width: 40px;
+  color: var(--secondary);
+  font-size: var(--font-14);
+  font-weight: 600;
+}
+
+.agent-field input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: 0 var(--s12);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s8);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--font-16);
 }
 
 .agent-start {
@@ -208,6 +250,21 @@
 .agent-table tbody th {
   background: var(--paper);
   font-weight: 700;
+}
+
+/* 글 칸(방식, 모델, 프롬프트 버전, 메모)은 왼쪽에 붙이고, 메모는 길면 줄을 바꾼다 */
+.agent-table .agent-cell-mode,
+.agent-table .agent-cell-model,
+.agent-table .agent-cell-prompt_version,
+.agent-table .agent-cell-memo {
+  text-align: left;
+}
+
+.agent-table td.agent-cell-memo {
+  min-width: 160px;
+  max-width: 280px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* 판정 */

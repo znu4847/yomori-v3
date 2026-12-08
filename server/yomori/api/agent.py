@@ -25,6 +25,16 @@ def is_count(value: Any) -> bool:
     return type(value) is int and value >= 0
 
 
+def model_of(body: dict[str, Any]) -> str | None | bool:
+    """v3 실험실: 작업꾼이 실제로 부른 모델(`model`). 없으면 None, 문자열이 아니면 False다."""
+    value = body.get("model")
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 200:
+        return False
+    return value.strip() or None
+
+
 @router.post("/agent/tasks/claim", response_model=None)
 def claim_task(session: Annotated[Session, Depends(get_session)], body: AnyBody = None) -> Any:
     # 받는 것이 없어도 된다. `kinds`를 주면 그 종류의 작업만 받는다.
@@ -40,7 +50,9 @@ def claim_task(session: Annotated[Session, Depends(get_session)], body: AnyBody 
 def task_result(id: int, session: Annotated[Session, Depends(get_session)], body: AnyBody = None) -> JSONResponse:
     if not isinstance(body, dict) or "output" not in body or not is_count(body.get("tokens", 0)):
         return invalid("output과 0 이상의 정수 tokens가 있어야 한다")
-    return respond(queue.result(session, id, body["output"], body.get("tokens", 0), utc_now()))
+    if (model := model_of(body)) is False:
+        return invalid("model은 문자열이다")
+    return respond(queue.result(session, id, body["output"], body.get("tokens", 0), utc_now(), model))
 
 
 @router.post("/agent/tasks/{id}/fail", response_model=None)
@@ -50,7 +62,11 @@ def task_fail(id: int, session: Annotated[Session, Depends(get_session)], body: 
         or not is_count(body.get("tokens", 0)) or not isinstance(body.get("retry", False), bool)
     ):
         return invalid("reason과 0 이상의 정수 tokens, 참거짓 retry가 있어야 한다")
-    return respond(queue.fail(session, id, body["reason"], body.get("tokens", 0), body.get("retry", False), utc_now()))
+    if (model := model_of(body)) is False:
+        return invalid("model은 문자열이다")
+    return respond(queue.fail(
+        session, id, body["reason"], body.get("tokens", 0), body.get("retry", False), utc_now(), model,
+    ))
 
 
 @router.get("/status")

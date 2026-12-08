@@ -35,7 +35,7 @@ def test_mode_b_queues_one_card_agent_per_card(session, notes):
     ]
     assert [sorted(task.target["word"]) for task in tasks] == [card_words(session, "明"), card_words(session, "案")]
     assert [task.target["kanji"] for task in tasks] == [["明"], ["案"]]
-    assert all(task.mode == "B" and task.prompt_version == "B-1" and task.run_id == run.id for task in tasks)
+    assert all(task.mode == "B" and task.prompt_version == "B-2" and task.run_id == run.id for task in tasks)
     assert run.report["tasks"]["card_agent"] == 2
     # 카드의 단어는 에이전트가 끝낼 때까지 처리 중이다.
     assert not any(word.agent_done for word in session.scalars(select(Word)))

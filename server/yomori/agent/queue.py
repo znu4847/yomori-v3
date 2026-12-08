@@ -116,11 +116,19 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
     mode = task.mode or "v2"
     task.prompt_version = prompt_version(task.kind, mode)
     given = mode_a_input(task.kind, task.input, task.target) if uses_tools(task.kind, mode) else task.input
+    # v3 실험실: 넣기에 정해 둔 모델과 공급자를 함께 내준다. 작업꾼은 자기 환경이 아니라 이것으로 부른다.
+    # 실제로 부른 모델은 결과나 실패가 올 때 작업꾼이 알린다. 그 전에는 넣기의 모델을 적어 둔다.
+    run = task.run
+    chosen_model, chosen_provider = (run.model, run.provider) if run is not None else (None, None)
+    task.model = chosen_model
     session.commit()
-    return {"task": {"id": task.id, "kind": task.kind, "input": given, "mode": mode}}
+    return {"task": {"id": task.id, "kind": task.kind, "input": given, "mode": mode,
+                     "model": chosen_model, "provider": chosen_provider}}
 
 
-def result(session: Session, task_id: int, output: Any, tokens: int, now: datetime) -> Outcome:
+def result(
+    session: Session, task_id: int, output: Any, tokens: int, now: datetime, model: str | None = None,
+) -> Outcome:
     task = session.get(Task, task_id)
     if task is None:
         return error(404, "not_found", "그런 작업이 없다")
@@ -132,6 +140,8 @@ def result(session: Session, task_id: int, output: Any, tokens: int, now: dateti
 
     record_tokens(session, task, tokens, now)
     task.output = output
+    if model:
+        task.model = model
     handler = HANDLERS.get(task.kind)
     try:
         if handler is None:
@@ -158,19 +168,25 @@ def result(session: Session, task_id: int, output: Any, tokens: int, now: dateti
         task = session.get(Task, task_id)
         record_tokens(session, task, tokens, now)
         task.output = output
+        if model:
+            task.model = model
         give_back(session, task, now, f"결과를 넣다가 오류가 났다. {exc!r}")
         session.commit()
         return error(500, "server_error", "결과를 넣다가 오류가 났다")
     return Outcome(200, {"status": task.status})
 
 
-def fail(session: Session, task_id: int, reason: str, tokens: int, retry: bool, now: datetime) -> Outcome:
+def fail(
+    session: Session, task_id: int, reason: str, tokens: int, retry: bool, now: datetime, model: str | None = None,
+) -> Outcome:
     task = session.get(Task, task_id)
     if task is None:
         return error(404, "not_found", "그런 작업이 없다")
     if task.status != "진행 중":
         return error(409, "conflict", f"받아 간 작업이 아니다. 지금 상태는 {task.status}")
     record_tokens(session, task, tokens, now)
+    if model:
+        task.model = model
     give_back(session, task, now, reason, retry=retry)
     session.commit()
     return Outcome(200, {"status": task.status, "attempts": task.attempts})
