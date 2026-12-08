@@ -41,9 +41,10 @@ PORTS = {"v2": 8751, "A": 8752, "B": 8753}
 # 실험 서버를 가리키는 MCP 등록. 프로필 yomori의 yomori-a, yomori-b(8732, 8733)는 그대로 둔다
 MCP_SERVERS = {"A": "yomori-exp-a", "B": "yomori-exp-b"}
 HERMES_TIMEOUT = 599
-# 토큰은 단어장마다 센다. 셋을 합쳐 하루 멈춤 선(3M)을 넘지 않게 방식마다 1M에서 멈춘다
+# 토큰은 단어장마다 센다. B는 한자 카드마다 약 52k를 써서 20장이면 1M을 넘으므로 2M에서 멈춘다.
+# 셋을 합친 멈춤 선은 4M이다
 TOKEN_LIMIT = 3_000_000
-TOKEN_PAUSE_AT = 1_000_000
+TOKEN_PAUSE_AT = {"v2": 1_000_000, "A": 1_000_000, "B": 2_000_000}
 STATE = "experiment-pids.json"
 BEGIN, END = "<!-- experiment:begin -->", "<!-- experiment:end -->"
 
@@ -82,7 +83,7 @@ def server_env(root: Path, mode: str, base: dict[str, str]) -> dict[str, str]:
     env.update({
         "YOMORI_DATA_DIR": str(folder), "YOMORI_NOTES_DIR": str(folder / "notes"),
         "YOMORI_HOST": HOST, "YOMORI_PORT": str(PORTS[mode]), "YOMORI_WEB_DIR": str(WEB_DIST),
-        "YOMORI_TOKEN_LIMIT": str(TOKEN_LIMIT), "YOMORI_TOKEN_PAUSE_AT": str(TOKEN_PAUSE_AT),
+        "YOMORI_TOKEN_LIMIT": str(TOKEN_LIMIT), "YOMORI_TOKEN_PAUSE_AT": str(TOKEN_PAUSE_AT[mode]),
     })
     return env
 

@@ -105,6 +105,7 @@ def test_server_and_worker_environments(tmp_path):
     assert (server["YOMORI_HOST"], server["YOMORI_PORT"]) == ("127.0.0.1", "8752")
     assert server["YOMORI_WEB_DIR"].endswith("web/dist")
     assert (server["YOMORI_TOKEN_LIMIT"], server["YOMORI_TOKEN_PAUSE_AT"]) == ("3000000", "1000000")
+    assert tool.server_env(tmp_path, "B", base)["YOMORI_TOKEN_PAUSE_AT"] == "2000000"
     worker = tool.worker_env(tmp_path, "B", base)
     assert "YOMORI_DATA_DIR" not in worker
     assert (worker["YOMORI_PORT"], worker["YOMORI_HERMES_TIMEOUT"], worker["YOMORI_MCP_SERVER"]) == ("8753", "599", "yomori-exp-b")
