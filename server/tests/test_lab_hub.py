@@ -138,7 +138,16 @@ def test_lab_runs_gathers_every_peer_and_marks_a_down_one(client, peer, peers_fi
         ("exp-B", "꺼짐", down), ("run-1", "켜짐", peer.port)]
     assert body["peers"][0]["message"].startswith("닿지 않는다")
     assert body["runs"] == [{"run_id": 7, "mode": "B", "model": "gpt-6-luna", "tokens": 10,
-                             "peer": "run-1", "peer_label": "실험실 #1", "port": peer.port}]
+                             "peer": "run-1", "peer_label": "실험실 #1", "port": peer.port, "hidden": False}]
+
+
+def test_a_hidden_peer_is_still_gathered_and_marked(client, peer, peers_file):
+    # 숨긴 서버(확인용)도 허브는 모은다. 빼는 것은 화면과 report다
+    peers_file([{"id": "run-1", "label": "실험실 #1", "url": peer.url, "hidden": True},
+                {"id": "run-2", "label": "실험실 #2", "url": peer.url, "hidden": "yes"}])
+    body = client.get("/api/lab/runs").json()
+    assert [(item["id"], item["hidden"]) for item in body["peers"]] == [("run-1", True), ("run-2", False)]
+    assert [(run["peer"], run["hidden"]) for run in body["runs"]] == [("run-1", True), ("run-2", False)]
 
 
 def test_lab_runs_without_peers_is_empty(client, peers_file):

@@ -7,8 +7,11 @@ import type { ExperimentRun, Sample, Target, Verdict } from "./experiment";
 import { fetchApi } from "./fetch";
 
 export type PeerState = "켜짐" | "꺼짐";
-export type LabPeer = { id: string; label: string; url: string; port: number; state: PeerState; message: string | null };
-export type LabRun = ExperimentRun & { peer: string; peer_label: string; port: number };
+// hidden: 확인용으로 돌려 숨긴 서버(`tools/experiment lab hide`). 예전 허브의 답에는 없다
+export type LabPeer = {
+  id: string; label: string; url: string; port: number; state: PeerState; message: string | null; hidden?: boolean;
+};
+export type LabRun = ExperimentRun & { peer: string; peer_label: string; port: number; hidden?: boolean };
 export type LabRuns = { peers: LabPeer[]; runs: LabRun[] };
 export type LabKey = { peer: string; runId: number };
 export type LabJudgment = { peer: string; run_id: number; target: Target; target_id: number; verdict: Verdict };

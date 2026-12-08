@@ -401,3 +401,14 @@
     gap: var(--s8);
   }
 }
+
+/* 실험실의 "숨긴 서버 보이기" 단추. 안내 글 옆의 작은 단추지만 누르는 자리는 손가락 크기다 */
+.agent-hint-button {
+  min-height: var(--touch-target);
+  margin-left: var(--s8);
+  padding: 0 var(--s12);
+  border: 1px solid var(--light-line);
+  border-radius: var(--s8);
+  color: var(--blue);
+  font-size: var(--font-13);
+}

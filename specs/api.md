@@ -1023,6 +1023,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 
 - `url`은 `http://127.0.0.1:<포트>`나 `http://localhost:<포트>`만 받는다. 다른 호스트, https, 경로가 붙은 주소, 포트가 없는 주소의 줄은 건너뛴다. 허브가 이 기계 밖으로 요청을 넘기지 않게 한다
 - `id`는 영문, 숫자, `_`, `-`의 40자까지다. 틀리거나 앞 줄과 겹치는 줄은 건너뛴다. `label`이 비면 `id`다. 파일이 깨졌으면 피어가 없다
+- `"hidden": true`인 피어는 확인용으로 숨긴 서버다(`tools/experiment lab hide`가 적는다). 허브는 그대로 모으고 그 피어와 넣기에 `"hidden": true`를 붙인다. 없거나 true가 아니면 `false`다
 
 `GET /api/lab/runs`
 
@@ -1030,9 +1031,11 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 { "peers": [
     { "id": "exp-B", "label": "실험 #1 B", "url": "http://127.0.0.1:8753", "port": 8753, "state": "꺼짐",
       "message": "닿지 않는다: ..." },
-    { "id": "run-1", "label": "실험실 #1", "url": "http://127.0.0.1:8771", "port": 8771, "state": "켜짐", "message": null } ],
+    { "id": "run-1", "label": "실험실 #1", "url": "http://127.0.0.1:8771", "port": 8771, "state": "켜짐", "message": null,
+      "hidden": false } ],
   "runs": [
-    { "run_id": 1, "mode": "B", "model": "gpt-6-luna", "...": "...", "peer": "run-1", "peer_label": "실험실 #1", "port": 8771 } ] }
+    { "run_id": 1, "mode": "B", "model": "gpt-6-luna", "...": "...", "peer": "run-1", "peer_label": "실험실 #1", "port": 8771,
+      "hidden": false } ] }
 ```
 
 - `peers`는 피어 파일의 차례다. 닿지 않거나 200과 넣기 목록으로 답하지 않는 피어는 `state`가 `꺼짐`이고 넣기가 없다. 오류 페이지를 내지 않는다

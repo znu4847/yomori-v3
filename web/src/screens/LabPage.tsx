@@ -9,7 +9,9 @@ import type { Target } from "../api/experiment";
 import { QueryError } from "../parts/Feedback";
 import { viewUrl } from "../state/view";
 import { SampleList } from "./AgentPage";
-import { chosenLabRun, downPeers, LAB_COLUMNS, labRows, labRunLabel, parseKey, runKey } from "./labPage";
+import {
+  chosenLabRun, downPeers, hiddenPeers, LAB_COLUMNS, labRows, labRunLabel, parseKey, runKey, runsPerPeer, visibleRuns,
+} from "./labPage";
 import "../styles/agent.css";
 
 function messageOf(error: unknown): string {
@@ -32,12 +34,21 @@ export function LabLayout({ compare, judge, back = "/" }: { compare: ReactNode; 
   </div>;
 }
 
-// 비교 표. 첫 칸(서버)은 왼쪽에 붙어 있고 좁은 화면에서는 표가 옆으로 스크롤된다
-export function LabTable({ data }: { data: LabRuns }) {
-  const rows = labRows(data);
-  if (rows.length === 0) return <p className="agent-empty">피어가 없다. 피어 파일을 본다</p>;
-  const down = downPeers(data.peers);
+// 비교 표. 첫 칸(서버)은 왼쪽에 붙어 있고 좁은 화면에서는 표가 옆으로 스크롤된다.
+// 숨긴 서버(확인용)는 기본으로 빠지고 표 위의 단추로 보였다 감춘다
+export function LabTable({ data, showHidden = false, onToggleHidden }:
+  { data: LabRuns; showHidden?: boolean; onToggleHidden?: () => void }) {
+  const rows = labRows(data, showHidden);
+  const hidden = hiddenPeers(data.peers);
+  const down = downPeers(data.peers.filter((peer) => showHidden || !peer.hidden));
+  const toggle = hidden > 0 && <p className="agent-hint">
+    확인용으로 숨긴 서버 {hidden}개{showHidden ? "가 보인다" : ""}
+    {onToggleHidden && <button type="button" className="agent-hint-button" aria-pressed={showHidden}
+      onClick={onToggleHidden}>{showHidden ? "감추기" : "보이기"}</button>}
+  </p>;
+  if (rows.length === 0) return <>{toggle}<p className="agent-empty">피어가 없다. 피어 파일을 본다</p></>;
   return <>
+    {toggle}
     {down > 0 && <p className="agent-hint" role="status">꺼진 서버 {down}개. 켜면 다시 보인다</p>}
     <div className="agent-table-scroll">
       <table className="agent-table">
@@ -61,6 +72,7 @@ export function LabTable({ data }: { data: LabRuns }) {
 type Pending = { target: Target; id: number } | null;
 
 function JudgeSection({ runs }: { runs: LabRun[] }) {
+  const counts = runsPerPeer(runs);
   const [chosen, setChosen] = useState<string | null>(null);
   const value = chosenLabRun(runs, chosen);
   const key = value ? parseKey(value) : null;
@@ -72,7 +84,8 @@ function JudgeSection({ runs }: { runs: LabRun[] }) {
   return <div className="agent-judge">
     <select className="agent-picker" aria-label="판정할 넣기" value={value}
       onChange={(event) => { judge.reset(); setChosen(event.target.value); }}>
-      {runs.map((run) => <option key={runKey(run)} value={runKey(run)}>{labRunLabel(run)}</option>)}
+      {runs.map((run) => <option key={runKey(run)} value={runKey(run)}>
+        {labRunLabel(run, (counts.get(run.peer) ?? 0) > 1)}</option>)}
     </select>
     {sample.error ? <QueryError error={sample.error} retry={() => void sample.refetch()} missing="그런 넣기가 없다" />
       : sample.data ? <SampleList sample={sample.data} pending={pending}
@@ -89,6 +102,7 @@ function JudgeSection({ runs }: { runs: LabRun[] }) {
 export function LabPage() {
   const runs = useLabRuns();
   const back = useRef(viewUrl(window.location.href, "sphere"));
+  const [showHidden, setShowHidden] = useState(false);
 
   useEffect(() => {
     document.title = "실험실 · yomori";
@@ -97,6 +111,7 @@ export function LabPage() {
   const failed = runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null;
   const loading = !runs.data && !runs.error ? <p className="agent-empty" role="status">불러오는 중</p> : null;
   return <LabLayout back={back.current}
-    compare={failed ?? loading ?? <LabTable data={runs.data!} />}
-    judge={failed ?? loading ?? <JudgeSection runs={runs.data!.runs} />} />;
+    compare={failed ?? loading ?? <LabTable data={runs.data!} showHidden={showHidden}
+      onToggleHidden={() => setShowHidden((shown) => !shown)} />}
+    judge={failed ?? loading ?? <JudgeSection runs={visibleRuns(runs.data!.runs, showHidden)} />} />;
 }

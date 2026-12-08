@@ -74,6 +74,8 @@ RUN_TOKEN_PAUSE_AT = 3_000_000
 RUN_META = "lab-run.json"
 RUN_STATE = "pids.json"
 PEERS = "peers.json"
+# 확인용으로 돌려 허브의 표와 report에서 뺄 서버의 id(`lab hide`). 피어 파일은 다시 쓰여도 이 파일은 남는다
+HIDDEN = "hidden.json"
 # 허브가 늘 모으는 서버. 실험 #1의 세 서버(그 판정은 znu의 것이다. 허브는 znu가 누를 때만 넘긴다)와 허브 자신
 FIXED_PEERS = (
     {"id": "exp-v2", "label": "실험 #1 v2", "port": 8751},
@@ -481,9 +483,13 @@ def model_label(run: dict) -> str:
     return "기본값" + (f"({', '.join(used)})" if used else "")
 
 
+def server_label(run: dict, several: bool = False) -> str:
+    """서버의 이름과 포트. 서버마다 단어장이 따로라 넣기 번호는 거의 #1이다. 한 서버에 넣기가 여럿일 때만 번호를 붙인다."""
+    return f"{run['peer_label']} · {run['port']}" + (f" · 넣기 #{run['run_id']}" if several else "")
+
+
 LAB_COLUMNS = (
-    ("서버", lambda run: f"{run['peer_label']} · {run['port']}"),
-    ("넣기", lambda run: f"#{run['run_id']}"),
+    ("서버", lambda run: run.get("_server") or server_label(run)),
     ("방식", lambda run: run["mode"]),
     ("모델", model_label),
     ("프롬프트 버전", lambda run: run.get("prompt_version") or "-"),
@@ -504,22 +510,32 @@ LAB_COLUMNS = (
 
 
 def lab_table(body: dict, collected: str) -> str:
-    """허브가 모은 모든 서버의 넣기를 한 표로(서버 순서, 그 안에서 오래된 것이 위). 숫자와 모델만이고 메모와 카드의 내용은 넣지 않는다."""
+    """허브가 모은 모든 서버의 넣기를 한 표로(서버 순서, 그 안에서 오래된 것이 위). 숫자와 모델만이고 메모와 카드의 내용은 넣지 않는다.
+    숨긴 서버(확인용)의 넣기는 빼고 표 밑에 이름만 적는다."""
     lines = [
         f"모은 때: {collected}. 허브(`GET /api/lab/runs`)가 모은 것이다. `tools/experiment report`로 다시 모은다.",
         "",
         "| " + " | ".join(name for name, _ in LAB_COLUMNS) + " |",
         "| " + " | ".join("---" for _ in LAB_COLUMNS) + " |",
     ]
-    order = {peer["id"]: index for index, peer in enumerate(body.get("peers") or [])}
-    runs = sorted(body.get("runs") or [], key=lambda run: (order.get(run["peer"], len(order)), run["run_id"]))
+    peers = body.get("peers") or []
+    order = {peer["id"]: index for index, peer in enumerate(peers)}
+    shown = [run for run in body.get("runs") or [] if not run.get("hidden")]
+    runs = sorted(shown, key=lambda run: (order.get(run["peer"], len(order)), run["run_id"]))
+    counts: dict[str, int] = {}
     for run in runs:
-        lines.append("| " + " | ".join(value(run).replace("|", "/") for _, value in LAB_COLUMNS) + " |")
+        counts[run["peer"]] = counts.get(run["peer"], 0) + 1
+    for run in runs:
+        named = {**run, "_server": server_label(run, counts[run["peer"]] > 1)}
+        lines.append("| " + " | ".join(value(named).replace("|", "/") for _, value in LAB_COLUMNS) + " |")
     if not runs:
-        lines.append("| " + " | ".join(["-", "넣기가 없다"] + ["-"] * (len(LAB_COLUMNS) - 2)) + " |")
-    down = [f"{peer['label']} · {peer['port']}" for peer in body.get("peers") or [] if peer.get("state") != "켜짐"]
+        lines.append("| " + " | ".join(["넣기가 없다"] + ["-"] * (len(LAB_COLUMNS) - 1)) + " |")
+    down = [f"{peer['label']} · {peer['port']}" for peer in peers if peer.get("state") != "켜짐" and not peer.get("hidden")]
     if down:
         lines += ["", "닿지 않은 서버(꺼짐): " + ", ".join(down) + ". 그 넣기는 이 표에 없다."]
+    hidden = [f"{peer['label']} · {peer['port']}" for peer in peers if peer.get("hidden")]
+    if hidden:
+        lines += ["", "숨긴 서버(확인용으로 몇 장만 돌린 것): " + ", ".join(hidden) + ". 그 넣기는 이 표에 없다."]
     return "\n".join(lines)
 
 
@@ -610,13 +626,42 @@ def claim_port(root: Path, folder: Path) -> int:
 
 
 def peers_entries(root: Path) -> list[dict]:
-    """포트가 없는 넣기(내려가 있는 동안 포트를 넘긴 것)는 빠진다."""
+    """포트가 없는 넣기(내려가 있는 동안 포트를 넘긴 것)는 빠진다. 숨긴 서버에는 hidden이 붙는다."""
     entries = [{"id": peer["id"], "label": peer["label"], "url": port_url(peer["port"])} for peer in FIXED_PEERS]
     for number, folder in run_dirs(root):
         meta = read_meta(folder)
         if meta.get("port") is not None:
             entries.append({"id": f"run-{number}", "label": f"실험실 #{number}", "url": port_url(meta["port"])})
-    return entries
+    hidden = hidden_ids(root)
+    return [{**entry, "hidden": True} if entry["id"] in hidden else entry for entry in entries]
+
+
+def hidden_ids(root: Path) -> set[str]:
+    try:
+        ids = json.loads((lab_dir(root) / HIDDEN).read_text(encoding="utf-8")).get("hidden")
+    except (OSError, ValueError, AttributeError):
+        return set()
+    return {item for item in ids if isinstance(item, str)} if isinstance(ids, list) else set()
+
+
+def known_peer_ids(root: Path) -> list[str]:
+    return [peer["id"] for peer in FIXED_PEERS] + [f"run-{number}" for number, _ in run_dirs(root)]
+
+
+def set_hidden(root: Path, ids: list[str], hide: bool) -> None:
+    """서버를 숨기거나 다시 보인다. 판정과 단어장은 건드리지 않는다. 허브는 다음 요청에서 피어 파일을 다시 읽는다."""
+    known = known_peer_ids(root)
+    unknown = [item for item in ids if item not in known]
+    if unknown:
+        raise Failure(f"그런 서버가 없다: {', '.join(unknown)}. 있는 것: {', '.join(known)}")
+    hidden = hidden_ids(root) | set(ids) if hide else hidden_ids(root) - set(ids)
+    path = lab_dir(root) / HIDDEN
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps({"hidden": sorted(hidden, key=known.index)}, ensure_ascii=False, indent=1),
+                         encoding="utf-8")
+    temporary.replace(path)
+    write_peers(root)
+    print("숨긴 서버: " + (", ".join(sorted(hidden, key=known.index)) or "없다"))
 
 
 def write_peers(root: Path) -> None:
@@ -857,6 +902,10 @@ def main(argv: list[str] | None = None) -> int:
     lab_halt.add_argument("--run", type=int, help="이 번호의 넣기만 내린다")
     lab_halt.add_argument("--wait", type=float, default=30, help="작업꾼이 하던 호출을 끝내기를 기다리는 초")
     lab_commands.add_parser("mcp", help="yomori-lab-8771~8780 등록 명령을 보여 준다(실행하지 않는다)")
+    lab_hide = lab_commands.add_parser("hide", help="확인용 서버를 허브의 표와 report에서 뺀다(지우지 않는다)")
+    lab_hide.add_argument("ids", nargs="+", help="서버 id(hub, run-1, exp-B 등)")
+    lab_unhide = lab_commands.add_parser("unhide", help="숨긴 서버를 다시 보인다")
+    lab_unhide.add_argument("ids", nargs="+", help="서버 id")
     args = parser.parse_args(argv)
     root = exp_root()
     try:
@@ -891,6 +940,8 @@ def main(argv: list[str] | None = None) -> int:
             elif args.lab_command == "mcp":
                 for command in lab_mcp_commands(hermes_bin(dict(os.environ))):
                     print(" ".join(command))
+            elif args.lab_command in ("hide", "unhide"):
+                set_hidden(root, args.ids, args.lab_command == "hide")
     except Failure as exc:
         print(exc, file=sys.stderr)
         return 1

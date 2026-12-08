@@ -34,6 +34,8 @@ class Peer:
     label: str
     url: str
     port: int
+    # 확인용으로 돌린 서버. 허브는 그대로 모으고 넣기마다 hidden을 붙인다. 화면과 report가 기본으로 뺀다
+    hidden: bool = False
 
 
 def local_url(url: str) -> tuple[str, int] | None:
@@ -51,7 +53,7 @@ def local_url(url: str) -> tuple[str, int] | None:
 
 
 def parse_peers(entries: Any) -> list[Peer]:
-    """피어 파일의 `{"peers": [{"id", "label", "url"}]}`. 틀린 줄과 겹치는 id는 건너뛴다."""
+    """피어 파일의 `{"peers": [{"id", "label", "url", "hidden"?}]}`. 틀린 줄과 겹치는 id는 건너뛴다."""
     if isinstance(entries, dict):
         entries = entries.get("peers")
     peers: list[Peer] = []
@@ -64,7 +66,8 @@ def parse_peers(entries: Any) -> list[Peer]:
             continue
         if any(peer.id == peer_id for peer in peers):
             continue
-        peers.append(Peer(peer_id, label if isinstance(label, str) and label.strip() else peer_id, *found))
+        name = label if isinstance(label, str) and label.strip() else peer_id
+        peers.append(Peer(peer_id, name, *found, hidden=entry.get("hidden") is True))
     return peers
 
 
@@ -110,8 +113,8 @@ def call(method: str, url: str, body: Any = None, timeout: float = PROXY_TIMEOUT
 
 
 def peer_runs(peer: Peer) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """피어 하나의 줄(켜짐/꺼짐)과 넣기들. 넣기마다 피어의 id, 이름, 포트를 붙인다."""
-    head = {"id": peer.id, "label": peer.label, "url": peer.url, "port": peer.port}
+    """피어 하나의 줄(켜짐/꺼짐)과 넣기들. 넣기마다 피어의 id, 이름, 포트, 숨김을 붙인다."""
+    head = {"id": peer.id, "label": peer.label, "url": peer.url, "port": peer.port, "hidden": peer.hidden}
     try:
         status, body = call("GET", f"{peer.url}/api/experiment/runs", timeout=LIST_TIMEOUT)
     except PeerDown as error:
@@ -119,7 +122,8 @@ def peer_runs(peer: Peer) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     runs = body.get("runs") if status == 200 and isinstance(body, dict) else None
     if not isinstance(runs, list):
         return {**head, "state": DOWN, "message": f"넣기 목록을 받지 못했다({status})"}, []
-    rows = [{**run, "peer": peer.id, "peer_label": peer.label, "port": peer.port} for run in runs if isinstance(run, dict)]
+    rows = [{**run, "peer": peer.id, "peer_label": peer.label, "port": peer.port, "hidden": peer.hidden}
+            for run in runs if isinstance(run, dict)]
     return {**head, "state": UP, "message": None}, rows
 
 

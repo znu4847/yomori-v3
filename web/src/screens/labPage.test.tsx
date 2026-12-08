@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { LabPeer, LabRun, LabRuns } from "../api/lab";
 import { viewOf } from "../state/view";
 import { LabLayout, LabTable } from "./LabPage";
-import { chosenLabRun, downPeers, withDefaults, LAB_COLUMNS, labRows, labRunLabel, parseKey, peerName, runKey } from "./labPage";
+import {
+  chosenLabRun, downPeers, hiddenPeers, withDefaults, LAB_COLUMNS, labRows, labRunLabel, parseKey, peerName, runKey,
+  runsPerPeer, visibleRuns,
+} from "./labPage";
 
 const peer = (fields: Partial<LabPeer> = {}): LabPeer => ({
   id: "run-1", label: "실험실 #1", url: "http://127.0.0.1:8771", port: 8771, state: "켜짐", message: null, ...fields,
@@ -39,7 +42,33 @@ describe("실험실 표의 줄", () => {
     expect(rows[4]).toMatchObject({ kind: "note", text: "넣기가 없다" });
     const first = rows[2];
     expect(first.kind === "run" && first.cells.map((cell) => cell.key)).toEqual(LAB_COLUMNS.map((column) => column.key));
-    expect(first.kind === "run" && first.cells[0].value).toBe("실험실 #1 · 8771");
+    // 서버 하나에 넣기가 둘이라 번호가 붙고, 넣기 칸은 따로 없다
+    expect(first.kind === "run" && first.cells[0].value).toBe("실험실 #1 · 8771 · 넣기 #2 (진행 중)");
+    expect(LAB_COLUMNS.some((column) => column.key === "run")).toBe(false);
+    const only = rows[0];
+    expect(only.kind === "run" && only.cells[0].value).toBe("실험 #1 v2 · 8751");
+  });
+  it("숨긴 서버는 기본으로 빠지고 보이기를 누르면 보인다", () => {
+    const hidden: LabRuns = {
+      peers: [peer({ hidden: true }), peer({ id: "run-2", label: "실험실 #2", port: 8772, url: "http://127.0.0.1:8772" })],
+      runs: [run({ hidden: true }), run({ peer: "run-2", peer_label: "실험실 #2", port: 8772 })],
+    };
+    expect(labRows(hidden).map((row) => row.key)).toEqual(["run-2:1"]);
+    expect(labRows(hidden, true).map((row) => row.key)).toEqual(["run-1:1", "run-2:1"]);
+    expect(visibleRuns(hidden.runs, false).map(runKey)).toEqual(["run-2:1"]);
+    expect(visibleRuns(hidden.runs, true)).toHaveLength(2);
+    expect(hiddenPeers(hidden.peers)).toBe(1);
+    const html = renderToStaticMarkup(<LabTable data={hidden} onToggleHidden={() => undefined} />);
+    expect(html).toContain("확인용으로 숨긴 서버 1개");
+    expect(html).toContain(">보이기</button>");
+    expect(html).not.toContain("실험실 #1 · 8771");
+    const shown = renderToStaticMarkup(<LabTable data={hidden} showHidden onToggleHidden={() => undefined} />);
+    expect(shown).toContain(">감추기</button>");
+    expect(shown).toContain("실험실 #1 · 8771");
+  });
+  it("숨긴 서버가 꺼져 있어도 꺼진 서버로 세지 않는다", () => {
+    const quiet: LabRuns = { peers: [peer({ hidden: true, state: "꺼짐" }), peer({ id: "run-2", label: "실험실 #2" })], runs: [] };
+    expect(renderToStaticMarkup(<LabTable data={quiet} />)).not.toContain("꺼진 서버");
   });
   it("피어 이름, 넣기 열쇠", () => {
     expect(peerName({ label: "실험 #1 B", port: 8753 })).toBe("실험 #1 B · 8753");
@@ -49,8 +78,10 @@ describe("실험실 표의 줄", () => {
     expect(parseKey("run-1:x")).toBeNull();
   });
   it("판정할 넣기", () => {
-    expect(labRunLabel(run({ model: "gpt-6-luna" }))).toBe("실험실 #1 · #1 B gpt-6-luna");
-    expect(labRunLabel(run())).toBe("실험실 #1 · #1 B");
+    expect(labRunLabel(run({ model: "gpt-6-luna" }))).toBe("실험실 #1 · B gpt-6-luna");
+    expect(labRunLabel(run())).toBe("실험실 #1 · B 기본값");
+    expect(labRunLabel(run({ run_id: 2 }), true)).toBe("실험실 #1 넣기 #2 · B 기본값");
+    expect(runsPerPeer(data.runs).get("run-1")).toBe(2);
     expect(chosenLabRun(data.runs, "run-1:1")).toBe("run-1:1");
     expect(chosenLabRun(data.runs, "run-9:1")).toBe("exp-v2:1");
     expect(chosenLabRun([], null)).toBeNull();
@@ -79,7 +110,7 @@ describe("실험실 화면", () => {
     expect(html).toContain("<th scope=\"row\">실험 #1 A · 8752</th>");
     expect(html).toContain(`colSpan="${LAB_COLUMNS.length - 1}"`);
     expect(html).toContain("gpt-6-luna");
-    expect(html).toContain("#2 (진행 중)");
+    expect(html).toContain("넣기 #2 (진행 중)");
     expect(html).toContain("작게");
   });
   it("피어가 없으면 그렇게 말한다", () => {

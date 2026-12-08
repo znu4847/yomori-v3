@@ -305,12 +305,48 @@ def test_lab_table_has_server_and_model_and_no_memo():
                   "model": "gpt-6-luna", "models_used": ["gpt-6-luna"]}, LAB_RUN],
     }
     lines = tool.lab_table(body, "2026-12-08 19:30").splitlines()
-    assert lines[2].startswith("| 서버 | 넣기 | 방식 | 모델 | 프롬프트 버전 |")
-    assert lines[4].startswith("| 실험실 #1 · 8771 | #2 | B | 기본값(gpt-5.6-luna) | B-2 | 예 | 3 | 120,000 | 1분 35초 |")
-    assert lines[5].startswith("| 실험실 #2 · 8772 | #1 | B | gpt-6-luna | B-2 |")
+    assert lines[2].startswith("| 서버 | 방식 | 모델 | 프롬프트 버전 |")
+    assert lines[4].startswith("| 실험실 #1 · 8771 | B | 기본값(gpt-5.6-luna) | B-2 | 예 | 3 | 120,000 | 1분 35초 |")
+    assert lines[5].startswith("| 실험실 #2 · 8772 | B | gpt-6-luna | B-2 |")
     assert lines[-1] == "닿지 않은 서버(꺼짐): 실험 #1 B · 8753. 그 넣기는 이 표에 없다."
     assert "메모" not in "\n".join(lines)
     assert all(line.count("|") == lines[2].count("|") for line in lines[2:6])
+
+
+def test_lab_table_leaves_out_hidden_servers_and_numbers_only_shared_ones():
+    hub = {"peer": "hub", "peer_label": "실험실 허브", "port": 8761}
+    body = {
+        "peers": [{"id": "hub", "label": "실험실 허브", "port": 8761, "state": "켜짐"},
+                  {"id": "run-1", "label": "실험실 #1", "port": 8771, "state": "꺼짐", "hidden": True},
+                  {"id": "run-2", "label": "실험실 #2", "port": 8772, "state": "켜짐"}],
+        "runs": [{**LAB_RUN, **hub, "run_id": 2}, {**LAB_RUN, **hub, "run_id": 1},
+                 {**LAB_RUN, "hidden": True},
+                 {**LAB_RUN, "peer": "run-2", "peer_label": "실험실 #2", "port": 8772, "run_id": 1}],
+    }
+    lines = tool.lab_table(body, "x").splitlines()
+    assert [line.split(" | ")[0] for line in lines[4:7]] == [
+        "| 실험실 허브 · 8761 · 넣기 #1", "| 실험실 허브 · 8761 · 넣기 #2", "| 실험실 #2 · 8772"]
+    assert "실험실 #1" not in "\n".join(lines[:-1])
+    assert lines[-1] == "숨긴 서버(확인용으로 몇 장만 돌린 것): 실험실 #1 · 8771. 그 넣기는 이 표에 없다."
+    assert not any(line.startswith("닿지 않은") for line in lines)
+
+
+def test_hide_and_unhide_survive_rewriting_the_peers_file(tmp_path, capsys):
+    make_run(tmp_path, 1, 8771)
+    make_run(tmp_path, 2, 8772)
+    tool.set_hidden(tmp_path, ["run-1", "hub"], hide=True)
+    tool.write_peers(tmp_path)  # lab new가 다시 써도 숨김은 hidden.json에 남는다
+    peers = json.loads((tmp_path / "lab" / "peers.json").read_text(encoding="utf-8"))["peers"]
+    assert [peer["id"] for peer in peers if peer.get("hidden")] == ["hub", "run-1"]
+    from yomori import lab
+    assert [peer.id for peer in lab.parse_peers({"peers": peers}) if peer.hidden] == ["hub", "run-1"]
+    tool.set_hidden(tmp_path, ["hub"], hide=False)
+    assert tool.hidden_ids(tmp_path) == {"run-1"}
+    assert capsys.readouterr().out.splitlines()[-1] == "숨긴 서버: run-1"
+    with pytest.raises(tool.Failure, match="그런 서버가 없다: run-9"):
+        tool.set_hidden(tmp_path, ["run-9"], hide=True)
+    (tmp_path / "lab" / "hidden.json").write_text("{깨진", encoding="utf-8")
+    assert tool.hidden_ids(tmp_path) == set()
 
 
 def test_lab_block_is_replaced_in_place():
