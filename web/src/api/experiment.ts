@@ -11,7 +11,10 @@ export type ExperimentRun = {
   run_id: number;
   mode: Mode;
   started_at: string;
+  // 예문까지 그 넣기의 작업이 모두 끝난 때. 남아 있으면 null
   finished_at: string | null;
+  active_tasks: number;
+  error: string | null;
   cards: number;
   tokens: number;
   seconds: number;
@@ -38,15 +41,6 @@ export type Sample = {
   fix: FixRow[]; relation: RelationRow[]; example: ExampleRow[];
 };
 
-// 넣기의 실행 기록(GET /api/imports/{id}). 진행을 보여 주는 데 쓰는 것만
-export type ImportDetails = {
-  id: number;
-  started_at: string;
-  finished_at: string | null;
-  queued_tasks: number;
-  tokens: number;
-  report: { error?: string } | null;
-};
 export type ImportStarted = { id: number; queued_tasks: number };
 
 export type Judgment = { run_id: number; target: Target; target_id: number; verdict: Verdict };
@@ -65,16 +59,6 @@ export function useRunSample(runId: number | null) {
     queryKey: ["experiment", "sample", runId],
     queryFn: ({ signal }) => fetchApi<Sample>(`/experiment/runs/${runId}/sample`, { signal }),
     enabled: runId !== null,
-  });
-}
-
-// 지금 넣기의 진행. 끝날 때까지 3초마다 다시 받는다
-export function useImportProgress(id: number | null) {
-  return useQuery({
-    queryKey: ["imports", id],
-    queryFn: ({ signal }) => fetchApi<ImportDetails>(`/imports/${id}`, { signal }),
-    enabled: id !== null,
-    refetchInterval: (query) => query.state.data && query.state.data.finished_at === null ? 3000 : false,
   });
 }
 

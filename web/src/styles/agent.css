@@ -67,12 +67,15 @@
   margin: var(--s6) 0 0;
   color: var(--muted);
   font-size: var(--font-13);
+  overflow-wrap: anywhere;
 }
 
+/* 서버의 글(경로가 든 것 등)이 길어도 375px에서 넘치지 않는다 */
 .agent-error {
   margin: var(--s8) 0 0;
   color: var(--red);
   font-size: var(--font-13);
+  overflow-wrap: anywhere;
 }
 
 /* 가져오기 */

@@ -33,6 +33,17 @@ def summary(run: Run, queued: int) -> dict[str, Any]:
     }
 
 
+def busy_error(session: Session) -> JSONResponse | None:
+    """v3: 앞 넣기의 작업(예문까지)이 남아 있으면 409다. 비교 실험은 넣기의 결과를 시각 구간으로 가르므로
+    넣기가 겹치면 뒤 넣기가 앞 넣기의 결과를 가져간다."""
+    from yomori.experiment import busy_run
+
+    run = busy_run(session)
+    if run is None:
+        return None
+    return error(409, "conflict", f"넣기 #{run.id}의 작업이 아직 남아 있다. 끝난 뒤에 넣는다")
+
+
 def details(session: Session, run: Run | None) -> dict[str, Any] | JSONResponse:
     if run is None:
         return error(404, "not_found", "그런 실행 기록이 없다")
@@ -56,6 +67,8 @@ def start_import(
     if not import_lock.acquire(blocking=False):
         return error(409, "conflict", "이미 넣기가 진행 중이다")
     try:
+        if (busy := busy_error(session)) is not None:
+            return busy
         run = run_import(session, get_settings(), mode)
         return summary(run, sum(run.report["tasks"].values()))
     except ImportUnavailable as exc:

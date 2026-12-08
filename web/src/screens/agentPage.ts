@@ -1,5 +1,5 @@
 // 에이전트 페이지(?view=agent)의 순수 함수. 화면 글과 표의 칸을 여기서 만든다. specs/screens/agent.md
-import type { ExperimentRun, ImportDetails, Mode, Sample, Target, Verdict } from "../api/experiment";
+import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
 
 export const MODES: Mode[] = ["v2", "A", "B"];
 export const MODE_NOTES: Record<Mode, string> = {
@@ -43,13 +43,18 @@ export function fileProblem(name: string | null): string | null {
   return /\.(md|txt)$/i.test(name) ? null : ".md나 .txt 파일만 넣는다";
 }
 
-// 넣기의 진행 한 줄
-export function progressText(run: ImportDetails, now = Date.now()): string {
-  if (run.report?.error) return "오류: " + run.report.error;
-  const end = run.finished_at ? Date.parse(run.finished_at) : now;
-  const took = duration((end - Date.parse(run.started_at)) / 1000);
+// 넣기의 진행 한 줄. 서버는 예문(뒤에서 도는 작업)까지 모두 끝나야 finished_at을 준다
+export function progressText(run: ExperimentRun): string {
+  if (run.error) return "오류: " + run.error;
+  const took = duration(run.seconds);
   if (run.finished_at) return `끝남 · ${took}`;
-  return `남은 작업 ${run.queued_tasks}개 · ${took}`;
+  return `남은 작업 ${run.active_tasks}개 · ${took}`;
+}
+
+// 새 넣기를 막는 까닭. 넣기의 결과를 시각 구간으로 가르므로 앞 넣기가 남아 있으면 넣지 않는다(서버도 409)
+export function blockedBy(runs: ExperimentRun[]): string | null {
+  const running = runs.find((run) => run.finished_at === null);
+  return running ? `넣기 ${runLabel(running)}가 끝난 뒤에 넣는다` : null;
 }
 
 export type Cell = { key: string; label: string; value: string; title?: string };

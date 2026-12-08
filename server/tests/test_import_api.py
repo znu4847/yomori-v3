@@ -6,6 +6,8 @@ from sqlalchemy import select
 from test_admin import BACKEND_OPTIONS
 from test_import_run import notes, write
 from yomori.api.imports import import_lock
+from yomori.config import get_settings
+from yomori.importer.run import run_import
 from yomori.main import create_app
 from yomori.models import Run, Task
 
@@ -43,8 +45,15 @@ def test_import_endpoints(session, notes):
         check.status = "끝남"
         session.commit()
         assert client.get("/api/imports/latest").json()["queued_tasks"] == 1
+        # v3: 앞 넣기의 작업(예문까지)이 남아 있으면 새 넣기를 받지 않는다
+        busy = client.post("/api/imports")
+        assert busy.status_code == 409 and busy.json()["code"] == "conflict"
+        assert f"#{started['id']}" in busy.json()["message"]
+        example.status = "끝남"
+        session.commit()
         repeat = client.post("/api/imports").json()
-        assert repeat["queued_tasks"] == 0
+        # 끝난 예문 작업이 예문을 주지 않았으니 그 단어의 예문을 다시 묻는다(뒤에서 도는 종류뿐이다)
+        assert repeat["queued_tasks"] == 1
         latest = client.get("/api/imports/latest").json()
         assert latest["id"] == repeat["id"]
         assert datetime.fromisoformat(latest["finished_at"]).utcoffset() is not None
@@ -69,10 +78,13 @@ def test_import_error_has_a_report(session, notes):
 
 
 def test_reimport_through_api_prunes_pending_batches(session, notes):
-    # 앱의 세션은 저절로 내보내지 않는다. 주소로 넣어도 대기 중인 묶음이 정리되는지 본다.
+    # 앱의 세션은 저절로 내보내지 않는다. 그런 세션으로 넣어도 대기 중인 묶음이 정리되는지 본다.
+    # v3에서는 작업이 남은 동안 주소로 다시 넣지 못하므로(409) 두 번째부터는 같은 모양의 세션으로 run_import를 부른다.
     write(notes, "어휘/시간.md", "明日 あした 내일\n峠々 とうとう 고개\n")
     with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
         first = client.post("/api/imports").json()
+        assert client.post("/api/imports").status_code == 409
+        session.autoflush = False
         reading, = session.scalars(select(Task).where(Task.kind == "reading_type"))
         meaning, = session.scalars(select(Task).where(Task.kind == "kanji_meaning"))
         assert len(reading.target["word"]) == 2 and meaning.target == {"kanji": ["明", "日", "峠"]}
@@ -80,7 +92,7 @@ def test_reimport_through_api_prunes_pending_batches(session, notes):
 
         write(notes, "0001.md", "## 明 밝을 명\n0001\n### 특\n明日 あした 내일\n")
         write(notes, "0002.md", "## 日 날 일\n0002\n### 특\n明日 あした 내일\n")
-        client.post("/api/imports")
+        run_import(session, get_settings())
         session.expire_all()
         # 카드가 읽기 종류를 모두 정한 단어와 등록이 된 한자만 묶음에서 빠진다.
         assert reading.target == {"word": [pass_id]}
@@ -91,7 +103,8 @@ def test_reimport_through_api_prunes_pending_batches(session, notes):
             session.delete(check)
         session.commit()
         write(notes, "0003.md", "## 峠 고개 상\n0003\n### 훈독\n峠々 とうとう 고개\n")
-        client.post("/api/imports")
+        run_import(session, get_settings())
+        assert session.autoflush is False
         session.expire_all()
         assert session.scalars(select(Task).where(Task.kind.in_(["reading_type", "kanji_meaning"]))).all() == []
         assert client.get(f"/api/imports/{first['id']}").json()["finished_at"] is not None

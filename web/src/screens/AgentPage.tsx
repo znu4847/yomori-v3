@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "../api/fetch";
-import { useExperimentRuns, useImportProgress, useJudge, useRunSample, useUploadImport } from "../api/experiment";
+import { useExperimentRuns, useJudge, useRunSample, useUploadImport } from "../api/experiment";
 import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
 import { QueryError } from "../parts/Feedback";
 import { viewUrl } from "../state/view";
 import {
-  chosenRun, COLUMNS, compareCells, fileProblem, judgedCount, MODE_NOTES, MODES, progressText, runLabel,
+  blockedBy, chosenRun, COLUMNS, compareCells, fileProblem, judgedCount, MODE_NOTES, MODES, progressText, runLabel,
   TARGET_NAMES, TARGETS,
 } from "./agentPage";
 import "../styles/agent.css";
@@ -38,11 +38,12 @@ export function AgentLayout({ importer, compare, judge, back = "/" }: {
   </div>;
 }
 
-// 가져오기: 파일, 방식, "분석 시작", 지금 넣기의 진행
-export function ImportForm({ file, mode, busy, error, progress, onFile, onMode, onStart }: {
+// 가져오기: 파일, 방식, "분석 시작", 지금 넣기의 진행. 앞 넣기가 남아 있으면(blocked) 시작하지 못한다
+export function ImportForm({ file, mode, busy, blocked, error, progress, onFile, onMode, onStart }: {
   file: File | null;
   mode: Mode;
   busy: boolean;
+  blocked: string | null;
   error: string | null;
   progress: { label: string; text: string } | null;
   onFile: (file: File | null) => void;
@@ -61,8 +62,9 @@ export function ImportForm({ file, mode, busy, error, progress, onFile, onMode, 
         className={"agent-mode" + (option === mode ? " on" : "")} onClick={() => onMode(option)}>{option}</button>)}
     </div>
     <p className="agent-hint">{MODE_NOTES[mode]}</p>
-    <button type="button" className="agent-start" disabled={busy || problem !== null} onClick={onStart}>
-      {busy ? "올리는 중" : "분석 시작"}</button>
+    <button type="button" className="agent-start" disabled={busy || blocked !== null || problem !== null}
+      onClick={onStart}>{busy ? "올리는 중" : "분석 시작"}</button>
+    {blocked && <p className="agent-hint">{blocked}</p>}
     {error && <p className="agent-error" role="alert">{error}</p>}
     {progress && <p className="agent-progress" role="status">
       <span className="agent-progress-run">{progress.label}</span> {progress.text}</p>}
@@ -158,21 +160,17 @@ function ImportSection({ runs }: { runs: ExperimentRun[] }) {
   const [mode, setMode] = useState<Mode>("A");
   const [started, setStarted] = useState<number | null>(null);
   const upload = useUploadImport();
-  // 이 페이지에서 시작한 넣기, 없으면 아직 도는 넣기의 진행을 보인다
-  const watching = started ?? runs.find((run) => run.finished_at === null)?.run_id ?? null;
-  const progress = useImportProgress(watching);
-  const watched = runs.find((run) => run.run_id === watching);
+  // 이 페이지에서 시작한 넣기, 없으면 아직 도는 넣기의 진행을 보인다. 넣기 목록은 도는 동안 5초마다 다시 받는다
+  const watched = runs.find((run) => run.run_id === started) ?? runs.find((run) => run.finished_at === null);
 
   function start() {
     if (!file) return;
     upload.mutate({ file, mode }, { onSuccess: (result) => setStarted(result.id) });
   }
 
-  return <ImportForm file={file} mode={mode} busy={upload.isPending}
-    error={upload.error ? messageOf(upload.error) : progress.error ? messageOf(progress.error) : null}
-    progress={progress.data ? {
-      label: watched ? runLabel(watched) : `#${progress.data.id}`, text: progressText(progress.data),
-    } : null}
+  return <ImportForm file={file} mode={mode} busy={upload.isPending} blocked={blockedBy(runs)}
+    error={upload.error ? messageOf(upload.error) : null}
+    progress={watched ? { label: runLabel(watched), text: progressText(watched) } : null}
     onFile={(next) => { upload.reset(); setFile(next); }}
     onMode={setMode} onStart={start} />;
 }
