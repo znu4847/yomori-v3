@@ -106,7 +106,9 @@ def results(session, run, *, fixes=0, relations=0, examples=0, at=None):
 
 
 def make_run(session, mode="A", **fields):
-    run = Run(mode=mode, report={"counts": {"kanji": {"created": 3, "updated": 1, "skipped": 7}}, "tasks": {}}, **fields)
+    # 단어에서 생긴 임시 한자(provisional_kanji)는 카드가 아니다
+    run = Run(mode=mode, report={"counts": {"kanji": {"created": 4, "updated": 1, "skipped": 7}},
+                                 "provisional_kanji": ["白"], "tasks": {}}, **fields)
     session.add(run)
     session.flush()
     return run

@@ -69,8 +69,11 @@ def local_time(value: datetime | None) -> str | None:
 
 
 def card_count(run: Run) -> int:
-    counts = ((run.report or {}).get("counts") or {}).get("kanji") or {}
-    return int(counts.get("created", 0)) + int(counts.get("updated", 0))
+    """그 넣기가 새로 넣거나 고친 한자 카드의 수. 단어에서 생긴 임시 한자는 한자로는 세어도 카드가 아니다."""
+    report = run.report or {}
+    counts = (report.get("counts") or {}).get("kanji") or {}
+    changed = int(counts.get("created", 0)) + int(counts.get("updated", 0))
+    return max(0, changed - len(report.get("provisional_kanji") or []))
 
 
 def rejected_examples(session: Session, run: Run) -> int:
