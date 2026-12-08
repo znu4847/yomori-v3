@@ -1,5 +1,5 @@
 from alembic import command
-from sqlalchemy import inspect, select
+from sqlalchemy import JSON, column, insert, inspect, select, table
 from sqlalchemy.orm import Session
 
 from yomori.config import get_settings
@@ -60,14 +60,23 @@ def test_old_single_tasks_become_batches_of_one(database):
     assert "token_use" not in inspect(engine).get_table_names()
     letters = [{"char": "袋", "on": ["たい"], "kun": ["ふくろ"]}, {"char": "叩", "on": [], "kun": []}]
     examples = [{"surface": "叩く", "reading": "たたく", "glosses": ["두드리다"]}]
-    with Session(engine) as session:
-        session.add_all([
-            Task(kind="reading_type", origin="넣기", target={"word": [word_id]},
-                 input={"word": {"surface": "袋叩き", "reading": "ふくろだたき"}, "kanji": letters}),
-            Task(kind="kanji_meaning", origin="넣기", target={"kanji": ["叩"]}, input={"char": "叩", "words": examples}),
-            Task(kind="check_words", origin="넣기", target={"word": [word_id]}, input={"kanji": None, "words": []}),
-        ])
-        session.commit()
+    # 작업의 표에도 그 뒤에 칸(v3의 방식)이 더해져 지금의 모델로는 옛 표에 넣을 수 없다. 옛 칸만 적는다.
+    old_task = table(
+        "task", column("kind"), column("origin"), column("status"), column("attempts"), column("tokens"),
+        column("created_at"), column("target", JSON), column("input", JSON),
+    )
+    rows = [
+        ("reading_type", {"word": [word_id]},
+         {"word": {"surface": "袋叩き", "reading": "ふくろだたき"}, "kanji": letters}),
+        ("kanji_meaning", {"kanji": ["叩"]}, {"char": "叩", "words": examples}),
+        ("check_words", {"word": [word_id]}, {"kanji": None, "words": []}),
+    ]
+    with engine.begin() as connection:
+        for kind, target, payload in rows:
+            connection.execute(insert(old_task).values(
+                kind=kind, origin="넣기", status="대기", attempts=0, tokens=0,
+                created_at="2026-11-01 00:00:00.000000", target=target, input=payload,
+            ))
 
     command.upgrade(config, "head")
     command.upgrade(config, "head")

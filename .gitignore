@@ -11,11 +11,11 @@ jmdict*.json.*
 !.env.example
 
 # 도구
-.venv/
+.venv
 __pycache__/
 *.egg-info/
 *.pyc
-node_modules/
+node_modules
 dist/
 .pytest_cache/
 .ruff_cache/

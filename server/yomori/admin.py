@@ -123,7 +123,7 @@ class RunAdmin(TableAdmin, model=models.Run):
 
 class TaskAdmin(TableAdmin, model=models.Task):
     name = name_plural = "작업"
-    column_list = ["id", "kind", "target", "status", "origin", "attempts", "created_at"]
+    column_list = ["id", "kind", "mode", "target", "status", "origin", "attempts", "created_at"]
     form_overrides = dict.fromkeys(["target", "input", "output"], EditableJSONField)
 
 
@@ -225,6 +225,19 @@ class RecommendationItemAdmin(TableAdmin, model=models.RecommendationItem):
     form_overrides = {"glosses": EditableJSONField}
 
 
+class ToolCallAdmin(TableAdmin, model=models.ToolCall):
+    name = name_plural = "도구 호출"
+    column_list = ["id", "task_id", "tool", "ok", "message", "created_at"]
+    column_default_sort = ("id", True)
+    form_overrides = {"arguments": EditableJSONField}
+
+
+class JudgmentAdmin(TableAdmin, model=models.Judgment):
+    name = name_plural = "판정"
+    column_list = ["id", "run_id", "target", "target_id", "verdict", "created_at"]
+    column_default_sort = ("id", True)
+
+
 def mount_admin(app: FastAPI, sessions: sessionmaker[Session]) -> None:
     admin = Admin(app, session_maker=sessions, title="yomori 관리")
     for view in (
@@ -232,7 +245,7 @@ def mount_admin(app: FastAPI, sessions: sessionmaker[Session]) -> None:
         WordKanjiAdmin, WordCategoryAdmin, MemoLinkAdmin, WordRelationAdmin,
         RunAdmin, TaskAdmin, IntakeAdmin, SuggestedCategoryAdmin, TokenUseAdmin, FixAdmin,
         QuizMissAdmin, QuizTallyAdmin, ReviewStateAdmin, ReviewSettingAdmin, ReviewNewWordAdmin, RecommendationAdmin, RecommendationItemAdmin,
-        GrammarNoteAdmin, GrammarItemAdmin, GrammarExampleAdmin,
+        GrammarNoteAdmin, GrammarItemAdmin, GrammarExampleAdmin, ToolCallAdmin, JudgmentAdmin,
     ):
         # sqladmin은 세션을 클래스에 붙이므로 앱마다 클래스를 나눈다.
         admin.add_view(type(view.__name__, (view,), {}))

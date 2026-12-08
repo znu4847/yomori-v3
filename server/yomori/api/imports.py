@@ -2,11 +2,12 @@ from datetime import datetime
 from threading import Lock
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from yomori import values
 from yomori.config import get_settings
 from yomori.db import get_session
 from yomori.importer.run import ImportUnavailable, run_import
@@ -45,11 +46,17 @@ def details(session: Session, run: Run | None) -> dict[str, Any] | JSONResponse:
 
 
 @router.post("", response_model=None)
-def start_import(session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
+def start_import(
+    session: Annotated[Session, Depends(get_session)], body: Annotated[Any, Body()] = None,
+) -> dict[str, Any] | JSONResponse:
+    # v3: 본문 {"mode": "v2"|"A"|"B"}. 본문이나 mode가 없으면 v2다.
+    mode = body.get("mode", "v2") if isinstance(body, dict) else "v2"
+    if body is not None and not isinstance(body, dict) or mode not in values.AGENT_MODES:
+        return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
     if not import_lock.acquire(blocking=False):
         return error(409, "conflict", "이미 넣기가 진행 중이다")
     try:
-        run = run_import(session, get_settings())
+        run = run_import(session, get_settings(), mode)
         return summary(run, sum(run.report["tasks"].values()))
     except ImportUnavailable as exc:
         return error(409, "conflict", str(exc))
