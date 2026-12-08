@@ -21,7 +21,7 @@ from yomori.importer.grammar_example import enqueue_example_checks, enqueue_gram
 from yomori.importer.grammar_parse import read_grammar
 from yomori.importer.memos import enqueue_memo_tasks
 from yomori.importer.parse import Notes, read_notes
-from yomori.importer.relate import enqueue_relate
+from yomori.importer.relate import enqueue_relate, refresh_pending
 from yomori.importer.report import ImportReport
 from yomori.importer.tasks import BACKGROUND_KINDS, enqueue_tasks
 from yomori.importer.words import Source, WordKey, collect_words, save_words
@@ -139,6 +139,12 @@ def save_notes(session: Session, run: Run, notes: Notes, connection: Connection)
         )
     enqueue_categorize(session, run, [words[key] for key in groups], changed_words, report)
     enqueue_memo_tasks(session, run, memos, report)
+    # v3 방식 B의 넣기는 관련어와 예문을 카드의 에이전트(`card_agent`)가 쓴다. 뒤따르는 파이프라인은 올리지 않는다.
+    if run.mode == "B":
+        # 앞의 넣기가 올려 둔 대기 중인 `relate`는 지금의 노트에 맞춘다. 바뀐 단어는 빼고 후보의 뜻은 새로 적는다.
+        if changed_words:
+            refresh_pending(session, {item.word.id for item in changed_words})
+        return report
     enqueue_relate(session, run, [words[key] for key in groups], changed_words, report)
     # 예문은 노트의 단어만이 아니라 단어장 전체를 본다. 화면에서 넣은 단어와 메모에서 옮긴 단어도 여기서 채워진다.
     enqueue_examples(session, run=run, report=report)

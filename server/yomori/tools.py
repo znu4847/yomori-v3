@@ -10,23 +10,30 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 # queue가 kinds를 먼저 불러야 example을 부를 수 있다(kinds와 example이 서로 부른다).
 from yomori.agent.queue import settle  # isort: skip
-from yomori.agent.example import conjugates, is_hiragana, resolve, surface_stem, surfaces_of
+from yomori import review
+from yomori.agent.example import (
+    conjugates, has_hangul, has_kana, is_hiragana, resolve, surface_stem, surfaces_of,
+)
 from yomori.config import Settings
 from yomori.db import utc_now
+from yomori.importer.example import EXAMPLES_PER_WORD, examples_of, standing, word_hash
+from yomori.importer.expressions import is_expression
 from yomori.importer.relate import find_candidates, load_vocabulary
 from yomori.jmdict.lookup import lookup_with_connection, open_dictionary
 from yomori.jmdict.pos import pos_names
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji as lookup_kanji_entries
-from yomori.models import Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordRelation
+from yomori.models import Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordRelation
 
 # 카드 한 장(작업 하나)에 도구를 부를 수 있는 위. 넘으면 그 작업은 실패로 끝난다.
 TOOL_CALL_LIMIT = 60
 TOO_MANY_CALLS = f"도구 호출이 {TOOL_CALL_LIMIT}번을 넘었다"
+# 도구를 부를 수 있는 작업의 방식. v2의 작업은 도구를 쓰지 않는다.
+AGENT_TOOL_MODES = ("A", "B")
 # 사전의 영어 뜻은 항목마다 이만큼까지 싣는다
 ENGLISH_SENSES = 6
 
@@ -110,15 +117,29 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
     if entry is None:
         return failure(404, "unknown_tool", f"그런 도구가 없다: {name}")
     task_id = body["task_id"]
+    # 먼저 그 작업의 줄을 고쳐 쓰기 잠금을 잡는다. 동시에 온 호출은 차례로 들어와 호출 수를 함께 세지 않는다.
+    held = session.execute(
+        update(Task).where(Task.id == task_id, Task.status == "진행 중").values(status=Task.status)
+    ).rowcount
     task = session.get(Task, task_id)
     if task is None:
+        session.rollback()
         return failure(404, "not_found", "그런 작업이 없다")
-    if task.status != "진행 중":
-        return failure(409, "task_not_active", f"진행 중인 작업이 아니다. 지금 상태는 {task.status}")
+    if not held:
+        status = task.status
+        session.rollback()
+        return failure(409, "task_not_active", f"진행 중인 작업이 아니다. 지금 상태는 {status}")
+    # 도구는 v3 방식(A, B)의 작업에서만 부른다. 다른 작업의 번호를 잘못 대면 그 작업에 쓰지 않는다.
+    if task.mode not in AGENT_TOOL_MODES:
+        session.rollback()
+        return failure(409, "task_not_active", f"도구를 부를 수 있는 작업이 아니다. 방식이 {task.mode}다")
     arguments = {key: value for key, value in body.items() if key != "task_id"}
 
-    used = session.scalar(select(func.count()).select_from(ToolCall).where(ToolCall.task_id == task_id))
-    if used >= TOOL_CALL_LIMIT:
+    # 호출 수는 이번 시도(받아 간 때부터)만 센다. 다시 시킨 작업은 앞 시도의 호출을 물려받지 않는다.
+    counted = select(func.count()).select_from(ToolCall).where(ToolCall.task_id == task_id)
+    if task.claimed_at is not None:
+        counted = counted.where(ToolCall.created_at >= task.claimed_at)
+    if session.scalar(counted) >= TOOL_CALL_LIMIT:
         record_call(session, task_id, name, arguments, False, TOO_MANY_CALLS)
         settle(session, task, "실패", utc_now(), TOO_MANY_CALLS)
         session.commit()
@@ -132,13 +153,21 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
         check_arguments(entry.arguments, arguments)
         result = entry.function(Context(session, settings, task), **arguments)
     except Refused as exc:
-        session.rollback()
-        record_call(session, task_id, name, arguments, False, str(exc))
-        session.commit()
-        return ToolResponse(200, {"ok": False, "result": None, "message": str(exc)})
+        return refused(session, task_id, name, arguments, str(exc))
+    except Exception as exc:  # noqa: BLE001
+        # 거절이 아닌 오류(사전 파일이 없다 따위)도 기록하고 같은 모양으로 돌려준다. 쓰던 것은 되돌린다.
+        return refused(session, task_id, name, arguments, f"도구가 오류를 냈다: {exc!r}")
     record_call(session, task_id, name, arguments, True, None)
     session.commit()
     return ToolResponse(200, {"ok": True, "result": result, "message": None})
+
+
+def refused(session: Session, task_id: int, name: str, arguments: dict[str, Any], message: str) -> ToolResponse:
+    """도구가 일을 하지 않았다. 쓰던 것을 되돌리고, 그 호출을 `ok: false`로 남긴다."""
+    session.rollback()
+    record_call(session, task_id, name, arguments, False, message)
+    session.commit()
+    return ToolResponse(200, {"ok": False, "result": None, "message": message})
 
 
 # 읽기 도구 (A와 B가 함께 쓴다)
@@ -267,3 +296,143 @@ def check_example(context: Context, word_id: int, sentence: str, reading: str) -
     word = get_word(context.session, word_id)
     passes, reasons, _ = judge_example(word, sentence, reading)
     return {"passes": passes, "reasons": reasons}
+
+
+# 쓰기 도구 (B만 쓴다). 내가 적은 값(표기, 읽기, 뜻)은 바꾸지 않는다. 바꾸는 길은 확인 목록의 "고침"뿐이다.
+
+CARD_AGENT = {"card_agent"}
+FIX_FIELDS = ("읽기", "뜻", "표기")
+SET_TYPES = ("음독", "훈독", "특")
+RELATION_KINDS = ("동의", "유의", "반의")
+
+
+def card_kanji(context: Context) -> Kanji:
+    char = (context.task.input or {}).get("kanji")
+    kanji = context.session.scalar(select(Kanji).where(Kanji.char == char)) if char else None
+    if kanji is None:
+        raise Refused(f"이 작업의 카드가 단어장에 없다: {char}")
+    return kanji
+
+
+def card_links(context: Context, kanji: Kanji) -> list[WordKanji]:
+    """그 카드에 적힌 단어의 연결. 카드의 순서대로다."""
+    return list(context.session.scalars(
+        select(WordKanji).where(WordKanji.kanji_id == kanji.id, WordKanji.card_order.is_not(None))
+        .order_by(WordKanji.card_order, WordKanji.id)
+    ))
+
+
+def card_word(context: Context, word_id: int) -> Word:
+    """이 작업의 카드에 든 단어. 아니면 거절한다."""
+    word = get_word(context.session, word_id)
+    if word_id not in {link.word_id for link in card_links(context, card_kanji(context))}:
+        raise Refused(f"이 작업의 카드({context.task.input.get('kanji')})에 든 단어가 아니다: {word_id}")
+    return word
+
+
+@tool({}, CARD_AGENT)
+def read_card(context: Context) -> dict[str, Any]:
+    """이 작업의 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어.
+
+    단어마다 id, 표기, 읽기, 뜻, 그 카드 한자의 읽기 종류, 읽기 종류를 아직 정하지 못한(`모름`) 한자를 준다.
+    카드 한자의 읽기 종류는 카드의 칸으로 정해지므로, 정할 것은 대개 단어의 다른 한자다(説明의 説).
+    """
+    kanji = card_kanji(context)
+    words = []
+    for link in card_links(context, kanji):
+        word = context.session.get(Word, link.word_id)
+        unknown = context.session.scalars(
+            select(Kanji.char).join(WordKanji, WordKanji.kanji_id == Kanji.id).where(
+                WordKanji.word_id == word.id, WordKanji.reading_type == "모름", WordKanji.edited.is_(False),
+            ).order_by(WordKanji.position)
+        )
+        words.append({
+            "id": word.id, "surface": word.surface, "reading": word.reading,
+            "glosses": glosses_of(context.session, word.id), "reading_type": link.reading_type,
+            "unknown_kanji": list(dict.fromkeys(unknown)),
+        })
+    return {"kanji": kanji.char, "meaning": kanji.meaning, "words": words}
+
+
+@tool({"word_id": int, "field": str, "suggestion": (str, type(None)), "reason": str}, CARD_AGENT)
+def propose_fix(context: Context, word_id: int, field: str, suggestion: str | None, reason: str) -> dict[str, Any]:
+    """고칠 후보를 올린다. 값은 바꾸지 않는다. 넣기의 검사와 같은 중복 규칙(`review.suspect`)이다."""
+    if field not in FIX_FIELDS:
+        raise Refused(f"field는 {', '.join(FIX_FIELDS)} 가운데 하나다")
+    if not reason.strip():
+        raise Refused("reason이 비어 있다")
+    word = card_word(context, word_id)
+    fix = review.suspect(context.session, word, field, reason, found_by="에이전트", suggestion=suggestion)
+    if fix is None:
+        raise Refused("올리지 않았다. 내가 고친 단어이거나, 같은 칸에 같은 이유의 후보가 이미 있거나, 내가 맞다고 닫은 값이다")
+    context.session.flush()
+    return {"fix_id": fix.id}
+
+
+@tool({"word_id": int, "kanji": str, "type": str}, CARD_AGENT)
+def set_reading_type(context: Context, word_id: int, kanji: str, type: str) -> dict[str, Any]:
+    """코드가 정하지 못한(`모름`) 한자 연결의 읽기 종류를 정한다. 이미 정해진 것은 받지 않는다."""
+    if type not in SET_TYPES:
+        raise Refused(f"type은 {', '.join(SET_TYPES)} 가운데 하나다")
+    card_word(context, word_id)
+    links = list(context.session.scalars(
+        select(WordKanji).join(Kanji).where(WordKanji.word_id == word_id, Kanji.char == kanji)
+        .order_by(WordKanji.position)
+    ))
+    if not links:
+        raise Refused(f"그 단어에 {kanji}의 연결이 없다")
+    open_links = [link for link in links if link.reading_type == "모름" and not link.edited]
+    if not open_links:
+        raise Refused(f"{kanji}의 읽기 종류는 이미 정해진 것이다({links[0].reading_type})")
+    for link in open_links:
+        link.reading_type = type
+    context.session.flush()
+    return {"updated": len(open_links)}
+
+
+@tool({"word_a": int, "word_b": int, "kind": str, "note": str}, CARD_AGENT)
+def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: str) -> dict[str, Any]:
+    """관련 단어를 잇는다. `word_a`는 이 카드의 단어, `word_b`는 단어장의 아무 단어다."""
+    if kind not in RELATION_KINDS:
+        raise Refused(f"kind는 {', '.join(RELATION_KINDS)} 가운데 하나다")
+    if word_a == word_b:
+        raise Refused("같은 단어끼리는 잇지 않는다")
+    card_word(context, word_a)
+    get_word(context.session, word_b)
+    a, b = sorted((word_a, word_b))
+    if context.session.scalar(select(WordRelation.id).where(WordRelation.word_a_id == a, WordRelation.word_b_id == b)):
+        raise Refused("이미 이어진 짝이다")
+    relation = WordRelation(word_a_id=a, word_b_id=b, kind=kind, note=note.strip() or None, created_by="에이전트")
+    context.session.add(relation)
+    context.session.flush()
+    return {"relation_id": relation.id}
+
+
+@tool({"word_id": int, "sentence": str, "reading": str, "korean": str, "unsure": bool}, CARD_AGENT)
+def add_example(
+    context: Context, word_id: int, sentence: str, reading: str, korean: str, unsure: bool,
+) -> dict[str, Any]:
+    """예문을 넣는다. `check_example`을 통과하고 한국어 뜻이 있어야 하며, 단어마다 셋까지다."""
+    word = card_word(context, word_id)
+    if is_expression(word):
+        raise Refused("표현에는 에이전트가 예문을 쓰지 않는다")
+    glosses = glosses_of(context.session, word.id)
+    source_hash = word_hash(word.surface, word.reading, glosses)
+    current, _ = standing(examples_of(context.session, [word.id]).get(word.id, []), source_hash)
+    if len(current) >= EXAMPLES_PER_WORD:
+        raise Refused(f"이 단어의 예문은 이미 셋이다(단어마다 {EXAMPLES_PER_WORD}개까지)")
+    if sentence.strip() in {example.sentence for example in current}:
+        raise Refused("이미 있는 예문과 같은 문장이다")
+    korean = " ".join(korean.split())
+    if not has_hangul(korean) or has_kana(korean):
+        raise Refused("korean은 한글로 쓴 한국어 뜻이다")
+    passes, reasons, fixed = judge_example(word, sentence, reading)
+    if not passes:
+        raise Refused("예문 검사에 어긋났다: " + " / ".join(reasons))
+    example = Example(
+        word_id=word.id, written_by="에이전트", sentence=sentence.strip(), reading=fixed["reading"], korean=korean,
+        form=fixed["form"], unsure=unsure or fixed["unsure"], source_hash=source_hash,
+    )
+    context.session.add(example)
+    context.session.flush()
+    return {"example_id": example.id, "count": len(current) + 1}

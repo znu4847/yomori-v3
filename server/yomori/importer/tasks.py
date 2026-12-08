@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
+from yomori.agent import card_agent_prompt
 from yomori.db import utc_now
 from yomori.importer.expressions import is_expression
 from yomori.importer.readings import Reading, is_kanji
@@ -39,6 +40,14 @@ def close_finished_runs(session: Session, now: datetime | None = None) -> None:
     now = now or utc_now()
     for run in runs:
         run.finished_at = now
+
+
+def card_word_ids(session: Session, kanji: Kanji) -> list[int]:
+    """한자 카드에 적힌 단어의 id. 카드의 순서대로다. `card_agent`의 `read_card`가 보여 주는 단어와 같다."""
+    return list(session.scalars(
+        select(WordKanji.word_id).where(WordKanji.kanji_id == kanji.id, WordKanji.card_order.is_not(None))
+        .order_by(WordKanji.card_order, WordKanji.id)
+    ))
 
 
 def task_key(task: Task) -> str | int | None:
@@ -231,12 +240,14 @@ def enqueue_tasks(
             remove(task)
         return tasks
 
-    def queue(kind: str, payload: dict[str, Any], target: dict[str, list]) -> None:
-        session.add(Task(
-            kind=kind, input=payload, target=target, status="대기", origin="넣기", run=run, mode=run.mode,
-        ))
-        report.tasks[kind] += 1
+    def queue(kind: str, payload: dict[str, Any], target: dict[str, list], **extra: Any) -> Task:
+        task = Task(
+            kind=kind, input=payload, target=target, status="대기", origin="넣기", run=run, mode=run.mode, **extra,
+        )
+        session.add(task)
+        report.tasks[kind] = report.tasks.get(kind, 0) + 1
         queued_words.update(target.get("word", []))
+        return task
 
     # 대기 중인 check_words에 든 카드. 그 카드에 새로 묻는 단어가 있으면 그 카드만 꺼내 새 줄과 잇는다.
     checking: dict[CardKey, list[Task]] = defaultdict(list)
@@ -308,10 +319,34 @@ def enqueue_tasks(
             else:
                 remove(task)
         groups[key] = (card, older_ids + ids, older_rows + rows)
+    # v3 방식 B: 한자 카드는 카드마다 `card_agent` 하나가 검사, 읽기 종류, 관련어, 예문을 맡는다.
+    # 카드가 아닌 노트(어휘 노트, 표현 노트)의 단어는 v2처럼 check_words와 reading_type으로 간다.
+    agent_words: set[int] = set()
+    if run.mode == "B":
+        cards = {key: group for key, group in groups.items() if key[0] == "kanji"}
+        groups = {key: group for key, group in groups.items() if key[0] != "kanji"}
+        for key in cards:
+            # 대기 중인 같은 카드의 작업은 이번 것으로 바꾼다. 에이전트는 카드를 그때의 단어장에서 읽는다.
+            for task in session.scalars(select(Task).where(
+                Task.kind == "card_agent", Task.status == "대기", Task.origin == "넣기",
+            ).order_by(Task.id)):
+                if task.input.get("kanji") == key[1]:
+                    remove(task)
+            ids = card_word_ids(session, kanji[key[1]])
+            agent_words.update(ids)
+            # 대기 중이던 check_words에서 꺼낸 단어 가운데 이제 카드에 없는 것은 어느 작업에도 들지 않는다.
+            removed_words.update(set(cards[key][1]) - set(ids))
+            queue("card_agent", {"kanji": key[1]}, {"word": ids, "kanji": [key[1]]},
+                  prompt_version=card_agent_prompt.VERSION)
+        session.flush()
+        for task in session.scalars(select(Task).where(Task.kind == "card_agent", Task.run_id == run.id)):
+            if "task_id" not in task.input:
+                task.input = {"task_id": task.id, **task.input}
+
     for chunk in batched(groups.values(), CHECK_WORDS_BATCH):
         queue("check_words", *pack_checks(list(chunk)))
 
-    for items in batched(unknown, READING_TYPE_BATCH):
+    for items in batched([item for item in unknown if item.word.id not in agent_words], READING_TYPE_BATCH):
         rows = [reading_type_row(item.word, readings) for item in items]
         queue("reading_type", {"words": number_words(rows)}, {"word": [item.word.id for item in items]})
 
@@ -334,6 +369,10 @@ def enqueue_tasks(
 
     for item in changed:
         item.word.agent_done = item.word.id not in queued_words
+    if agent_words:
+        # 카드의 에이전트는 바뀌지 않은 단어도 본다. 끝날 때까지 처리 중이다.
+        for word in session.scalars(select(Word).where(Word.id.in_(agent_words))):
+            word.agent_done = False
 
     affected = removed_words - changed_ids - queued_words
     if affected:

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from yomori.agent.kinds import HANDLERS, OutputError
 from yomori.agent.tokens import next_reset, record_tokens, tokens_today
@@ -88,8 +88,14 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
     # 임시 한자의 음훈은 설정이 꺼져 있으면 내주지 않는다. 큐에 남겨 두었다가 다시 켜면 준다(35).
     if not settings.provisional_readings:
         wanted = [kind for kind in wanted if kind != "kanji_readings"]
+    # v3 방식 B: 그 넣기의 카드당 에이전트(`card_agent`)가 다 끝나야 그 넣기의 다른 작업을 준다.
+    agent = aliased(Task)
+    card_agents_left = select(agent.id).where(
+        agent.run_id == Task.run_id, agent.kind == "card_agent", agent.status.in_(ACTIVE_STATUSES),
+    ).exists()
     task = session.scalar(
         select(Task).where(Task.status == "대기", Task.kind.in_(wanted))
+        .where((Task.kind == "card_agent") | ~card_agents_left)
         # 뒤에서 도는 종류(예문, 관련 단어 다시 보기)는 다른 작업이 남지 않았을 때 준다.
         # 화면 입력이 먼저다. 그 안에서는 먼저 등록한 단어의 작업부터 준다.
         .order_by(
