@@ -260,6 +260,24 @@ def test_peers_file_lists_fixed_servers_and_every_run(tmp_path):
     assert [peer.id for peer in lab.parse_peers({"peers": peers})] == [peer["id"] for peer in peers]
 
 
+def test_a_new_run_avoids_ports_of_stopped_runs_then_takes_one_over(tmp_path, monkeypatch):
+    # 내려가 있는 넣기의 포트를 새 넣기가 쓰면 둘이 한 서버를 가리킨다. 먼저 피하고, 다 찼을 때만 가져오며 그 넣기의 포트를 비운다
+    monkeypatch.setattr(tool, "port_open", lambda port: False)
+    make_run(tmp_path, 1, 8771)
+    second = make_run(tmp_path, 2, None)
+    assert tool.claim_port(tmp_path, second) == 8772
+    for number in range(3, 11):
+        make_run(tmp_path, number, 8770 + number)
+    eleventh = make_run(tmp_path, 11, None)
+    assert tool.claim_port(tmp_path, eleventh) == 8771
+    assert tool.read_meta(tmp_path / "lab" / "run-1")["port"] is None
+    assert tool.read_meta(eleventh)["port"] == 8771
+    tool.write_peers(tmp_path)
+    peers = json.loads((tmp_path / "lab" / "peers.json").read_text(encoding="utf-8"))["peers"]
+    urls = [peer["url"] for peer in peers if peer["id"].startswith("run-")]
+    assert "run-1" not in [peer["id"] for peer in peers] and len(urls) == len(set(urls)) == 10
+
+
 def test_lab_new_checks_fields_before_making_anything(tmp_path):
     with pytest.raises(tool.Failure, match="방식"):
         tool.check_fields("C", None, None)

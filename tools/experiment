@@ -574,12 +574,14 @@ def run_alive(folder: Path, role: str = "server") -> bool:
     return any(entry["role"] == role and same_process(entry) for entry in load_state(folder, RUN_STATE))
 
 
-def free_port(taken: set[int], is_open=None) -> int:
-    """8771부터 위로 비어 있는 첫 포트. 떠 있는 넣기의 서버가 쥔 포트(taken)와 이미 누가 쓰는 포트는 건너뛴다."""
+def free_port(taken: set[int], is_open=None, recorded: set[int] = frozenset()) -> int:
+    """8771부터 위로 비어 있는 첫 포트. 떠 있는 넣기의 서버가 쥔 포트(taken)와 이미 누가 쓰는 포트는 건너뛴다.
+    내려가 있는 넣기에 적힌 포트(recorded)도 먼저 피하고, 다른 자리가 없을 때만 쓴다."""
     is_open = is_open or port_open
-    for port in RUN_PORTS:
-        if port not in taken and not is_open(port):
-            return port
+    for skip in (taken | recorded, taken):
+        for port in RUN_PORTS:
+            if port not in skip and not is_open(port):
+                return port
     raise Failure(
         f"포트 {RUN_PORTS[0]}~{RUN_PORTS[-1]}을 모두 쓰고 있다. 판정을 마친 넣기를 "
         "tools/experiment lab stop --run <n>으로 내리면 그 포트를 다시 쓴다(단어장은 남고 lab restart로 다시 띄운다)"
@@ -587,14 +589,33 @@ def free_port(taken: set[int], is_open=None) -> int:
 
 
 def taken_ports(root: Path, skip: Path | None = None) -> set[int]:
-    return {read_meta(folder)["port"] for _, folder in run_dirs(root) if folder != skip and run_alive(folder)}
+    return {read_meta(folder).get("port") for _, folder in run_dirs(root) if folder != skip and run_alive(folder)}
+
+
+def recorded_ports(root: Path, skip: Path | None = None) -> set[int]:
+    return {read_meta(folder).get("port") for _, folder in run_dirs(root) if folder != skip} - {None}
+
+
+def claim_port(root: Path, folder: Path) -> int:
+    """그 넣기에 줄 포트를 골라 lab-run.json에 적는다. 내려가 있는 다른 넣기의 포트를 가져왔으면 그 넣기의 포트를 비운다
+    (허브의 표에서 빠지고, lab restart가 새 포트를 준다). 한 포트를 두 넣기가 가리키지 않게 한다."""
+    port = free_port(taken_ports(root, skip=folder), recorded=recorded_ports(root, skip=folder))
+    for _, other in run_dirs(root):
+        meta = read_meta(other)
+        if other != folder and meta.get("port") == port:
+            write_meta(other, {**meta, "port": None})
+            print(f"{other.name}: 내려가 있어 포트 {port}을 넘겼다. lab restart가 다른 포트를 준다")
+    write_meta(folder, {**read_meta(folder), "port": port})
+    return port
 
 
 def peers_entries(root: Path) -> list[dict]:
+    """포트가 없는 넣기(내려가 있는 동안 포트를 넘긴 것)는 빠진다."""
     entries = [{"id": peer["id"], "label": peer["label"], "url": port_url(peer["port"])} for peer in FIXED_PEERS]
     for number, folder in run_dirs(root):
         meta = read_meta(folder)
-        entries.append({"id": f"run-{number}", "label": f"실험실 #{number}", "url": port_url(meta["port"])})
+        if meta.get("port") is not None:
+            entries.append({"id": f"run-{number}", "label": f"실험실 #{number}", "url": port_url(meta["port"])})
     return entries
 
 
@@ -623,11 +644,28 @@ def need_runtime(base: dict[str, str], worker: bool) -> None:
         raise Failure(f"hermes를 찾지 못했다: {hermes_bin(base)}")
 
 
+def wait_server(entry: dict, url: str, seconds: float = 30) -> bool:
+    """띄운 프로세스가 살아 있는 동안 그 포트가 답하기를 기다린다. 포트를 못 잡고 내려가면 바로 False다."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and same_process(entry):
+        try:
+            if call("GET", url + "/api/experiment/runs", timeout=2)[0] == 200:
+                time.sleep(0.5)
+                return same_process(entry)
+        except OSError:
+            pass
+        time.sleep(0.5)
+    return False
+
+
 def start_run_server(folder: Path, port: int, base: dict[str, str]) -> dict:
+    # 이미 누가 쓰는 포트면 띄우지 않는다. 그 서버가 대신 답해 다른 단어장에 넣게 되는 것을 막는다
+    if port_open(port):
+        raise Failure(f"포트 {port}을 이미 누가 쓴다")
     server = spawn([str(PYTHON), "-m", "yomori"], run_server_env(folder, port, base), folder / "logs" / "server.log",
                    SERVER)
     save_state(folder, [{"mode": folder.name, "role": "server", **server}], RUN_STATE)
-    if not wait_ready(LAB, url=port_url(port)):
+    if not wait_server(server, port_url(port)):
         stop(folder, name=RUN_STATE)
         raise Failure(f"{folder.name} 서버가 뜨지 않았다. {folder / 'logs' / 'server.log'}")
     return server
@@ -648,27 +686,33 @@ def lab_new(root: Path, mode: str, model: str | None, memo: str | None, notes: l
     if not lab_dir(root).is_dir():
         raise Failure("허브의 폴더가 없다. tools/experiment lab setup")
     need_runtime(base, worker=True)
-    port = free_port(taken_ports(root))
     number = next_number(root)
     folder = lab_dir(root) / f"run-{number}"
     (folder / "notes").mkdir(parents=True)
     try:
+        # 포트를 먼저 적어 둔다. 곧이어 다른 lab new가 돌아도 같은 포트를 고르지 않는다
+        write_meta(folder, {"n": number, "port": None, "mode": mode, "model": model, "memo": memo,
+                            "notes": names, "created": f"{datetime.now():%Y-%m-%d %H:%M}"})
+        port = claim_port(root, folder)
         shutil.copy2(dictionary, folder / "jmdict.sqlite3")
         for path, name in zip(sources, names):
             shutil.copy2(path, folder / "notes" / name)
         run([str(PYTHON), "-m", "alembic", "upgrade", "head"], cwd=SERVER,
             env=run_server_env(folder, port, dict(os.environ)), stdout=subprocess.DEVNULL)
-        write_meta(folder, {"n": number, "port": port, "mode": mode, "model": model, "memo": memo,
-                            "notes": names, "created": f"{datetime.now():%Y-%m-%d %H:%M}"})
         server = start_run_server(folder, port, base)
         body = {"mode": mode, **({"model": model} if model else {}), **({"memo": memo} if memo else {})}
         status_code, answer = call("POST", port_url(port) + "/api/imports", body, timeout=600)
         if status_code != 200:
             raise Failure(f"넣기를 시작하지 못했다({status_code}): {answer.get('message', answer)}")
     except BaseException:
-        # 방금 만든 것만 치운다. 넣기를 시작하지 못한 단어장은 남겨도 볼 것이 없다
-        stop(folder, wait=5, name=RUN_STATE)
-        shutil.rmtree(folder)
+        # 방금 만든 것만 치운다. 넣기를 시작하지 못한 단어장은 남겨도 볼 것이 없다. 서버가 아직 돌면(하던 넣기를
+        # 끝내는 중) 폴더를 지우지 않는다
+        stop(folder, wait=15, name=RUN_STATE)
+        if any(same_process(entry) for entry in load_state(folder, RUN_STATE)):
+            print(f"{folder.name}: 서버가 아직 돌아 폴더를 남긴다. 내려간 뒤 tools/experiment lab stop --run {number}",
+                  file=sys.stderr)
+        else:
+            shutil.rmtree(folder, ignore_errors=True)
         raise
     worker = spawn([str(PYTHON), "-m", "yomori.worker", "--until-empty"], run_worker_env(port, base),
                    folder / "logs" / "worker.log", SERVER)
@@ -728,12 +772,19 @@ def lab_restart(root: Path, base: dict[str, str]) -> None:
         if run_alive(folder):
             continue
         meta = read_meta(folder)
-        taken = taken_ports(root, skip=folder)
-        port = meta["port"] if meta["port"] not in taken and not port_open(meta["port"]) else free_port(taken)
-        if port != meta["port"]:
-            write_meta(folder, {**meta, "port": port})
+        port = meta.get("port")
+        if port is None or port in taken_ports(root, skip=folder) or port_open(port):
+            try:
+                port = claim_port(root, folder)
+            except Failure as error:
+                print(f"실험실 #{number}: 띄우지 못했다. {error}", file=sys.stderr)
+                continue
         write_peers(root)
-        server = start_run_server(folder, port, base)
+        try:
+            server = start_run_server(folder, port, base)
+        except Failure as error:
+            print(f"실험실 #{number}: {error}", file=sys.stderr)
+            continue
         print(f"실험실 #{number}: {port_url(port)}  서버 {server['pid']}")
     write_peers(root)
 
@@ -761,6 +812,9 @@ def lab_status(root: Path) -> None:
     print(f"허브 {server_url(LAB)}: 띄운 것 {roles_of(root, LAB_STATE)}")
     for number, folder in run_dirs(root):
         meta = read_meta(folder)
+        if meta.get("port") is None:
+            print(f"#{number} 포트 없음 {meta['mode']} {meta.get('model') or '기본값'}: 내려가 있다. lab restart가 포트를 준다")
+            continue
         head = (f"#{number} {port_url(meta['port'])} {meta['mode']} {meta.get('model') or '기본값'}: "
                 f"띄운 것 {roles_of(folder, RUN_STATE)}")
         try:
