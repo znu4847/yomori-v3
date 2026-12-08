@@ -190,6 +190,9 @@
 
 .sphere-close {
   flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
   width: var(--touch-large);
   height: var(--touch-large);
   border-radius: 22px;
