@@ -21,6 +21,7 @@ from yomori.api.map import router as map_router
 from yomori.api.memos import router as memos_router
 from yomori.api.recommend import router as recommend_router
 from yomori.api.search import router as search_router
+from yomori.api.tools import router as tools_router
 from yomori.config import Settings
 from yomori.db import make_engine, make_session_factory
 
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(map_router)
     app.include_router(expressions_router)
     app.include_router(grammar_router)
+    app.include_router(tools_router)
     # 예기치 않은 오류도 다른 오류와 같은 모양으로 답한다.
     app.add_exception_handler(Exception, server_error)
     app.add_exception_handler(HTTPException, http_error)

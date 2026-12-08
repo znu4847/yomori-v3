@@ -131,6 +131,10 @@ B가 03시까지 돌지 않으면 B는 기획안에 "다음 단계"로 적고 A�
 ## 만드는 쪽에 맡기는 것
 
 - MCP 서버가 어느 작업에서 불렸는지 아는 방법(환경 변수, 호출 인자 등)
+  - 정한 것(Task 3): 모든 도구가 인자 `task_id`를 받는다. 지시문에 그 작업의 id를 적어 준다. MCP 서버는 하나가 여러 작업에 쓰이고 환경 변수는 띄울 때 한 번 정해지므로, 작업마다 바뀌는 값은 인자로 받는다. 서버의 주소만 환경 변수 `YOMORI_SERVER`다
 - `-t`에 줄 MCP 도구 모음의 이름과 Hermes가 그것을 어떻게 보이는지(만들 때 확인)
+  - 정한 것(Task 3): 프로필 `yomori`에 `yomori-a`(`YOMORI_SERVER=http://127.0.0.1:8732`)와 `yomori-b`(8733)를 등록했다. 명령은 `~/dev/yomori-v3/server/.venv/bin/python -m yomori.mcp`이다. Hermes는 MCP 서버마다 도구 모음 `mcp-<이름>`을 만들고 `<이름>`을 그 별칭으로 둔다(Hermes 소스 `tools/mcp_tool_registration.py`). 그래서 A는 `-t yomori-a`, B는 `-t yomori-b`다. 두 서버의 도구 이름이 같으므로 한 호출에는 하나만 준다
+  - 알아 둘 것: `hermes -z`는 따로 떠 있는 gateway 프로세스가 돌리고, MCP 서버도 그 프로세스가 자기 폴더에서 띄운다. 그래서 `-m yomori.mcp`는 main 체크아웃의 편집 설치(`pip install -e`)로 찾는다. worktree의 코드는 main에 머지된 뒤에야 Hermes에서 보인다. 머지 전에는 MCP 클라이언트로 직접 띄워 확인했다
+  - 프로필 `yomori`는 기본 프로필을 복제해서 기본 프로필의 다른 MCP 서버도 들어 있다. `-t`가 한 서버만 고르므로 A와 B의 호출에는 섞이지 않는다
 - 지시문의 세부 문장. v2의 지시문을 바탕으로 도구 부분만 바꾼다
 - 비교 화면의 모양. v2의 다른 화면과 같은 조각을 쓴다
