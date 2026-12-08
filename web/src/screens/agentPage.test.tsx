@@ -1,0 +1,150 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { ExperimentRun, Sample } from "../api/experiment";
+import { viewOf } from "../state/view";
+import { AgentLayout, CompareTable, ImportForm, SampleList } from "./AgentPage";
+import {
+  anyRunning, chosenRun, compareCells, duration, fileProblem, judgedCount, progressText, rate, tokens, withVerdict,
+} from "./agentPage";
+
+function render(node: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+const run = (fields: Partial<ExperimentRun> = {}): ExperimentRun => ({
+  run_id: 3, mode: "A", started_at: "2026-12-08T20:00:00+09:00", finished_at: "2026-12-08T20:30:30+09:00",
+  cards: 20, tokens: 1_234_567, seconds: 1830, tool_calls: 512, tool_refused: 9, fixes: 13, examples: 120,
+  examples_rejected: 7, relations: 44, judged: { fix: [9, 13], relation: [0, 0], example: [2, 3] }, ...fields,
+});
+
+const sample: Sample = {
+  run_id: 3, mode: "A", finished: true,
+  fix: [{ target_id: 41, label: "波及 がきゅう", field: "읽기", current: "がきゅう", suggestion: "はきゅう",
+    reason: "사전의 읽기와 다르다", found_by: "에이전트", verdict: "맞음" }],
+  relation: [{ target_id: 7, label: "勘案 かんあん ↔ 考慮 こうりょ", kind: "유의", note: "둘 다 헤아린다", verdict: null }],
+  example: [
+    { target_id: 12, label: "勘案 かんあん", sentence: "事情を勘案する。", reading: "じじょうをかんあんする。",
+      korean: "사정을 감안한다.", unsure: false, verdict: null },
+    { target_id: 13, label: "勘案 かんあん", sentence: "費用を勘案して決めた。", reading: "ひようをかんあんしてきめた。",
+      korean: "비용을 감안해서 정했다.", unsure: true, verdict: "틀림" },
+  ],
+};
+
+describe("rate", () => {
+  it("맞음/전체 (n%)", () => {
+    expect(rate(2, 3)).toBe("2/3 (67%)");
+    expect(rate(3, 3)).toBe("3/3 (100%)");
+    expect(rate(0, 4)).toBe("0/4 (0%)");
+  });
+  it("판정한 것이 없으면 -", () => {
+    expect(rate(0, 0)).toBe("-");
+  });
+});
+
+describe("글 만들기", () => {
+  it("걸린 시간", () => {
+    expect(duration(59)).toBe("59초");
+    expect(duration(185)).toBe("3분 05초");
+    expect(duration(3720)).toBe("1시간 02분");
+    expect(duration(-3)).toBe("0초");
+  });
+  it("토큰", () => {
+    expect(tokens(1234)).toBe("1,234");
+    expect(tokens(1_234_567)).toBe("1.2M");
+  });
+  it("파일", () => {
+    expect(fileProblem(null)).toBe("파일을 고른다");
+    expect(fileProblem("0001.MD")).toBeNull();
+    expect(fileProblem("카드.txt")).toBeNull();
+    expect(fileProblem("카드.pdf")).toBe(".md나 .txt 파일만 넣는다");
+  });
+  it("넣기의 진행", () => {
+    const started = { id: 4, started_at: "2026-12-08T20:00:00+09:00", tokens: 0, report: {} };
+    const now = Date.parse("2026-12-08T20:03:05+09:00");
+    expect(progressText({ ...started, finished_at: null, queued_tasks: 12 }, now)).toBe("남은 작업 12개 · 3분 05초");
+    expect(progressText({ ...started, finished_at: "2026-12-08T20:00:59+09:00", queued_tasks: 0 }, now)).toBe("끝남 · 59초");
+    expect(progressText({ ...started, finished_at: null, queued_tasks: 0, report: { error: "사전이 없다" } })).toBe("오류: 사전이 없다");
+  });
+  it("비교 표의 칸", () => {
+    const cells = Object.fromEntries(compareCells(run()).map((cell) => [cell.key, cell.value]));
+    expect(cells).toMatchObject({
+      run: "#3 A", tokens: "1.2M", seconds: "30분 30초", judged_fix: "9/13 (69%)", judged_relation: "-",
+      judged_example: "2/3 (67%)", examples_rejected: "7",
+    });
+    expect(compareCells(run({ finished_at: null }))[0].value).toBe("#3 A (진행 중)");
+    expect(anyRunning([run(), run({ finished_at: null })])).toBe(true);
+    expect(anyRunning([run()])).toBe(false);
+  });
+});
+
+describe("판정", () => {
+  it("판정한 수", () => {
+    expect(judgedCount(sample.example)).toEqual({ done: 1, total: 2 });
+  });
+  it("누른 판정을 넣은 새 표본. 원본과 다른 줄은 그대로다", () => {
+    const next = withVerdict(sample, "example", 12, "맞음");
+    expect(next.example.map((row) => row.verdict)).toEqual(["맞음", "틀림"]);
+    expect(sample.example[0].verdict).toBeNull();
+    expect(next.fix).toBe(sample.fix);
+    expect(withVerdict(next, "example", 12, null).example[0].verdict).toBeNull();
+  });
+  it("판정할 넣기", () => {
+    const runs = [run({ run_id: 5 }), run({ run_id: 3 })];
+    expect(chosenRun(runs, 3)).toBe(3);
+    expect(chosenRun(runs, 9)).toBe(5);
+    expect(chosenRun([], null)).toBeNull();
+  });
+});
+
+describe("AgentPage", () => {
+  it("?view=agent로 연다", () => {
+    expect(viewOf("?view=agent")).toBe("agent");
+  });
+
+  it("renders three sections", () => {
+    const html = render(<AgentLayout
+      importer={<ImportForm file={null} mode="A" busy={false} error={null} progress={null}
+        onFile={() => {}} onMode={() => {}} onStart={() => {}} />}
+      compare={<CompareTable runs={[run({ run_id: 5, mode: "B" }), run()]} />}
+      judge={<SampleList sample={sample} pending={null} error={null} onJudge={() => {}} />}
+    />);
+    for (const heading of ["가져오기", "비교", "판정"]) expect(html).toContain(`<h2>${heading}</h2>`);
+    expect(html).toContain("분석 시작");
+    expect(html).toContain("#5 B");
+    expect(html).toContain("9/13 (69%)");
+    expect(html).toContain("事情を勘案する。");
+    expect(html).toContain("고칠 후보 <span class=\"agent-count\">1/1</span>");
+    expect(html.match(/>맞음</g)).toHaveLength(4);
+    expect(html.match(/>틀림</g)).toHaveLength(4);
+  });
+
+  it("가져오기: 방식 단추와 파일이 없을 때의 단추", () => {
+    const html = render(<ImportForm file={null} mode="B" busy={false} error={null} progress={null}
+      onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
+    expect(html).toContain("aria-pressed=\"true\"");
+    expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
+    expect(html).toContain("accept=\".md,.txt\"");
+  });
+
+  it("가져오기: 진행 중인 넣기와 오류", () => {
+    const html = render(<ImportForm file={null} mode="A" busy={false} error="파일에 카드가 없다"
+      progress={{ label: "#4 A", text: "남은 작업 12개 · 3분 05초" }}
+      onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
+    expect(html).toContain("#4 A");
+    expect(html).toContain("남은 작업 12개");
+    expect(html).toContain("role=\"alert\"");
+  });
+
+  it("비교: 넣기가 없으면 한 줄", () => {
+    expect(render(<CompareTable runs={[]} />)).toContain("아직 넣기가 없다");
+  });
+
+  it("판정: 넣기가 안 끝났으면 알린다", () => {
+    expect(render(<SampleList sample={{ ...sample, finished: false }} pending={null} error={null} onJudge={() => {}} />))
+      .toContain("넣기가 끝난 뒤에 판정한다");
+  });
+});

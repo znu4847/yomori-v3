@@ -1,12 +1,13 @@
 // 어느 틀로 여는가. 기본은 구체 화면이고(znu, 2026-12-05), 주소의 ?view=grid이면 지금의 화면(바둑판)이다.
 // 예전 주소 ?view=sphere도 구체 화면으로 열린다. 홈 화면에 추가한 아이콘에서도 바로 열리게 주소에 남긴다.
 // ?view=grammar는 문법 페이지다(39). 틀이 아니라 따로 여는 전체 화면 페이지다.
-export type View = "grid" | "sphere" | "grammar";
-export type Frame = Exclude<View, "grammar">;
+// ?view=agent는 v3의 에이전트 페이지(가져오기, 비교, 판정)다. 문법 페이지처럼 따로 연다.
+export type View = "grid" | "sphere" | "grammar" | "agent";
+export type Frame = Exclude<View, "grammar" | "agent">;
 
 export function viewOf(search: string): View {
   const view = new URLSearchParams(search).get("view");
-  return view === "grid" || view === "grammar" ? view : "sphere";
+  return view === "grid" || view === "grammar" || view === "agent" ? view : "sphere";
 }
 
 export function viewUrl(href: string, view: Frame) {

@@ -1,0 +1,83 @@
+"""v3 비교 실험의 API: 카드 파일을 올려 넣기, 넣기마다의 숫자, 판정 표본과 판정. `specs/api.md`의 "비교 실험"."""
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Body, Depends, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile
+
+from yomori import experiment, values
+from yomori.api.imports import error, import_lock, summary
+from yomori.config import get_settings
+from yomori.db import get_session
+from yomori.importer.run import ImportUnavailable, run_import
+from yomori.models import Run
+
+router = APIRouter()
+
+
+@router.post("/api/imports/upload", response_model=None)
+async def upload_import(
+    request: Request, session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any] | JSONResponse:
+    try:
+        form = await request.form()
+    except Exception:
+        return error(400, "bad_file", "파일을 받지 못했다")
+    mode = form.get("mode") or "v2"
+    if mode not in values.AGENT_MODES:
+        return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
+    upload = form.get("file")
+    if not isinstance(upload, UploadFile) or not upload.filename:
+        return error(400, "bad_file", "파일을 고른다")
+    try:
+        name, text = experiment.card_text(upload.filename, await upload.read())
+    except experiment.UploadError as exc:
+        return error(400, exc.code, str(exc))
+    if not import_lock.acquire(blocking=False):
+        return error(409, "conflict", "이미 넣기가 진행 중이다")
+    try:
+        settings = get_settings()
+        if not settings.notes_dir.is_dir():
+            return error(409, "conflict", f"노트 폴더가 없다: {settings.notes_dir}")
+        # 같은 이름이면 덮어쓴다. 같은 카드 파일을 고쳐 다시 넣는 일이 흔하다
+        (settings.notes_dir / name).write_text(text, encoding="utf-8")
+        run = run_import(session, settings, mode)
+        return summary(run, sum(run.report["tasks"].values()))
+    except ImportUnavailable as exc:
+        return error(409, "conflict", str(exc))
+    except Exception:
+        return error(500, "server_error", "노트를 넣는 중 오류가 났다")
+    finally:
+        import_lock.release()
+
+
+@router.get("/api/experiment/runs", response_model=None)
+def experiment_runs(session: Annotated[Session, Depends(get_session)]) -> dict[str, Any]:
+    return {"runs": experiment.all_runs(session)}
+
+
+@router.get("/api/experiment/runs/{run_id}/sample", response_model=None)
+def experiment_sample(run_id: int, session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
+    run = session.get(Run, run_id)
+    if run is None:
+        return error(404, "not_found", "그런 넣기가 없다")
+    return experiment.sample(session, run)
+
+
+@router.post("/api/experiment/judgments", response_model=None)
+def experiment_judgment(
+    session: Annotated[Session, Depends(get_session)], body: Annotated[Any, Body()] = None,
+) -> dict[str, Any] | JSONResponse:
+    if not isinstance(body, dict):
+        return error(400, "bad_request", "본문은 {run_id, target, target_id, verdict}다")
+    run_id, target, target_id, verdict = (body.get(key) for key in ("run_id", "target", "target_id", "verdict"))
+    if (
+        type(run_id) is not int or type(target_id) is not int
+        or target not in values.JUDGMENT_TARGET or verdict not in values.JUDGMENT_VERDICT
+    ):
+        return error(400, "bad_request", "target은 fix, relation, example이고 verdict는 맞음이나 틀림이다")
+    if experiment.save_judgment(session, run_id, target, target_id, verdict) is None:
+        return error(404, "not_found", "그런 넣기나 대상이 없다")
+    return {"run_id": run_id, "target": target, "target_id": target_id, "verdict": verdict}

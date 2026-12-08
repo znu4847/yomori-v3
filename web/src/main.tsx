@@ -15,10 +15,13 @@ import "./styles/narrow.css";
 const SphereFrame = lazy(() => import("./frame/SphereFrame").then((module) => ({ default: module.SphereFrame })));
 // 문법 페이지(?view=grammar)도 따로 받는다. 틀이 아니라 따로 여는 페이지다.
 const GrammarPage = lazy(() => import("./screens/Grammar").then((module) => ({ default: module.GrammarPage })));
+// 에이전트 페이지(?view=agent, v3)도 따로 받는다
+const AgentPage = lazy(() => import("./screens/AgentPage").then((module) => ({ default: module.AgentPage })));
 
 function Root() {
   const view = viewOf(window.location.search);
   if (view === "grammar") return <Suspense fallback={null}><GrammarPage /></Suspense>;
+  if (view === "agent") return <Suspense fallback={null}><AgentPage /></Suspense>;
   return view === "sphere" ? <Suspense fallback={null}><SphereFrame /></Suspense> : <AppFrame />;
 }
 

@@ -1,0 +1,230 @@
+"""v3 비교 실험: 넣기마다의 숫자, 판정 표본, 판정, 올린 카드 파일. `specs/api.md`의 "비교 실험".
+
+고칠 후보, 관련어, 예문에는 넣기의 id가 없다. 넣기의 구간(그 넣기가 시작한 때부터 다음 넣기가 시작한 때 전까지)에
+만들어진 것을 그 넣기의 것으로 친다. 실험은 방식마다 데이터 폴더가 따로이고 폴더마다 넣기가 하나다.
+"""
+
+import random
+import unicodedata
+from datetime import datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from yomori.agent.example import by_ref, judge
+from yomori.db import utc_now
+from yomori.importer.parse import Notes, read_card_file
+from yomori.models import Example, Fix, Judgment, Kanji, Run, Task, ToolCall, Word, WordRelation
+
+SAMPLE_SIZE = 10
+TARGETS = ("fix", "relation", "example")
+UPLOAD_SUFFIXES = (".md", ".txt")
+
+
+class UploadError(ValueError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+# 넣기의 구간과 그 안의 결과
+
+def window(session: Session, run: Run) -> tuple[datetime, datetime | None]:
+    following = session.scalar(select(func.min(Run.started_at)).where(Run.id > run.id))
+    return run.started_at, following
+
+
+def in_window(column: Any, bounds: tuple[datetime, datetime | None]) -> list[Any]:
+    start, end = bounds
+    return [column >= start] + ([column < end] if end is not None else [])
+
+
+def result_queries(session: Session, run: Run) -> dict[str, Any]:
+    """넣기 하나의 결과(고칠 후보, 에이전트의 관련어, 에이전트의 예문)를 고르는 select. id 순이다."""
+    bounds = window(session, run)
+    return {
+        # 단어와 한자의 후보만. 문법의 후보는 실험의 범위가 아니다
+        "fix": select(Fix).where(
+            or_(Fix.word_id.is_not(None), Fix.kanji_id.is_not(None)), *in_window(Fix.created_at, bounds),
+        ).order_by(Fix.id),
+        "relation": select(WordRelation).where(
+            WordRelation.created_by == "에이전트", *in_window(WordRelation.created_at, bounds),
+        ).order_by(WordRelation.id),
+        "example": select(Example).where(
+            Example.written_by == "에이전트", *in_window(Example.created_at, bounds),
+        ).order_by(Example.id),
+    }
+
+
+def count(session: Session, query: Any) -> int:
+    return session.scalar(select(func.count()).select_from(query.subquery())) or 0
+
+
+# 넣기마다의 숫자
+
+def local_time(value: datetime | None) -> str | None:
+    return value.astimezone().isoformat(timespec="seconds") if value is not None else None
+
+
+def card_count(run: Run) -> int:
+    """그 넣기가 새로 넣거나 고친 한자 카드의 수. 단어에서 생긴 임시 한자는 한자로는 세어도 카드가 아니다."""
+    report = run.report or {}
+    counts = (report.get("counts") or {}).get("kanji") or {}
+    changed = int(counts.get("created", 0)) + int(counts.get("updated", 0))
+    return max(0, changed - len(report.get("provisional_kanji") or []))
+
+
+def rejected_examples(session: Session, run: Run) -> int:
+    """서버가 물린 예문의 수. v2와 A는 끝난 예문 작업의 답 가운데 검사에 어긋난 문장, B는 거절된 `add_example`이다."""
+    if run.mode == "B":
+        return session.scalar(
+            select(func.count()).select_from(ToolCall).join(Task, ToolCall.task_id == Task.id)
+            .where(Task.run_id == run.id, ToolCall.tool == "add_example", ToolCall.ok.is_(False))
+        ) or 0
+    total = 0
+    tasks = session.scalars(select(Task).where(
+        Task.run_id == run.id, Task.kind == "example", Task.status == "끝남", Task.output.is_not(None),
+    ))
+    for task in tasks:
+        rows = {row["ref"]: row for row in task.input.get("words", [])}
+        for ref, answers in by_ref(task.output).items():
+            if ref in rows:
+                total += len(judge(rows[ref], answers)[1])
+    return total
+
+
+def judged(session: Session, run: Run) -> dict[str, list[int]]:
+    tally = {target: [0, 0] for target in TARGETS}
+    rows = session.execute(
+        select(Judgment.target, Judgment.verdict, func.count()).where(Judgment.run_id == run.id)
+        .group_by(Judgment.target, Judgment.verdict)
+    )
+    for target, verdict, number in rows:
+        tally[target][1] += number
+        if verdict == "맞음":
+            tally[target][0] += number
+    return tally
+
+
+def summarize(session: Session, run: Run) -> dict[str, Any]:
+    calls = select(ToolCall.ok).join(Task, ToolCall.task_id == Task.id).where(Task.run_id == run.id).subquery()
+    tool_calls = session.scalar(select(func.count()).select_from(calls)) or 0
+    tool_refused = session.scalar(select(func.count()).select_from(calls).where(calls.c.ok.is_(False))) or 0
+    end = run.finished_at or utc_now()
+    queries = result_queries(session, run)
+    return {
+        "run_id": run.id, "mode": run.mode,
+        "started_at": local_time(run.started_at), "finished_at": local_time(run.finished_at),
+        "cards": card_count(run), "tokens": run.tokens,
+        "seconds": max(0, int((end - run.started_at).total_seconds())),
+        "tool_calls": tool_calls, "tool_refused": tool_refused,
+        "fixes": count(session, queries["fix"]),
+        "examples": count(session, queries["example"]),
+        "examples_rejected": rejected_examples(session, run),
+        "relations": count(session, queries["relation"]),
+        "judged": judged(session, run),
+    }
+
+
+def all_runs(session: Session) -> list[dict[str, Any]]:
+    return [summarize(session, run) for run in session.scalars(select(Run).order_by(Run.id.desc()))]
+
+
+# 판정 표본
+
+def pick(ids: list[int], seed: int) -> list[int]:
+    """넣기의 id를 씨앗으로 열 개를 고른다. 종류마다 새로 씨앗을 심어 한쪽의 수가 다른 쪽의 표본을 바꾸지 않는다."""
+    if len(ids) <= SAMPLE_SIZE:
+        return list(ids)
+    return sorted(random.Random(seed).sample(ids, SAMPLE_SIZE))
+
+
+def word_label(word: Word | None) -> str:
+    return f"{word.surface} {word.reading}" if word is not None else "(지운 단어)"
+
+
+def fix_row(fix: Fix) -> dict[str, Any]:
+    label = word_label(fix.word) if fix.word_id is not None else (fix.kanji.char if fix.kanji else "(지운 한자)")
+    return {"target_id": fix.id, "label": label, "field": fix.field, "current": fix.current,
+            "suggestion": fix.suggestion, "reason": fix.reason, "found_by": fix.found_by}
+
+
+def relation_row(relation: WordRelation) -> dict[str, Any]:
+    return {"target_id": relation.id, "label": f"{word_label(relation.word_a)} ↔ {word_label(relation.word_b)}",
+            "kind": relation.kind, "note": relation.note}
+
+
+def example_row(example: Example) -> dict[str, Any]:
+    return {"target_id": example.id, "label": word_label(example.word), "sentence": example.sentence,
+            "reading": example.reading, "korean": example.korean, "unsure": example.unsure}
+
+
+def sample(session: Session, run: Run) -> dict[str, Any]:
+    queries = result_queries(session, run)
+    verdicts = {
+        (row.target, row.target_id): row.verdict
+        for row in session.scalars(select(Judgment).where(Judgment.run_id == run.id))
+    }
+    fixes = session.scalars(queries["fix"]).all()
+    relation_ids = pick(session.scalars(queries["relation"].with_only_columns(WordRelation.id)).all(), run.id)
+    example_ids = pick(session.scalars(queries["example"].with_only_columns(Example.id)).all(), run.id)
+    relations = session.scalars(select(WordRelation).where(WordRelation.id.in_(relation_ids)).order_by(WordRelation.id))
+    examples = session.scalars(select(Example).where(Example.id.in_(example_ids)).order_by(Example.id))
+    rows = {
+        "fix": [fix_row(fix) for fix in fixes],
+        "relation": [relation_row(relation) for relation in relations],
+        "example": [example_row(example) for example in examples],
+    }
+    for target, items in rows.items():
+        for item in items:
+            item["verdict"] = verdicts.get((target, item["target_id"]))
+    return {"run_id": run.id, "mode": run.mode, "finished": run.finished_at is not None, **rows}
+
+
+# 판정
+
+TARGET_MODELS = {"fix": Fix, "relation": WordRelation, "example": Example}
+
+
+def save_judgment(session: Session, run_id: int, target: str, target_id: int, verdict: str) -> Judgment | None:
+    """판정을 저장한다. 같은 대상이면 덮어쓴다. 넣기나 대상이 없으면 None이다."""
+    if session.get(Run, run_id) is None or session.get(TARGET_MODELS[target], target_id) is None:
+        return None
+    row = session.scalar(select(Judgment).where(
+        Judgment.run_id == run_id, Judgment.target == target, Judgment.target_id == target_id,
+    ))
+    if row is None:
+        row = Judgment(run_id=run_id, target=target, target_id=target_id)
+        session.add(row)
+    row.verdict, row.created_at = verdict, utc_now()
+    session.commit()
+    return row
+
+
+# 올린 카드 파일
+
+def note_name(filename: str) -> str:
+    """노트 폴더에 둘 이름. 넣기는 폴더 맨 위의 숫자로 시작하는 `.md`만 카드 파일로 읽는다(`parse.word_files`)."""
+    name = unicodedata.normalize("NFC", PureWindowsPath(PurePosixPath(filename).name).name).strip()
+    stem, suffix = Path(name).stem.strip(), Path(name).suffix.lower()
+    if suffix not in UPLOAD_SUFFIXES or not stem or stem.startswith("."):
+        raise UploadError("bad_file", ".md나 .txt 파일만 넣는다")
+    if not stem[0].isdigit():
+        stem = "0000-" + stem
+    return stem + ".md"
+
+
+def card_text(filename: str, data: bytes) -> tuple[str, str]:
+    """(둘 이름, 글). 카드가 하나도 없으면 `no_cards`다."""
+    name = note_name(filename)
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise UploadError("bad_file", "UTF-8로 읽지 못했다") from None
+    notes = Notes()
+    read_card_file(name, text, set(), notes)
+    if not notes.cards:
+        raise UploadError("no_cards", "파일에 카드가 없다. 카드는 '## 한자 뜻'으로 시작한다")
+    return name, text
