@@ -5,6 +5,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from yomori import values
 from yomori.config import Settings
 from yomori.db import utc_now
 from yomori.importer.categorize import enqueue_categorize
@@ -153,7 +154,7 @@ def kanji_dictionary_missing(settings: Settings) -> bool:
         return False
 
 
-def run_import(session: Session, settings: Settings) -> Run:
+def run_import(session: Session, settings: Settings, mode: str = "v2") -> Run:
     if not settings.notes_dir.is_dir():
         raise ImportUnavailable(f"노트 폴더가 없다: {settings.notes_dir}")
     if not settings.dictionary_path.is_file():
@@ -164,7 +165,9 @@ def run_import(session: Session, settings: Settings) -> Run:
     # 넣기의 코드는 조회하기 전에 고친 것을 저절로 내보내는 세션을 전제로 한다.
     # 앱의 세션은 sqladmin이 그것을 꺼 두므로 넣는 동안만 켠다.
     autoflush, session.autoflush = session.autoflush, True
-    run = Run()
+    if mode not in values.AGENT_MODES:
+        raise ValueError(f"모르는 방식: {mode}")
+    run = Run(mode=mode)
     session.add(run)
     session.commit()
     try:

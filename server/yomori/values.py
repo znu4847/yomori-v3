@@ -15,6 +15,11 @@ WORD_RELATION_KIND = ("동의", "유의", "반의")
 RELATION_CREATED_BY = ("에이전트", "나")
 TASK_STATUS = ("대기", "진행 중", "끝남", "실패")
 TASK_ORIGIN = ("넣기", "화면 입력")
+# v3: 넣기와 작업이 어느 방식으로 도는가. v2는 판단만, A는 작업 안에서 도구를, B는 카드당 에이전트다.
+AGENT_MODES = ("v2", "A", "B")
+# v3: 판정의 대상과 답
+JUDGMENT_TARGET = ("fix", "relation", "example")
+JUDGMENT_VERDICT = ("맞음", "틀림")
 INTAKE_STEP = ("뜻 쓰기", "한자 연결", "임시 한자", "카테고리", "메모", "관련 단어")
 INTAKE_STATUS = ("진행 중", "대기", "불가", "끝남")
 SUGGESTED_CATEGORY_STATUS = ("대기", "추가함", "버림")

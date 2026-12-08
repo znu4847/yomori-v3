@@ -232,7 +232,9 @@ def enqueue_tasks(
         return tasks
 
     def queue(kind: str, payload: dict[str, Any], target: dict[str, list]) -> None:
-        session.add(Task(kind=kind, input=payload, target=target, status="대기", origin="넣기", run=run))
+        session.add(Task(
+            kind=kind, input=payload, target=target, status="대기", origin="넣기", run=run, mode=run.mode,
+        ))
         report.tasks[kind] += 1
         queued_words.update(target.get("word", []))
 

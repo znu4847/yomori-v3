@@ -11,7 +11,7 @@ TABLES = {
     "word_kanji", "word_category", "memo_link", "word_relation",
     "run", "task", "intake", "suggested_category", "token_use", "fix", "example",
     "quiz_miss", "quiz_tally", "review_state", "review_setting", "review_new_word", "recommendation", "recommendation_item",
-    "grammar_note", "grammar_item", "grammar_example",
+    "grammar_note", "grammar_item", "grammar_example", "tool_call", "judgment",
 }
 
 

@@ -246,6 +246,8 @@ class Run(Base):
     skipped: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     tokens: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     report: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # v3: 이 넣기가 올린 작업을 어느 방식으로 돌리는가
+    mode: Mapped[str] = mapped_column(choice("mode", values.AGENT_MODES), default="v2", server_default="v2")
 
     def __str__(self) -> str:
         return f"실행 {self.id} ({self.started_at})"
@@ -293,12 +295,63 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # v3: 어느 방식으로 도는가. 넣기의 작업은 그 넣기의 방식을 따른다(아래 before_flush)
+    mode: Mapped[str] = mapped_column(choice("mode", values.AGENT_MODES), default="v2", server_default="v2")
+    # v3: 지시문의 판("v2", "A-1", "B-1"). 작업꾼이 부를 때 적는다
+    prompt_version: Mapped[str | None]
 
     run: Mapped[Run | None] = relationship()
     intake: Mapped[Intake | None] = relationship()
 
     def __str__(self) -> str:
         return f"{self.kind} #{self.id} ({self.status})"
+
+
+class ToolCall(Base):
+    """v3: 에이전트가 MCP 도구를 부른 한 번. 어느 작업에서 불렀는지와 결과를 남긴다."""
+    __tablename__ = "tool_call"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("task.id", ondelete="CASCADE"), index=True)
+    tool: Mapped[str]
+    arguments: Mapped[Any] = mapped_column(JSON(none_as_null=True), nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+
+    def __str__(self) -> str:
+        return f"{self.tool} #{self.id}"
+
+
+class Judgment(Base):
+    """v3: 비교 실험에서 znu가 넣기의 결과 하나(고칠 후보, 관련어, 예문)에 내린 판정."""
+    __tablename__ = "judgment"
+    __table_args__ = (UniqueConstraint("run_id", "target", "target_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"))
+    target: Mapped[str] = mapped_column(choice("target", values.JUDGMENT_TARGET))
+    target_id: Mapped[int]
+    verdict: Mapped[str] = mapped_column(choice("verdict", values.JUDGMENT_VERDICT))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+
+    def __str__(self) -> str:
+        return f"{self.target} {self.target_id}: {self.verdict}"
+
+
+@event.listens_for(Session, "before_flush")
+def task_mode_from_run(session: Session, flush_context: Any, instances: Any) -> None:
+    """새 작업의 방식을 정하지 않았으면 그 작업을 올린 넣기의 방식을 따른다.
+
+    넣기의 작업은 여러 곳(검사, 카테고리, 예문, 메모, 뒤따르는 작업)에서 올라가므로 한곳에서 맞춘다.
+    """
+    for task in session.new:
+        if not isinstance(task, Task) or task.mode is not None:
+            continue
+        run = task.run
+        if run is None and task.run_id is not None:
+            run = session.get(Run, task.run_id)
+        task.mode = run.mode if run is not None and run.mode is not None else "v2"
 
 
 class TokenUse(Base):
