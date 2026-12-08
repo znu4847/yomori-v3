@@ -94,6 +94,7 @@ yomori-v3/
 │   └── yomori-sync            옵시디언 노트를 서버로 보내고 승인한 고침을 노트에 적용한다
 ├── deploy/            환경 파일 예시와 서비스 단위 파일 틀 (값은 git 밖에 둔다)
 ├── docs/              기획안, 설계, 구현 계획, 비교 실험 결과
+├── samples/           시험용 카드 노트와 정답표 (일부러 틀린 곳을 넣었다)
 ├── specs/             화면, API, 데이터, 작업 흐름, 프롬프트, 노트 형식의 명세
 └── spikes/hermes/     본 구현 전에 작업 큐와 Hermes 호출을 시험한 코드
 ```
@@ -177,6 +178,8 @@ cd server
 - 비교: 넣기마다 방식, 모델, 프롬프트 버전, 카드 수, 토큰, 걸린 시간, 도구 호출과 거절된 호출, 고칠 후보, 예문과 거절된 예문, 관련어, 판정한 성공률, 메모를 한 표로 본다(`GET /api/experiment/runs`). 끝남은 예문 같은 뒤에서 도는 작업까지 모두 끝난 것이다
 - 판정: 넣기를 골라 표본을 보고 줄마다 "맞음", "애매", "틀림"을 누른다. 성공률은 맞음 / (맞음 + 틀림)이고 애매는 따로 센다. 고칠 후보는 전부, 관련어와 예문은 넣기마다 무작위 10개다(`GET /api/experiment/runs/{id}/sample`, `POST /api/experiment/judgments`)
 
+처음 돌려 볼 때는 [samples/9001~9003.md](samples/9001~9003.md)를 넣는다. 카드마다 틀린 곳을 하나씩 일부러 넣어 두었고, 그중 하나(除雪 재설→제설)는 한국어 오타라 일본어를 몰라도 확인할 수 있다. 정답표는 [samples/README.md](samples/README.md)에 있다.
+
 토큰은 단어장마다 하루치를 센다. `YOMORI_TOKEN_PAUSE_AT`에 닿으면 큐가 멈추고 `YOMORI_TOKEN_LIMIT`이 하루 한도다.
 
 ## 비교 실험
@@ -197,7 +200,7 @@ cd server
 - 토큰은 단어장마다 센다. 멈춤 선은 v2 1M, A 1M, B 2M이고(B는 카드 한 장에 약 52k를 쓴다), 하루 한도는 3M이다
 - 먼저 `tools/install-dictionaries <YOMORI_EXP_ROOT>`로 사전을 실험 폴더 맨 위에 넣고 `web/`에서 `npm run build`를 해 둔다. `setup`이 사전을 방식마다 베낀다. 카드 노트는 숫자로 시작하는 `.md`여야 한다
 - 판정은 각 서버의 `?view=agent`에서 한다. 판정한 뒤 `report`를 다시 돌린다
-- 실험에 쓴 카드 노트는 내가 책을 보고 옮겨 적은 것이라 저장소에 넣지 않았다. 자기 카드 노트로 돌린다. 형식은 [specs/note-format.md](specs/note-format.md)에 있다
+- 실험에 쓴 카드 노트는 내가 책을 보고 옮겨 적은 것이라 저장소에 넣지 않았다. 자기 카드 노트나 [samples/](samples/README.md)의 샘플로 돌린다. 형식은 [specs/note-format.md](specs/note-format.md)에 있다
 
 ## 실험실
 
