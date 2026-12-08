@@ -189,18 +189,8 @@ a.fix-target {
 }
 
 /* 문형이 든 노트와 테마. 한국어 글이다. */
-.fix-source {
-  color: var(--muted);
-  font-size: var(--font-13);
-  overflow-wrap: anywhere;
-  word-break: keep-all;
-}
 
 /* 문법 노트의 제목. 한국어 글이어서 일본어 글꼴과 큰 글자를 쓰지 않는다. */
-.fix-surface.fix-note {
-  font-family: inherit;
-  font-size: var(--font-15);
-}
 
 /* 폭이 좁을 때(가로에서 가운데에 상세가 열렸을 때)는 줄을 세로로 쌓는다. 세로 화면은 좁아져도 폭이 넓어 그대로 둔다. */
 .review-list {

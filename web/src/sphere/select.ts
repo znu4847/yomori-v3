@@ -2,7 +2,7 @@
 import type { KanjiDetail } from "../api/types";
 import type { TrailNode } from "../state/trail";
 
-// 지금 자리가 한자면 그 한자, 단어면 그 단어의 첫 한자다. 카테고리와 메모, 한자가 없는 단어는 null(고른 한자를 그대로 둔다).
+// 지금 자리가 한자면 그 한자, 단어면 그 단어의 첫 한자다. 한자가 없는 단어는 null(고른 한자를 그대로 둔다).
 export function selectionTarget(node: Pick<TrailNode, "kind" | "key"> | null, wordKanji: readonly { char: string }[] | undefined) {
   if (!node) return null;
   if (node.kind === "kanji") return String(node.key);

@@ -2,9 +2,7 @@ import { useConfirmKanji, useKanjiDetail } from "../api/hooks";
 import type { KanjiDetail as KanjiData, KanjiGroup, WordCell } from "../api/types";
 import { QueryError, ReviewBanner } from "../parts/Feedback";
 import { ReviewBand } from "../parts/ReviewBand";
-import { MemoLinks } from "../parts/DetailParts";
 import { AllRelations, RadicalLine } from "../parts/KanjiRelations";
-import { MapButton } from "../parts/MapButton";
 import { Readings, readingColors, readingsFilledTag } from "../parts/Readings";
 import { WordList, wordItem } from "../parts/WordList";
 import type { DetailProps } from "../registry";
@@ -42,7 +40,6 @@ export function KanjiHeading({ data }: { data: KanjiData }) {
         : <Readings on={data.on} kun={data.kun} />}
       <RadicalLine radical={data.radical} />
     </div>
-    <MapButton center={{ kind: "kanji", key: data.char, label: data.char }} />
   </header>;
 }
 
@@ -87,7 +84,7 @@ function KanjiWords({ data }: { data: KanjiData }) {
   </section>;
 }
 
-export function KanjiDetail({ item, canOpen }: DetailProps) {
+export function KanjiDetail({ item }: DetailProps) {
   const char = String(item.key);
   const query = useKanjiDetail(char);
   const confirmation = useConfirmKanji();
@@ -104,6 +101,5 @@ export function KanjiDetail({ item, canOpen }: DetailProps) {
           error={confirmation.error} confirm={() => confirmation.mutate(char)} />)}
     <KanjiWords data={data} />
     <AllRelations data={data} />
-    <MemoLinks memos={data.memos} enabled={canOpen("memo")} via="kanji_memo" />
   </article>;
 }

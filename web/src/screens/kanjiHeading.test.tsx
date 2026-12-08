@@ -7,7 +7,7 @@ import { KanjiHeading } from "./KanjiDetail";
 
 const kanji = (extra: Partial<KanjiData> = {}): KanjiData => ({
   char: "叩", status: "임시", book_id: null, meaning: "두드릴 고", needs_review: false, review_note: null, fixes: [],
-  on: [], kun: [], readings_filled_by: null, word_count: 1, groups: [], same_on: [], radical: null, similar: [], same_part: [], same_sound: [], memos: [],
+  on: [], kun: [], readings_filled_by: null, word_count: 1, groups: [], same_on: [], radical: null, similar: [], same_part: [], same_sound: [],
   ...extra,
 });
 

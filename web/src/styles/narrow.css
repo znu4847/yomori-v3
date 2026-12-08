@@ -1,63 +1,10 @@
 /* 좁은 화면(폭 600 미만, 아이폰)의 틀과 배치. 그림은 figma 28~32다.
    틀이 .narrow를 붙였을 때만 듣는다. 넓은 화면의 규칙은 건드리지 않는다.
    화면의 조각은 그대로 쓰고 놓는 자리와 크기만 달리한다. */
-.app-frame.narrow {
-  --side: var(--s16);
-  --tab-height: 49px;
-  --strip-height: 44px;
-  --back-height: 44px;
-  --narrow-title: 22px;
-  --narrow-kanji: 72px;
-  --narrow-word: 44px;
-  --tab-label: 10px;
-  /* 손가락으로 누르는 자리는 44부터다. 넓은 화면의 40을 쓰는 조각들이 함께 올라간다. */
-  --touch-target: var(--touch-large);
-  --sheet-row-height: var(--touch-large);
-
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-}
 
 /* 틀: 위에서부터 뒤로 가기, 상세(또는 고르는 화면), 지나온 길의 줄, 탭 줄 */
-.narrow .picker-pane {
-  grid-column: 1;
-  grid-row: 1 / 3;
-}
 
 /* 상세를 보는 동안 고르는 화면은 그 아래에 그대로 둔다. 돌아왔을 때 스크롤한 자리가 남는다. */
-.narrow.viewing .picker-pane {
-  visibility: hidden;
-}
-
-.picker-title {
-  display: flex;
-  flex: none;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s12);
-  padding: var(--s10) var(--side) var(--s6);
-}
-
-.picker-title h1 {
-  font-size: var(--narrow-title);
-  font-weight: 700;
-  line-height: var(--s28);
-}
-
-.picker-title span {
-  color: var(--muted);
-  font-size: var(--font-13);
-}
-
-.back-bar {
-  grid-column: 1;
-  grid-row: 1;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  height: var(--back-height);
-  padding: 0 var(--s8);
-}
 
 .back-button {
   display: inline-flex;
@@ -93,49 +40,6 @@
   padding: 0;
   border-left: 0;
   border-top: var(--stroke) solid var(--line);
-}
-
-.tab-bar {
-  grid-column: 1;
-  grid-row: 4;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  height: var(--tab-height);
-  border-top: var(--stroke) solid var(--line);
-  background: var(--paper);
-}
-
-.tab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s2);
-  color: var(--secondary);
-  font-size: var(--tab-label);
-  line-height: 1.2;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.tab[aria-current="true"] {
-  color: var(--blue);
-  font-weight: 700;
-}
-
-.tab-icon {
-  width: var(--s24);
-  height: var(--s24);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.tab-icon.filled {
-  fill: currentColor;
-  stroke: none;
 }
 
 /* 지나온 길의 한 줄. 세로 방향의 길을 머리 없이 낮게 놓는다. */
@@ -203,7 +107,7 @@
   height: var(--touch-large);
 }
 
-.narrow .trail-sheet .trail-heading h2, .more-sheet h2 {
+.narrow .trail-sheet .trail-heading h2 {
   font-size: var(--font-20);
   font-weight: 700;
 }
@@ -222,55 +126,15 @@
   font-size: var(--font-13);
 }
 
-.more-sheet {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-height: var(--sheet-max-height);
-  padding: var(--s12) var(--s8) var(--s16);
-  border-radius: var(--s24) var(--s24) 0 0;
-  background: var(--paper);
-  overflow: auto;
-}
-
-.more-sheet h2 {
-  padding: var(--s6) var(--s12) var(--s8);
-}
-
-.more-sheet nav {
-  display: grid;
-  gap: var(--s2);
-}
-
 .narrow .confirm-dialog {
   max-width: calc(100% - var(--s32));
 }
 
 /* 창을 닫은 뒤의 진행 표시는 탭 줄과 지나온 길의 줄 위에 둔다. */
-.narrow .intake-chip {
-  bottom: calc(var(--tab-height) + var(--s8));
-}
-
-.narrow:has(> .trail-pane) .intake-chip {
-  bottom: calc(var(--tab-height) + var(--strip-height) + var(--s8));
-}
 
 /* 한자 바둑판: 칸은 48로 두고 폭에 들어가는 만큼 놓는다. 393에서 일곱이다. */
-.narrow .grid-scroll {
-  padding: var(--s6) var(--side) var(--s16);
-}
-
-.narrow .kanji-grid {
-  --grid-size: var(--fixed-kanji-size);
-  gap: var(--s4);
-  justify-content: center;
-}
 
 /* 단어 칸은 어디서나 한 줄에 하나다. */
-.app-frame.narrow .word-grid, .app-frame.narrow .word-group-pair {
-  grid-template-columns: minmax(0, 1fr);
-}
 
 /* 한자 상세 */
 .narrow .kanji-heading {
@@ -372,42 +236,14 @@
   --search-side: var(--side);
 }
 
-.narrow .search-head {
-  padding-top: var(--s4);
-}
-
-.narrow .search-hint {
-  margin-top: var(--s12);
-}
-
-.narrow .search-categories {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 /* 카테고리 목록과 상세 */
-.narrow .category-list {
-  max-width: none;
-  padding: var(--s4) var(--side) var(--s24);
-}
 
-.narrow .category-add input, .narrow .fix-input, .narrow .category-filter {
+.narrow .fix-input {
   height: var(--touch-large);
   font-size: var(--font-16);
 }
 
 /* 줄의 글자를 제목과 같은 자리에 맞춘다. 칠은 그만큼 밖으로 나간다. */
-.narrow .category-rows {
-  margin-inline: calc(-1 * var(--s10));
-}
-
-.narrow .category-heading {
-  margin: 0 0 var(--s12);
-}
-
-.narrow .category-heading h1 {
-  font-size: var(--font-28);
-  line-height: var(--s36);
-}
 
 /* 확인 필요 띠. 확인 목록은 제 폭을 보고 줄을 쌓는다. 띠도 같은 모양으로 쌓는다. */
 .narrow .review-list {
@@ -434,279 +270,14 @@
 }
 
 /* 메모 상세. 표는 옆으로 밀어 본다. */
-.narrow .memo-heading {
-  flex-wrap: wrap;
-  gap: 0 var(--s12);
-  padding-top: 0;
-}
-
-.narrow .memo-detail {
-  --memo-title: 32px;
-}
-
-.narrow .memo-covers {
-  margin-top: var(--s4);
-}
-
-.narrow .memo-table-frame {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-}
-
-.narrow .memo-table.overview {
-  width: 680px;
-}
-
-.narrow .memo-table:not(.overview):has(thead th:nth-child(3)) {
-  min-width: 560px;
-}
 
 /* 단어 추가: 창이 화면 전체다. 내용이 길면 통째로 스크롤한다. */
-.narrow .add-word {
-  width: 100%;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin-top: 0;
-  border-radius: 0;
-  box-shadow: none;
-  overflow-y: auto;
-}
-
-.narrow .add-word-form {
-  padding: var(--s8) var(--side) var(--s20);
-}
-
-.narrow .add-word-input {
-  height: 56px;
-  font-size: var(--font-26);
-}
-
-.narrow .add-word-submit {
-  width: 96px;
-  height: 56px;
-}
-
-.narrow .add-word-entry {
-  gap: var(--s8);
-}
-
-.narrow .add-word-progress {
-  flex: 1 0 auto;
-  padding: var(--s6) var(--side) var(--s24);
-  overflow-y: visible;
-}
-
-.narrow .missing-notice, .narrow .exists-notice {
-  flex-wrap: wrap;
-}
-
-.narrow .solid-button, .narrow .plain-button, .narrow .pick-category, .narrow .add-word .category-option {
-  min-height: var(--touch-large);
-}
-
-.narrow .add-word .chosen-category {
-  padding-right: 0;
-}
-
-.narrow .chosen-category button {
-  width: var(--touch-large);
-  height: var(--touch-large);
-}
-
-.narrow .category-options {
-  max-height: 208px;
-}
-
-.narrow .intake-line, .narrow .intake-done, .narrow .intake-failed {
-  flex-wrap: wrap;
-  gap: var(--s2) var(--s10);
-  padding-inline: var(--s12);
-}
-
-.narrow .add-word-progress .intake-steps {
-  margin-left: 0;
-}
-
-.narrow .intake-glosses {
-  flex-basis: 100%;
-  margin-left: 0;
-}
 
 /* 퀴즈: 보기는 한 줄에 하나다. */
-.narrow .quiz {
-  --quiz-bar-height: 52px;
-}
-
-.narrow .quiz-bar {
-  padding: 0 var(--s4) 0 var(--side);
-}
-
-.narrow .quiz-body {
-  padding: var(--s16) var(--side) var(--s24);
-}
-
-.narrow .quiz-types, .narrow .quiz-options, .narrow .quiz-again, .narrow .quiz-category-list {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.narrow .quiz-types {
-  grid-auto-rows: auto;
-  gap: var(--s10);
-  margin-bottom: var(--s20);
-}
-
-.narrow .quiz-type {
-  min-height: 0;
-}
 
 /* 오늘의 복습: 이름 아래에 설명을 내린다. 결과에서는 다시 풀기와 위아래로 놓는다. */
-.narrow .quiz-review-button {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s4);
-}
-
-.narrow .quiz-review-about {
-  text-align: left;
-}
 
 /* 오늘의 복습 아래: 앞으로 7일 아래에 수 둘을 한 줄씩 놓고 이름의 폭을 맞춘다. */
-.narrow .quiz-review-setting {
-  flex-direction: column;
-  gap: var(--s4);
-}
-
-.narrow .quiz-stepper-label {
-  width: 6.5em;
-}
-
-.narrow .quiz-again-mixed {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.narrow .quiz-options {
-  gap: var(--s10);
-  width: 100%;
-}
-
-.narrow .quiz-option {
-  min-height: 60px;
-  font-size: var(--font-22);
-}
-
-.narrow .quiz-options.meaning .quiz-option {
-  font-size: var(--font-18);
-}
-
-.narrow .quiz-word {
-  margin: var(--s16) 0 var(--s20);
-}
-
-.narrow .quiz-word-surface {
-  font-size: 64px;
-}
-
-.narrow .quiz-sentence {
-  width: 100%;
-  margin: var(--s16) 0 var(--s20);
-}
-
-.narrow .quiz-sentence-text {
-  font-size: var(--font-22);
-}
-
-.narrow .quiz-sentence-korean {
-  font-size: var(--font-15);
-}
-
-.narrow .quiz-options.kanji .quiz-option {
-  font-size: 36px;
-}
-
-.narrow .quiz-options.pattern .quiz-option {
-  font-size: var(--font-18);
-}
-
-.narrow .quiz-word.pattern .quiz-word-surface {
-  font-size: 36px;
-  line-height: 1.3;
-}
-
-.narrow .quiz-listen-button {
-  height: 88px;
-  padding: 0 var(--s28);
-  font-size: var(--font-22);
-}
-
-.narrow .quiz-arrange {
-  width: 100%;
-  gap: var(--s14);
-  margin-top: var(--s16);
-}
-
-.narrow .quiz-arrange-hint {
-  font-size: var(--font-16);
-}
-
-.narrow .quiz-arrange-line {
-  min-height: 116px;
-  gap: var(--s8);
-  padding: var(--s10);
-}
-
-.narrow .quiz-arrange-pool {
-  gap: var(--s8);
-}
-
-.narrow .quiz-piece {
-  min-height: 48px;
-  padding: 0 var(--s12);
-  font-size: var(--font-20);
-}
-
-.narrow .quiz-arrange-answer p:first-child {
-  font-size: var(--font-18);
-}
-
-.narrow .quiz-rates {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.narrow .quiz-after {
-  width: 100%;
-  padding-top: var(--s16);
-}
-
-.narrow .quiz-explain {
-  flex-wrap: wrap;
-  gap: var(--s4) var(--s12);
-  padding: var(--s12) var(--s14);
-}
-
-.narrow .quiz-next {
-  min-height: var(--touch-large);
-  margin-left: auto;
-}
-
-.narrow .quiz-score {
-  font-size: 56px;
-}
-
-.narrow .quiz-wrong {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--s4);
-  padding: var(--s8) var(--s12);
-}
-
-.narrow .quiz-picked {
-  max-width: none;
-}
-
-.narrow .quiz-again-heading {
-  flex-wrap: wrap;
-}
 
 /* 올라온 나무는 글자가 커서 가지 기호의 자리도 넓힌다. */
 .narrow .trail-sheet .trail-symbol {
@@ -716,49 +287,15 @@
 }
 
 /* 결과가 나온 뒤에는 안내 말을 접어 결과의 자리를 넓힌다. */
-.narrow .search-head:has(+ .search-results .search-group) .search-hint {
-  display: none;
-}
 
 /* 테두리를 뺀 안쪽이 44가 되게 한다. */
-.narrow .search-box {
-  height: 48px;
-}
 
 /* 퀴즈의 머리: 막대 열 개는 한 줄에 들지 않으므로 제목 아래의 줄로 내리고 폭에 맞춰 줄인다. */
-.narrow .quiz-bar {
-  flex-wrap: wrap;
-  height: auto;
-  min-height: var(--quiz-bar-height);
-}
-
-.narrow .quiz-progress {
-  position: static;
-  order: 1;
-  flex: 0 0 100%;
-  gap: var(--s10);
-  padding: 0 var(--s12) var(--s10) 0;
-  transform: none;
-}
-
-.narrow .quiz-marks {
-  flex: 1;
-}
-
-.narrow .quiz-mark {
-  flex: 1;
-  width: auto;
-}
 
 /* 글자가 짧은 버튼도 폭이 44는 되게 한다. */
-.narrow .text-button, .narrow .add-word .category-option {
+.narrow .text-button {
   min-width: var(--touch-large);
   justify-content: center;
-}
-
-/* 진행 표시가 떠 있는 동안에는 아래에 여백을 두어 마지막 줄을 그 위로 올릴 수 있게 한다. */
-.narrow:has(> .intake-chip) :is(.detail-pane, .grid-scroll, .search-results, .category-list, .review-list) {
-  padding-bottom: 72px;
 }
 
 /* 한자 카드(15). 그림 31. 상세(또는 고르는 화면)의 줄에 놓아 지나온 길의 줄과 탭 줄 바로 위에 뜬다.
@@ -849,116 +386,14 @@
 }
 
 /* 퀴즈의 틀린 문제 이력(16). 단어 칸을 한 줄 다 쓰고, 그 아래 줄에 횟수와 고른 답을 왼쪽에, "지우기"를 오른쪽에 둔다. */
-.narrow .quiz-miss {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  column-gap: var(--s8);
-  padding-right: var(--s4);
-}
-
-.narrow .quiz-miss > .word-cell {
-  grid-column: 1 / -1;
-}
-
-.narrow .quiz-miss-about {
-  align-items: flex-start;
-  max-width: none;
-  min-width: 0;
-}
-
-.narrow .quiz-miss .quiz-miss-remove {
-  align-self: end;
-}
 
 /* 퀴즈의 결과와 이력은 화면 전체를 한 번에 스크롤한다. 넓은 화면처럼 틀린 문제의 목록만 따로 스크롤하면 393×852에서 한 줄만 보인다. */
-.narrow .quiz-result, .narrow .quiz-history {
-  max-height: none;
-}
-
-.narrow .quiz-wrong-list {
-  flex: none;
-  overflow: visible;
-}
 
 /* 추천받기: 단어 추가처럼 창이 화면 전체다. 씨앗은 위에 남고 목록만 스크롤한다. */
-.narrow .recommend {
-  width: 100%;
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin-top: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.narrow .recommend-top {
-  padding: var(--s8) var(--side) 0;
-}
-
-.narrow .recommend-body {
-  padding: var(--s12) var(--side) var(--s24);
-}
-
-.narrow .seed-label {
-  flex-basis: 100%;
-}
-
-.narrow .seed-chip button, .narrow .seed-add, .narrow .rec-register, .narrow .rec-done, .narrow .rec-exists,
-.narrow .seed-search {
-  min-height: var(--touch-large);
-}
-
-.narrow .rec-row {
-  flex-wrap: wrap;
-  gap: var(--s4) var(--s12);
-}
-
-.narrow .rec-word {
-  width: auto;
-  flex: 1 1 auto;
-  padding-left: 0;
-}
-
-.narrow .rec-action {
-  align-self: center;
-}
 
 /* 표기와 단추가 첫 줄, 뜻과 까닭이 둘째 줄이다 */
-.narrow .rec-text {
-  order: 1;
-  flex-basis: 100%;
-}
-
-.narrow .rec-surface {
-  font-size: var(--font-22);
-}
-
-
-.narrow .quiz-picked.stack {
-  max-width: none;
-}
-
-.narrow .quiz-picked.stack .quiz-picked-label {
-  min-width: 0;
-  text-align: left;
-}
-
-.narrow .quiz-listen-button {
-  height: 78px;
-}
 
 /* 붙는 꼴: 표현의 표제가 길어 틀렸을 때의 줄에서 뜻을 다음 줄로 내린다. 그만큼 자리를 더 비워 둔다. */
-.narrow .quiz-after.pattern {
-  min-height: 150px;
-}
-
-.narrow .quiz-after.pattern .quiz-explain-line {
-  flex-wrap: wrap;
-  row-gap: var(--s2);
-}
 
 /* 뜻의 바탕 폭을 주어야 줄을 바꾼다(flex: 1은 바탕 폭이 0이라 줄어들기만 한다). */
-.narrow .quiz-after.pattern .quiz-explain-gloss {
-  flex: 1 1 8em;
-}
+

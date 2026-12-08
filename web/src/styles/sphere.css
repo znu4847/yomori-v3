@@ -340,12 +340,3 @@
   color: var(--ink);
 }
 
-.sphere-modal .category-list {
-  --suggest-bg: rgba(240, 180, 60, 0.12);
-  --mark-bg: rgba(240, 200, 60, 0.22);
-}
-
-.sphere-modal .memo-detail, .sphere-modal .memo-summary-heading {
-  --supplement-bg: rgba(240, 160, 75, 0.12);
-  --supplement-row: rgba(240, 160, 75, 0.06);
-}

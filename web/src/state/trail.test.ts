@@ -15,7 +15,7 @@ const start = (label = "工") => openFromPicker(createTrail(), "한자", kanji(l
 const current = (trail: Trail) => trail.nodes[trail.current!];
 
 function branching() {
-  const root = openFromPicker(createTrail(), "검색", word(1), startedAt);
+  const root = openFromPicker(createTrail(), "확인", word(1), startedAt);
   const two = step(root, word(2), "word_similar");
   let trail = step(two, word(3), "word_similar");
   trail = step(trail, word(4), "word_similar");
@@ -32,8 +32,8 @@ describe("지나온 길", () => {
     const trail = start();
     expect(trail.trees[0]).toMatchObject({ origin: "한자", root: trail.current, started_at: startedAt });
     expect(current(trail)).toEqual({ ...kanji("工"), parent: null, via: null, via_text: null, children: [] });
-    const next = openFromPicker(trail, "주사위", word(7), startedAt);
-    expect(next.trees.map(({ origin }) => origin)).toEqual(["한자", "주사위"]);
+    const next = openFromPicker(trail, "확인", word(7), startedAt);
+    expect(next.trees.map(({ origin }) => origin)).toEqual(["한자", "확인"]);
     expect(current(next).parent).toBeNull();
   });
 
@@ -45,7 +45,7 @@ describe("지나온 길", () => {
     let again = goTo(next, root.current!);
     again = step(again, word(77, "새 글"), "word_similar", "다른 길");
     expect(again).toEqual(next);
-    expect(Object.keys(step(goTo(next, root.current!), { kind: "category", key: 77, label: "공장" }, "word_category").nodes)).toHaveLength(3);
+    expect(Object.keys(step(goTo(next, root.current!), kanji("場"), "word_kanji").nodes)).toHaveLength(3);
   });
 
   it("위 자리로 돌아가 가지를 만들고 요약에서 그 가지를 다시 고른다", () => {
@@ -74,7 +74,7 @@ describe("지나온 길", () => {
     const first = step(start(), word(1), "kanji_word");
     let trail = first;
     for (let index = 0; index < 499; index += 1) {
-      trail = openFromPicker(trail, "검색", word(index), startedAt);
+      trail = openFromPicker(trail, "확인", word(index), startedAt);
     }
     expect(Object.keys(trail.nodes)).toHaveLength(499);
     expect(trail.trees.some(({ id }) => id === first.trees[0].id)).toBe(false);
@@ -109,17 +109,11 @@ describe("지나온 길", () => {
     ["kanji_similar", "末", "末과 형태가 비슷한 한자"],
     ["kanji_same_part", "青", "青과 구성 요소가 같은 한자"],
     ["kanji_same_sound", "講", "講과 소리가 비슷한 한자"],
-    ["kanji_memo", "堅", "堅의 메모"],
     ["word_kanji", "工場", "工場의 한자"],
-    ["word_category", "学生", "学生의 카테고리"],
     ["word_other_reading", "明日(あした)", "明日(あした)의 다른 읽기"],
     ["word_same_reading", "公園", "公園과 읽기가 같은 단어"],
     ["word_similar", "説明", "説明과 뜻이 비슷한 단어"],
     ["word_opposite", "説明", "説明과 뜻이 반대인 단어"],
-    ["word_memo", "堅い", "堅い의 메모"],
-    ["category_word", "학교", "학교의 단어"],
-    ["memo_kanji", "かたい", "かたい가 다루는 한자"],
-    ["memo_word", "かたい", "かたい가 다루는 단어"],
     ["cell_kanji", "説明", "説明의 한자"],
   ];
   it.each(texts)("%s 길의 말을 만든다", (via, label, expected) => {

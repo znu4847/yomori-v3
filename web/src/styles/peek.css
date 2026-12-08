@@ -11,17 +11,6 @@
   pointer-events: none;
 }
 
-.browsing .kanji-peek {
-  grid-column: 3;
-}
-
-@media (orientation: portrait) {
-  .browsing .kanji-peek {
-    grid-column: 2;
-    grid-row: 2;
-  }
-}
-
 .kanji-peek-card {
   position: relative;
   display: grid;

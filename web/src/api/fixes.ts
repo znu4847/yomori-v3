@@ -3,16 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNav } from "../state/app";
 import { fetchApi } from "./fetch";
 
-export type FixField = "읽기" | "뜻" | "표기" | "문형" | "줄" | "그 밖";
+export type FixField = "읽기" | "뜻" | "표기" | "줄" | "그 밖";
 export type Fix = {
   id: number;
-  kind: "word" | "kanji" | "grammar" | "grammar_note";
+  kind: "word" | "kanji";
   word: { id: number; surface: string; reading: string } | null;
   kanji: { char: string } | null;
-  // 문법 노트의 문형. `note`는 노트의 제목, `theme`은 그 문형이 든 테마다.
-  grammar: { id: number; pattern: string; meaning: string; theme: string; note: string; note_id: number } | null;
-  // 문법 노트 자체에 붙은 후보(읽지 못한 줄, 빠진 제목 등)
-  grammar_note: { id: number; title: string } | null;
   field: FixField;
   current: string | null;
   suggestion: string | null;
@@ -25,10 +21,9 @@ export type FixList = { items: Fix[] };
 export type FixResult = {
   id: number;
   status: "고침";
-  kind: "word" | "kanji" | "grammar";
+  kind: "word" | "kanji";
   word_id?: number;
   char?: string;
-  grammar_id?: number;
   merged: boolean;
   note_status: "대기" | "적용함" | "적용 못 함" | "해당 없음";
   note_reason: string | null;
@@ -41,8 +36,6 @@ export type FixRow = { fix: Fix; reasons: string[]; suggestion: string };
 
 export function fixTarget(fix: Fix) {
   if (fix.word) return "w" + fix.word.id;
-  if (fix.grammar) return "g" + fix.grammar.id;
-  if (fix.grammar_note) return "n" + fix.grammar_note.id;
   return "k" + (fix.kanji?.char ?? "");
 }
 

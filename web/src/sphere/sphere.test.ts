@@ -94,7 +94,6 @@ describe("고른 한자", () => {
     expect(selectionTarget({ kind: "word", key: 1 }, [{ char: "矛" }, { char: "盾" }])).toBe("矛");
     expect(selectionTarget({ kind: "word", key: 1 }, undefined)).toBeNull();
     expect(selectionTarget({ kind: "word", key: 1 }, [])).toBeNull();
-    expect(selectionTarget({ kind: "category", key: 3 }, undefined)).toBeNull();
     expect(selectionTarget(null, undefined)).toBeNull();
   });
 
@@ -190,21 +189,21 @@ describe("되돌아보기 그래프", () => {
 });
 
 describe("구체 화면의 주소", () => {
-  it("기본은 구체 화면이고 ?view=grid일 때만 바둑판이다", () => {
+  it("기본은 구체 화면이고 ?view=agent와 ?view=lab은 따로 여는 페이지다", () => {
     expect(viewOf("")).toBe("sphere");
     expect(viewOf("?fps")).toBe("sphere");
     expect(viewOf("?view=sphere")).toBe("sphere");
     expect(viewOf("?fps&view=sphere")).toBe("sphere");
-    expect(viewOf("?view=grid")).toBe("grid");
-    expect(viewOf("?gl=0&view=grid")).toBe("grid");
+    expect(viewOf("?view=grid")).toBe("sphere");
+    expect(viewOf("?view=agent")).toBe("agent");
+    expect(viewOf("?gl=0&view=lab")).toBe("lab");
   });
 
-  it("틀을 바꾸면 다른 매개변수는 남기고 view만 바꾼다", () => {
-    expect(viewUrl("http://h/?fps", "grid")).toBe("/?fps=&view=grid");
-    expect(viewUrl("http://h/?view=grid&gl=0", "sphere")).toBe("/?gl=0");
-    expect(viewUrl("http://h/?view=grid", "sphere")).toBe("/");
-    // 예전 주소에서 바둑판으로 가도 view가 하나만 남는다
-    expect(viewUrl("http://h/?view=sphere", "grid")).toBe("/?view=grid");
+  it("페이지를 바꾸면 다른 매개변수는 남기고 view만 바꾼다", () => {
+    expect(viewUrl("http://h/?fps", "agent")).toBe("/?fps=&view=agent");
+    expect(viewUrl("http://h/?view=agent&gl=0", "sphere")).toBe("/?gl=0");
+    expect(viewUrl("http://h/?view=lab", "sphere")).toBe("/");
+    expect(viewUrl("http://h/?view=sphere", "agent")).toBe("/?view=agent");
   });
 });
 
