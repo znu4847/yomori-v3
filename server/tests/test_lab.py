@@ -247,3 +247,38 @@ def test_lab_blocks_are_kept_per_vocabulary():
     third = tool.splice_lab(second, "a", "표 a2")
     assert "표 a1" not in third and "표 a2" in third and "표 b1" in third
     assert third.index("표 a2") < third.index("표 b1")
+
+
+def test_readings_queued_by_a_run_belong_to_that_run(session, notes):
+    # 넣기의 kanji_meaning이 이어서 올리는 kanji_readings도 그 넣기의 것이라 넣기의 모델로 돈다
+    from test_kanji_readings import tasks as readings_tasks
+    from yomori.agent.kinds import HANDLERS
+    from yomori.models import Kanji
+
+    run = Run(mode="B", model="gpt-6-astra", report={})
+    session.add_all([run, Kanji(char="叩", status="임시")])
+    session.commit()
+    meaning = Task(kind="kanji_meaning", input={"kanji": [{"char": "叩", "korean": [], "words": []}]},
+                   target={"kanji": ["叩"]}, status="진행 중", origin="넣기", run=run)
+    session.add(meaning)
+    session.commit()
+    HANDLERS["kanji_meaning"].apply(session, meaning, {"meanings": [{"char": "叩", "meaning": "뜻", "unsure": False}]})
+    session.commit()
+    queued, = readings_tasks(session)
+    assert (queued.run_id, queued.mode) == (run.id, "B")
+    claimed = queue.claim(session, get_settings(), utc_now(), ["kanji_readings"])["task"]
+    assert (claimed["id"], claimed["model"]) == (queued.id, "gpt-6-astra")
+
+
+def test_worker_keeps_going_when_a_run_model_fails(session, client, post, hermes, monkeypatch):
+    # 넣기가 정한 모델이 틀리면 Hermes가 0이 아닌 코드로 끝난다. 작업꾼은 내려가지 않고 그 넣기의 작업을 실패로 굳힌다
+    monkeypatch.setenv("FAKE_HERMES", "exit")
+    word = word_with_glosses(session, "내일 아침", "명조")
+    run = Run(mode="v2", model="gpt-5.5x", report={})
+    session.add(run)
+    session.commit()
+    task = merge_task(session, word, run=run)
+    done, lines = run_worker(post, hermes)
+    assert done == 3 and lines[-1] == "받을 작업이 없다(empty)"
+    session.expire_all()
+    assert (task.status, task.attempts, task.model) == ("실패", 3, "gpt-5.5x")

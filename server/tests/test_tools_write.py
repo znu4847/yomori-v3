@@ -167,3 +167,20 @@ def test_target_outside_card_rejected(setup, session):
     assert example["ok"] is False
     assert count(session, Fix) == count(session, WordRelation) == count(session, Example) == 0
     assert count(session, ToolCall) == 3
+
+
+def test_card_agent_may_call_past_sixty_and_stops_at_its_own_limit(setup, session):
+    # B-2는 단어마다 예문을 셋 넣는다. 단어 9개인 카드가 61번을 불렀다. 카드당 에이전트의 위는 150이다
+    from yomori.tools import TOOL_CALL_LIMIT, call_limit
+
+    client, agent, _ = setup
+    assert (call_limit("card_agent"), call_limit("check_words")) == (150, TOOL_CALL_LIMIT)
+    session.add_all([ToolCall(task_id=agent.id, tool="read_card", arguments={}, ok=True) for _ in range(TOOL_CALL_LIMIT)])
+    session.commit()
+    assert call(client, "read_card", task_id=agent.id).status_code == 200
+    session.add_all([ToolCall(task_id=agent.id, tool="read_card", arguments={}, ok=True) for _ in range(150 - 61)])
+    session.commit()
+    response = call(client, "read_card", task_id=agent.id)
+    assert response.status_code == 429
+    session.expire_all()
+    assert agent.status == "실패" and agent.reason == "도구 호출이 150번을 넘었다"

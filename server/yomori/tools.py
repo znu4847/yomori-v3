@@ -1,7 +1,7 @@
 """v3: 에이전트가 MCP로 부르는 도구의 본체. 주소는 `yomori/api/tools.py`, MCP 층은 `yomori/mcp/`에 있다.
 
 도구는 모두 작업 하나(`task_id`) 안에서 불린다. 진행 중인 작업이 아니면 아무것도 쓰지 않고 409다.
-부를 때마다 `tool_call`에 한 줄을 남기고, 한 작업의 호출이 `TOOL_CALL_LIMIT`번을 넘으면 그 작업을 실패로 닫는다.
+부를 때마다 `tool_call`에 한 줄을 남기고, 한 작업의 호출이 `call_limit`번(60, B의 `card_agent`는 150)을 넘으면 그 작업을 실패로 닫는다.
 거절(인자가 틀렸다, 그런 단어가 없다)은 예외가 아니라 `ok: false`와 이유로 돌려준다. 에이전트가 읽고 고칠 수 있게다.
 
 에이전트에게 내가 적은 값(표기, 읽기, 뜻)을 바꾸는 도구는 주지 않는다.
@@ -29,9 +29,20 @@ from yomori.jmdict.pos import pos_names
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji as lookup_kanji_entries
 from yomori.models import Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordRelation
 
-# 카드 한 장(작업 하나)에 도구를 부를 수 있는 위. 넘으면 그 작업은 실패로 끝난다.
+# 작업 하나에 도구를 부를 수 있는 위. 넘으면 그 작업은 실패로 끝난다.
 TOOL_CALL_LIMIT = 60
 TOO_MANY_CALLS = f"도구 호출이 {TOOL_CALL_LIMIT}번을 넘었다"
+# B의 카드당 에이전트는 B-2부터 단어마다 예문을 셋 넣는다(add_example만 단어마다 세 번). 단어 9개인 카드가
+# 61번을 불러 60에 걸렸다(2026-12-08 실험실). 단어마다 7번쯤이라 단어 20개 안팎까지 들게 150이다.
+TOOL_CALL_LIMITS = {"card_agent": 150}
+
+
+def call_limit(kind: str) -> int:
+    return TOOL_CALL_LIMITS.get(kind, TOOL_CALL_LIMIT)
+
+
+def too_many_calls(kind: str) -> str:
+    return f"도구 호출이 {call_limit(kind)}번을 넘었다"
 # 도구를 부를 수 있는 작업의 방식. v2의 작업은 도구를 쓰지 않는다.
 AGENT_TOOL_MODES = ("A", "B")
 # 사전의 영어 뜻은 항목마다 이만큼까지 싣는다
@@ -139,11 +150,12 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
     counted = select(func.count()).select_from(ToolCall).where(ToolCall.task_id == task_id)
     if task.claimed_at is not None:
         counted = counted.where(ToolCall.created_at >= task.claimed_at)
-    if session.scalar(counted) >= TOOL_CALL_LIMIT:
-        record_call(session, task_id, name, arguments, False, TOO_MANY_CALLS)
-        settle(session, task, "실패", utc_now(), TOO_MANY_CALLS)
+    if session.scalar(counted) >= call_limit(task.kind):
+        reason = too_many_calls(task.kind)
+        record_call(session, task_id, name, arguments, False, reason)
+        settle(session, task, "실패", utc_now(), reason)
         session.commit()
-        return failure(429, "too_many_calls", TOO_MANY_CALLS)
+        return failure(429, "too_many_calls", reason)
     if entry.kinds is not None and task.kind not in entry.kinds:
         record_call(session, task_id, name, arguments, False, "이 작업에서는 부를 수 없는 도구다")
         session.commit()

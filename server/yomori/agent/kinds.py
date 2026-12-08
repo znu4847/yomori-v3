@@ -229,7 +229,7 @@ def apply_kanji_meaning(session: Session, task: Task, output: Any) -> None:
         if answer["unsure"]:
             review.suspect(session, kanji, "뜻", review.MEANING_UNSURE, found_by="에이전트")
     # 뜻이 생긴 임시 한자에 이어서 음훈을 올린다. 설정이 꺼져 있으면 올리지 않는다(35).
-    queue_after_meaning(session, filled, task.origin)
+    queue_after_meaning(session, filled, task.origin, task.run_id)
 
 
 # 자기 파일에 둔 종류. 위의 도우미를 쓰므로 여기서 가져온다.

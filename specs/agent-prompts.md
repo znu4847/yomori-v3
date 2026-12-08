@@ -1645,7 +1645,7 @@ v3 방식 B다. 넣기에서 방식을 B로 고르면(`POST /api/imports`의 `{"
 - set_reading_type(word_id, kanji, type): unknown_kanji에 있는 한자의 읽기 종류를 정한다. type은 음독, 훈독, 특 가운데 하나다.
 - add_relation(word_a, word_b, kind, note): 카드의 단어(word_a)와 단어장의 단어(word_b)를 잇는다. kind는 동의, 유의, 반의 가운데 하나다.
 - add_example(word_id, sentence, reading, korean, unsure): 예문을 넣는다. 서버가 check_example과 같은 검사를 하고, 단어마다 셋까지 받는다.
-도구가 ok false로 거절하면 message를 읽고 고쳐서 다시 하거나 그 일을 그만둔다. 같은 호출을 그대로 되풀이하지 않는다. 도구 호출은 한 카드에 60번까지다.
+도구가 ok false로 거절하면 message를 읽고 고쳐서 다시 하거나 그 일을 그만둔다. 같은 호출을 그대로 되풀이하지 않는다. 도구 호출은 한 카드에 150번까지다.
 
 할 것
 - 카드의 단어를 하나도 건너뛰지 않고 본다.
@@ -1673,7 +1673,7 @@ v3 방식 B다. 넣기에서 방식을 B로 고르면(`POST /api/imports`의 `{"
 서버가 하는 일
 
 - 넣을 것이 없다. 고칠 후보, 읽기 종류, 관련어, 예문은 도구를 부를 때 이미 들어갔다. 보고는 작업의 `output`에 남는다
-- 도구 호출이 60번을 넘으면 서버가 작업을 실패로 끊는다(`TOOL_CALL_LIMIT`). 그때까지 올린 것은 남는다
+- 도구 호출이 150번을 넘으면 서버가 작업을 실패로 끊는다(`TOOL_CALL_LIMITS`). 그때까지 올린 것은 남는다. `B-1`까지는 60번이었다. 예문을 셋 넣게 바꾸자 단어 9개인 카드가 61번을 불러 걸려서 올렸다(2026-12-08)
 - 끝나면 카드의 단어의 `agent_done`을 켠다. 다른 작업이 붙잡고 있는 단어는 그 작업이 끝날 때 켠다
 
 ## 방식 A (v3)
@@ -1684,7 +1684,7 @@ v3의 방식 A는 v2의 작업 큐를 그대로 두고, `check_words`, `relate`,
 - 호출: `hermes -p yomori -z <글> -m <모델> --provider <provider> -t mcp-yomori-a --ignore-rules --usage-file <파일>`. MCP 서버 `yomori-a`는 프로필 `yomori`에만 등록되어 있고, Hermes는 그 도구를 도구 모음 `mcp-yomori-a`로 싣는다. 추론의 세기는 v2와 같다
 - 큐가 작업을 내줄 때 `mode`를 함께 주고, 작업에 지시문의 판(`prompt_version`)을 적는다. A의 세 종류는 `A-1`, 그 밖은 `v2`다
 - 코드의 사본은 `server/yomori/agent/tool_prompts.py`에 있고 시험(`test_agent_prompts.py`)이 이 절과 글자까지 같은지 본다
-- 한 작업의 도구 호출이 60번을 넘으면 서버가 그 작업을 실패로 닫는다(`yomori/tools.py`의 `TOOL_CALL_LIMIT`)
+- 한 작업의 도구 호출이 60번을 넘으면 서버가 그 작업을 실패로 닫는다(`yomori/tools.py`의 `TOOL_CALL_LIMIT`). B의 `card_agent`는 150번이다
 
 ### 도구 머리글
 

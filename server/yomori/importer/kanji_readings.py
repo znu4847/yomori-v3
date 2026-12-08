@@ -163,10 +163,12 @@ def readings_batches(rows: list[dict[str, Any]], size: int = KANJI_READINGS_BATC
     return [{"kanji": list(group)} for group in batched(rows, size)]
 
 
-def make_tasks(rows: list[dict[str, Any]], size: int = KANJI_READINGS_BATCH, origin: str = "넣기") -> list[Task]:
+def make_tasks(
+    rows: list[dict[str, Any]], size: int = KANJI_READINGS_BATCH, origin: str = "넣기", run_id: int | None = None,
+) -> list[Task]:
     return [
         Task(kind=KIND, input=payload, target={"kanji": [row["char"] for row in payload["kanji"]]},
-             status="대기", origin=origin)
+             status="대기", origin=origin, run_id=run_id)
         for payload in readings_batches(rows, size)
     ]
 
@@ -184,11 +186,12 @@ def load_dictionary(chars: list[str]) -> dict[str, KanjiEntry] | None:
         return lookup_kanji(chars, connection)
 
 
-def queue_after_meaning(session: Session, chars: list[str], origin: str) -> None:
+def queue_after_meaning(session: Session, chars: list[str], origin: str, run_id: int | None = None) -> None:
     """`kanji_meaning`이 뜻을 넣은 임시 한자에 이어서 음훈을 채운다. 설정이 꺼져 있으면 하지 않는다.
 
     상용한자표에 있는 한자는 바로 채우고, 나머지는 한자 사전에 후보가 있으면 `kanji_readings`로 올린다.
     `origin`은 뜻 작업의 것을 따른다. 화면 입력의 단계는 아니어서 그 입력(`intake`)에 묶지 않는다(예문과 같다).
+    `run_id`도 뜻 작업의 것이다. 넣기에서 온 음훈 작업은 그 넣기의 것이라 넣기의 모델로 돌고 그 넣기의 숫자에 든다(v3 실험실).
     """
     if not chars or not get_settings().provisional_readings:
         return
@@ -202,7 +205,7 @@ def queue_after_meaning(session: Session, chars: list[str], origin: str) -> None
     dictionary = load_dictionary([row.char for row in kanji])
     if dictionary is None:
         return
-    session.add_all(make_tasks(readings_rows(session, kanji, dictionary), origin=origin))
+    session.add_all(make_tasks(readings_rows(session, kanji, dictionary), origin=origin, run_id=run_id))
 
 
 def estimate_tokens(tasks: int, kanji: int) -> int:

@@ -77,7 +77,7 @@ export function progressText(run: ExperimentRun): string {
 
 // 새 넣기를 막는 까닭. 넣기의 결과를 시각 구간으로 가르므로 앞 넣기가 남아 있으면 넣지 않는다(서버도 409)
 export function blockedBy(runs: ExperimentRun[]): string | null {
-  const running = runs.find((run) => run.finished_at === null && !run.error);
+  const running = runs.find((run) => run.finished_at === null);
   return running
     ? `넣기 ${runLabel(running)}가 돌고 있다(남은 작업 ${running.active_tasks}개). 끝난 뒤에 넣는다`
     : null;

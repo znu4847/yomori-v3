@@ -194,10 +194,13 @@ def handle(
         except ValueError:
             reason = "답이 JSON이 아니다: " + " ".join(run.stdout.split())[:200]
     if reason is not None:
+        # v3 실험실: 넣기가 정한 모델이 틀렸으면(Hermes가 2로 끝난다) 그 넣기의 작업만 실패로 굳으면 된다.
+        # 작업꾼이 잇달아 세 번으로 내려가면 그 넣기가 대기로 남아 실험실이 다음 넣기를 받지 못한다.
+        answered = run.returncode == 0 or bool(task.get("model"))
         status, body = deliver(
             post, f"{task_id}/fail", {"reason": reason, "tokens": run.tokens, "retry": True, "model": used_model}, wait,
         )
-        return f"{label} 실패({body.get('status', status)}): {reason}", run.returncode == 0
+        return f"{label} 실패({body.get('status', status)}): {reason}", answered
 
     status, body = deliver(post, f"{task_id}/result", {"output": output, "tokens": run.tokens, "model": used_model}, wait)
     if status == 200:

@@ -26,7 +26,7 @@ INSTRUCTION = f"""\
 - set_reading_type(word_id, kanji, type): unknown_kanji에 있는 한자의 읽기 종류를 정한다. type은 음독, 훈독, 특 가운데 하나다.
 - add_relation(word_a, word_b, kind, note): 카드의 단어(word_a)와 단어장의 단어(word_b)를 잇는다. kind는 동의, 유의, 반의 가운데 하나다.
 - add_example(word_id, sentence, reading, korean, unsure): 예문을 넣는다. 서버가 check_example과 같은 검사를 하고, 단어마다 셋까지 받는다.
-도구가 ok false로 거절하면 message를 읽고 고쳐서 다시 하거나 그 일을 그만둔다. 같은 호출을 그대로 되풀이하지 않는다. 도구 호출은 한 카드에 60번까지다.
+도구가 ok false로 거절하면 message를 읽고 고쳐서 다시 하거나 그 일을 그만둔다. 같은 호출을 그대로 되풀이하지 않는다. 도구 호출은 한 카드에 150번까지다.
 
 할 것
 - 카드의 단어를 하나도 건너뛰지 않고 본다.
