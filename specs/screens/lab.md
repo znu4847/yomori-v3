@@ -4,7 +4,7 @@ project: yomori
 status: draft
 ---
 
-[yomori 화면 정의](../screens.md)의 "따로 열리는 화면"이다. v3 실험실의 허브가 보인다. 그림이 없다. 주소는 [yomori API](../api.md)의 "실험실 허브"다. 표와 판정의 모양은 [에이전트 페이지](agent.md)와 같다.
+[yomori 화면 정의](../screens.md)의 "따로 선 페이지"다. v3 실험실의 허브가 보인다. 그림이 없다. 주소는 [yomori API](../api.md)의 "실험실 허브"다. 표와 판정의 모양은 [에이전트 페이지](agent.md)와 같다.
 
 ## 목적
 
