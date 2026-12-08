@@ -1102,6 +1102,7 @@ hermes -z "<글>" -m <모델> --provider openai-api -t todo --ignore-rules --usa
 - 띄울 때 hermes를 찾지 못하면 작업을 받지 않고 끝난다
 - `--kinds check_words,merge_glosses`는 그 종류만 받고, `--max-tasks 10`은 열 개를 하고 내려가고, `--until-empty`는 받을 것이 없으면 내려간다. 서버의 주소는 `--server`(기본은 `YOMORI_HOST`, `YOMORI_PORT`), hermes의 자리는 `--hermes`(`YOMORI_HERMES_BIN`)로 준다
 - 작업 하나에 한 줄을 표준 출력에 적는다. 파일로 남기지 않는다
+- v3: MCP 서버의 도구를 쓰는 작업(방식 A의 도구 종류, 방식 B의 `card_agent`)은 프로필 `yomori`(`-p yomori`)로 부르고 `-t`에 그 방식의 MCP 서버(`yomori-a`, `yomori-b`)를 준다. `YOMORI_MCP_SERVER`를 주면 그 등록 이름을 대신 쓴다. 비교 실험(`tools/experiment`)의 작업꾼이 실험 서버(8752, 8753)를 가리키는 `yomori-exp-a`, `yomori-exp-b`를 쓸 때다. 작업꾼 하나는 한 방식의 서버만 받으므로 이름 하나면 된다
 
 Hermes가 세 주소를 직접 부르는 방식은 쓰지 않는다. 2026-11-29에 둘 다 돌려 보았다(`changes/archive/01-hermes-spike`). 직접 부르면 같은 `write_gloss` 하나에 토큰이 네 배쯤 들고, 쓴 토큰을 Hermes가 스스로 알 수 없어 `tokens`를 채우지 못하고, Hermes에 터미널을 열어 주거나 다른 프로젝트와 함께 쓰는 설정에 도구를 등록해야 한다.
 
