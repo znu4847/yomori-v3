@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -6,7 +7,8 @@ import type { ExperimentRun, Sample } from "../api/experiment";
 import { viewOf } from "../state/view";
 import { AgentLayout, CompareTable, ImportForm, SampleList } from "./AgentPage";
 import {
-  anyRunning, chosenRun, compareCells, duration, fileProblem, judgedCount, progressText, rate, tokens, withVerdict,
+  anyRunning, blockedBy, chosenRun, compareCells, duration, fileProblem, judgedCount, progressText, rate, tokens,
+  withVerdict,
 } from "./agentPage";
 
 function render(node: ReactNode) {
@@ -16,7 +18,7 @@ function render(node: ReactNode) {
 
 const run = (fields: Partial<ExperimentRun> = {}): ExperimentRun => ({
   run_id: 3, mode: "A", started_at: "2026-12-08T20:00:00+09:00", finished_at: "2026-12-08T20:30:30+09:00",
-  cards: 20, tokens: 1_234_567, seconds: 1830, tool_calls: 512, tool_refused: 9, fixes: 13, examples: 120,
+  active_tasks: 0, error: null, cards: 20, tokens: 1_234_567, seconds: 1830, tool_calls: 512, tool_refused: 9, fixes: 13, examples: 120,
   examples_rejected: 7, relations: 44, judged: { fix: [9, 13], relation: [0, 0], example: [2, 3] }, ...fields,
 });
 
@@ -61,12 +63,14 @@ describe("글 만들기", () => {
     expect(fileProblem("카드.txt")).toBeNull();
     expect(fileProblem("카드.pdf")).toBe(".md나 .txt 파일만 넣는다");
   });
-  it("넣기의 진행", () => {
-    const started = { id: 4, started_at: "2026-12-08T20:00:00+09:00", tokens: 0, report: {} };
-    const now = Date.parse("2026-12-08T20:03:05+09:00");
-    expect(progressText({ ...started, finished_at: null, queued_tasks: 12 }, now)).toBe("남은 작업 12개 · 3분 05초");
-    expect(progressText({ ...started, finished_at: "2026-12-08T20:00:59+09:00", queued_tasks: 0 }, now)).toBe("끝남 · 59초");
-    expect(progressText({ ...started, finished_at: null, queued_tasks: 0, report: { error: "사전이 없다" } })).toBe("오류: 사전이 없다");
+  it("넣기의 진행. 예문까지 모든 작업이 끝나야 끝남이다(서버의 finished_at)", () => {
+    expect(progressText(run({ finished_at: null, active_tasks: 12, seconds: 185 }))).toBe("남은 작업 12개 · 3분 05초");
+    expect(progressText(run({ seconds: 59 }))).toBe("끝남 · 59초");
+    expect(progressText(run({ error: "사전이 없다" }))).toBe("오류: 사전이 없다");
+  });
+  it("앞 넣기가 남아 있으면 새 넣기를 막는다", () => {
+    expect(blockedBy([run({ run_id: 5 }), run({ run_id: 4, finished_at: null })])).toBe("넣기 #4 A가 끝난 뒤에 넣는다");
+    expect(blockedBy([run()])).toBeNull();
   });
   it("비교 표의 칸", () => {
     const cells = Object.fromEntries(compareCells(run()).map((cell) => [cell.key, cell.value]));
@@ -106,7 +110,7 @@ describe("AgentPage", () => {
 
   it("renders three sections", () => {
     const html = render(<AgentLayout
-      importer={<ImportForm file={null} mode="A" busy={false} error={null} progress={null}
+      importer={<ImportForm file={null} mode="A" busy={false} blocked={null} error={null} progress={null}
         onFile={() => {}} onMode={() => {}} onStart={() => {}} />}
       compare={<CompareTable runs={[run({ run_id: 5, mode: "B" }), run()]} />}
       judge={<SampleList sample={sample} pending={null} error={null} onJudge={() => {}} />}
@@ -122,7 +126,7 @@ describe("AgentPage", () => {
   });
 
   it("가져오기: 방식 단추와 파일이 없을 때의 단추", () => {
-    const html = render(<ImportForm file={null} mode="B" busy={false} error={null} progress={null}
+    const html = render(<ImportForm file={null} mode="B" busy={false} blocked={null} error={null} progress={null}
       onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(html).toContain("aria-pressed=\"true\"");
     expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
@@ -131,12 +135,32 @@ describe("AgentPage", () => {
   });
 
   it("가져오기: 진행 중인 넣기와 오류", () => {
-    const html = render(<ImportForm file={null} mode="A" busy={false} error="파일에 카드가 없다"
+    const html = render(<ImportForm file={null} mode="A" busy={false} blocked={null} error="파일에 카드가 없다"
       progress={{ label: "#4 A", text: "남은 작업 12개 · 3분 05초" }}
       onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(html).toContain("#4 A");
     expect(html).toContain("남은 작업 12개");
     expect(html).toContain("role=\"alert\"");
+  });
+
+  it("가져오기: 앞 넣기가 도는 동안은 파일을 골라도 분석 시작이 꺼진다", () => {
+    const file = new File(["## 明 밝을 명"], "0001.md");
+    const html = render(<ImportForm file={file} mode="A" busy={false} blocked="넣기 #4 A가 끝난 뒤에 넣는다"
+      error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
+    expect(html).toContain("넣기 #4 A가 끝난 뒤에 넣는다");
+    const open = render(<ImportForm file={file} mode="A" busy={false} blocked={null}
+      error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
+    expect(open).not.toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
+  });
+
+  it("긴 서버 글은 375px에서 넘치지 않고 줄을 바꾼다", () => {
+    const css = readFileSync(new URL("../styles/agent.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const name of ["agent-error", "agent-hint"]) {
+      const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+        .filter(([, selector]) => selector.split(",").some((part) => part.trim() === "." + name));
+      expect(rules.some(([, , body]) => /overflow-wrap:\s*anywhere/.test(body))).toBe(true);
+    }
   });
 
   it("비교: 넣기가 없으면 한 줄", () => {

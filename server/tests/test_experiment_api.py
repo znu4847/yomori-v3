@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from test_admin import BACKEND_OPTIONS
 from test_import_run import notes, write  # noqa: F401  (fixture)
@@ -254,3 +254,86 @@ def test_judgment_rejects_bad_body(session, client):
     assert client.post("/api/experiment/judgments", json={**body, "run_id": 99}).status_code == 404
     assert client.post("/api/experiment/judgments", json={**body, "target_id": 999}).status_code == 404
     assert session.scalars(select(Judgment)).first() is None
+
+
+# 리뷰에서 나온 것(07b)
+
+def test_run_is_finished_only_when_background_tasks_are_done(session, client):
+    # close_finished_runs는 예문(뒤에서 도는 종류)을 기다리지 않고 끝을 채운다. 실험은 예문까지 기다린다.
+    started = utc_now() - timedelta(minutes=30)
+    run = make_run(session, "v2", started_at=started, finished_at=started + timedelta(seconds=60))
+    check = Task(kind="check_words", input={}, origin="넣기", run=run, status="끝남",
+                 finished_at=started + timedelta(seconds=60))
+    example = Task(kind="example", input={"words": []}, origin="넣기", run=run, status="대기")
+    session.add_all([check, example])
+    session.commit()
+    summary, = client.get("/api/experiment/runs").json()["runs"]
+    assert summary["finished_at"] is None and summary["active_tasks"] == 1
+    assert summary["seconds"] >= 29 * 60
+    assert client.get(f"/api/experiment/runs/{run.id}/sample").json()["finished"] is False
+
+    # 끝난 때는 그 넣기의 작업이 끝난 가장 늦은 때다
+    example.status, example.finished_at = "끝남", started + timedelta(seconds=300)
+    session.commit()
+    summary, = client.get("/api/experiment/runs").json()["runs"]
+    assert summary["active_tasks"] == 0 and summary["seconds"] == 300
+    assert summary["finished_at"] == (started + timedelta(seconds=300)).astimezone().isoformat(timespec="seconds")
+    assert client.get(f"/api/experiment/runs/{run.id}/sample").json()["finished"] is True
+
+
+def test_run_error_is_shown(session, client):
+    run = Run(mode="A", report={"error": "사전이 없다"})
+    session.add(run)
+    session.commit()
+    summary, = client.get("/api/experiment/runs").json()["runs"]
+    assert summary["error"] == "사전이 없다" and summary["finished_at"] is not None and summary["cards"] == 0
+
+
+def test_import_is_409_while_a_run_has_active_tasks(session, notes, client):
+    # 같은 단어장에 두 번째 넣기를 하면 앞 넣기의 결과(시각 구간으로 가른다)를 빼앗는다
+    run = make_run(session, "A")
+    session.add(Task(kind="example", input={}, origin="넣기", run=run, status="진행 중"))
+    session.commit()
+    response = upload(client, "0001.md", CARD, "B")
+    assert response.status_code == 409 and response.json()["code"] == "conflict"
+    assert f"#{run.id}" in response.json()["message"]
+    assert list(notes.iterdir()) == []
+    write(notes, "0001.md", CARD)
+    assert client.post("/api/imports", json={"mode": "A"}).status_code == 409
+    assert session.scalar(select(func.count()).select_from(Run)) == 1
+
+
+def test_judged_counts_only_targets_in_the_runs_window(session, client):
+    first = make_run(session, "v2", started_at=utc_now() - timedelta(hours=2))
+    second = make_run(session, "A", started_at=utc_now() - timedelta(hours=1))
+    mine = results(session, first, relations=2)
+    later = results(session, second, relations=1)
+    session.add_all([
+        Judgment(run_id=first.id, target="relation", target_id=mine["relation"][0], verdict="맞음"),
+        # 앞 넣기에서 판정했지만 지금은 뒤 넣기의 구간에 드는 관련어
+        Judgment(run_id=first.id, target="relation", target_id=later["relation"][0], verdict="틀림"),
+    ])
+    session.commit()
+    runs = {run["run_id"]: run for run in client.get("/api/experiment/runs").json()["runs"]}
+    assert runs[first.id]["judged"]["relation"] == [1, 1]
+
+
+def test_upload_runs_the_import_off_the_event_loop(session, notes, client, monkeypatch):
+    # run_import는 오래 걸린다. 이벤트 루프에서 부르면 그동안 도구 호출(/api/tools/*)도 멈춘다.
+    import asyncio
+
+    import yomori.api.experiment as api
+    seen = {}
+    real = api.run_import
+
+    def spy(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            seen["loop"] = True
+        except RuntimeError:
+            seen["loop"] = False
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(api, "run_import", spy)
+    assert upload(client, "0001.md", CARD, "A").status_code == 200
+    assert seen == {"loop": False}

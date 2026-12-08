@@ -5,10 +5,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from yomori import experiment, values
-from yomori.api.imports import error, import_lock, summary
+from yomori.api.imports import busy_error, error, import_lock, summary
 from yomori.config import get_settings
 from yomori.db import get_session
 from yomori.importer.run import ImportUnavailable, run_import
@@ -35,9 +36,16 @@ async def upload_import(
         name, text = experiment.card_text(upload.filename, await upload.read())
     except experiment.UploadError as exc:
         return error(400, exc.code, str(exc))
+    # 파일 쓰기와 넣기는 오래 걸리고 막는 일이다. 이벤트 루프에서 하면 그동안 도구 호출(/api/tools/*)도 멈춘다.
+    return await run_in_threadpool(start_upload, session, name, text, mode)
+
+
+def start_upload(session: Session, name: str, text: str, mode: str) -> dict[str, Any] | JSONResponse:
     if not import_lock.acquire(blocking=False):
         return error(409, "conflict", "이미 넣기가 진행 중이다")
     try:
+        if (busy := busy_error(session)) is not None:
+            return busy
         settings = get_settings()
         if not settings.notes_dir.is_dir():
             return error(409, "conflict", f"노트 폴더가 없다: {settings.notes_dir}")

@@ -16,11 +16,13 @@ from sqlalchemy.orm import Session
 from yomori.agent.example import by_ref, judge
 from yomori.db import utc_now
 from yomori.importer.parse import Notes, read_card_file
+from yomori.importer.tasks import ACTIVE_STATUSES
 from yomori.models import Example, Fix, Judgment, Kanji, Run, Task, ToolCall, Word, WordRelation
 
 SAMPLE_SIZE = 10
 TARGETS = ("fix", "relation", "example")
 UPLOAD_SUFFIXES = (".md", ".txt")
+TARGET_MODELS = {"fix": Fix, "relation": WordRelation, "example": Example}
 
 
 class UploadError(ValueError):
@@ -95,28 +97,61 @@ def rejected_examples(session: Session, run: Run) -> int:
     return total
 
 
-def judged(session: Session, run: Run) -> dict[str, list[int]]:
+def judged(session: Session, run: Run, queries: dict[str, Any]) -> dict[str, list[int]]:
+    """대상마다 [맞음, 판정한 수]. 지금 그 넣기의 구간에 드는 대상의 판정만 센다."""
     tally = {target: [0, 0] for target in TARGETS}
-    rows = session.execute(
-        select(Judgment.target, Judgment.verdict, func.count()).where(Judgment.run_id == run.id)
-        .group_by(Judgment.target, Judgment.verdict)
-    )
-    for target, verdict, number in rows:
-        tally[target][1] += number
-        if verdict == "맞음":
-            tally[target][0] += number
+    for target, query in queries.items():
+        ids = query.with_only_columns(TARGET_MODELS[target].id).subquery()
+        rows = session.execute(
+            select(Judgment.verdict, func.count())
+            .where(Judgment.run_id == run.id, Judgment.target == target, Judgment.target_id.in_(select(ids)))
+            .group_by(Judgment.verdict)
+        )
+        for verdict, number in rows:
+            tally[target][1] += number
+            if verdict == "맞음":
+                tally[target][0] += number
     return tally
+
+
+def active_tasks(session: Session, run: Run) -> int:
+    """그 넣기의 작업 가운데 대기와 진행 중인 것. 뒤에서 도는 종류(예문 등)도 센다."""
+    return session.scalar(select(func.count()).select_from(Task).where(
+        Task.run_id == run.id, Task.status.in_(ACTIVE_STATUSES),
+    )) or 0
+
+
+def ended_at(session: Session, run: Run) -> datetime | None:
+    """실험에서 넣기가 끝난 때. 예문까지 그 넣기의 작업이 모두 끝났을 때만 있고, 작업이 끝난 가장 늦은 때다.
+
+    `run.finished_at`은 뒤에서 도는 종류를 기다리지 않고 채워지므로(`close_finished_runs`) 쓰지 않는다.
+    작업이 없는 넣기는 `run.finished_at`(오류로 멈춘 넣기는 비어 있으니 시작한 때)이다.
+    """
+    if run.report is None or active_tasks(session, run):
+        return None
+    last = session.scalar(select(func.max(Task.finished_at)).where(Task.run_id == run.id))
+    return last or run.finished_at or run.started_at
+
+
+def busy_run(session: Session) -> Run | None:
+    """아직 작업이 남은 넣기. 있으면 새 넣기를 받지 않는다. 결과를 시각 구간으로 가르므로 겹치면 섞인다."""
+    return session.scalar(
+        select(Run).join(Task, Task.run_id == Run.id).where(Task.status.in_(ACTIVE_STATUSES))
+        .order_by(Run.id).limit(1)
+    )
 
 
 def summarize(session: Session, run: Run) -> dict[str, Any]:
     calls = select(ToolCall.ok).join(Task, ToolCall.task_id == Task.id).where(Task.run_id == run.id).subquery()
     tool_calls = session.scalar(select(func.count()).select_from(calls)) or 0
     tool_refused = session.scalar(select(func.count()).select_from(calls).where(calls.c.ok.is_(False))) or 0
-    end = run.finished_at or utc_now()
+    finished = ended_at(session, run)
+    end = finished or utc_now()
     queries = result_queries(session, run)
     return {
         "run_id": run.id, "mode": run.mode,
-        "started_at": local_time(run.started_at), "finished_at": local_time(run.finished_at),
+        "started_at": local_time(run.started_at), "finished_at": local_time(finished),
+        "active_tasks": active_tasks(session, run), "error": (run.report or {}).get("error"),
         "cards": card_count(run), "tokens": run.tokens,
         "seconds": max(0, int((end - run.started_at).total_seconds())),
         "tool_calls": tool_calls, "tool_refused": tool_refused,
@@ -124,7 +159,7 @@ def summarize(session: Session, run: Run) -> dict[str, Any]:
         "examples": count(session, queries["example"]),
         "examples_rejected": rejected_examples(session, run),
         "relations": count(session, queries["relation"]),
-        "judged": judged(session, run),
+        "judged": judged(session, run, queries),
     }
 
 
@@ -180,12 +215,10 @@ def sample(session: Session, run: Run) -> dict[str, Any]:
     for target, items in rows.items():
         for item in items:
             item["verdict"] = verdicts.get((target, item["target_id"]))
-    return {"run_id": run.id, "mode": run.mode, "finished": run.finished_at is not None, **rows}
+    return {"run_id": run.id, "mode": run.mode, "finished": ended_at(session, run) is not None, **rows}
 
 
 # 판정
-
-TARGET_MODELS = {"fix": Fix, "relation": WordRelation, "example": Example}
 
 
 def save_judgment(session: Session, run_id: int, target: str, target_id: int, verdict: str) -> Judgment | None:
