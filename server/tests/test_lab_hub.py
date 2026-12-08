@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_experiment_api import CARD
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from yomori import lab

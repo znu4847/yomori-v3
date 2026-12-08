@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from yomori import values
 from yomori.config import get_settings

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from yomori.agent import kinds, queue
 from yomori.agent.tokens import day_start
 from yomori.main import create_app
@@ -149,9 +149,7 @@ def test_result_applies_once_and_closes_run(session, client, clock):
 
 def test_wrong_shape_three_times_fails(session, client):
     word = word_with_glosses(session, "내일 아침", "명조")
-    intake = Intake(surface="明朝", status="진행 중", in_dict=True, word=word)
-    session.add(intake)
-    task = merge_task(session, word, origin="화면 입력", intake=intake)
+    task = merge_task(session, word)
     bad_outputs = [
         {"result": "merged", "glosses": ["내일 아침"]},
         {"result": "merged", "glosses": ["다음 날 아침"], "note": ""},
@@ -165,11 +163,9 @@ def test_wrong_shape_three_times_fails(session, client):
         assert (task.attempts, task.status) == (attempt, "대기" if attempt < 3 else "실패")
     assert client.post(f"/api/agent/tasks/{task.id}/result", json={"output": MERGED}).status_code == 409
     assert task.reason.startswith("출력의 모양이 맞지 않는다. conflict이면") and task.finished_at is not None
-    # 뜻은 그대로이고, 실패한 시도의 토큰도 센다. 화면 입력은 불가가 되고, 그 줄을 다시 시도하거나 닫을 때까지 단어는 처리 중이다.
+    # 뜻은 그대로이고, 실패한 시도의 토큰도 센다.
     assert [g.gloss for g in session.scalars(select(WordGloss).order_by(WordGloss.position))] == ["내일 아침", "명조"]
     assert client.get("/api/status").json()["tokens_today"] == 30
-    assert (word.agent_done, intake.status) == (False, "불가")
-    assert intake.reason == "처리하다가 오류가 났다. 단어는 저장되어 있다"
     assert claim(client)["reason"] == "empty"
 
 

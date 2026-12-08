@@ -499,11 +499,10 @@ def test_example_never_makes_a_word_processing(session, client):
     session.commit()
     task, = example_tasks(session)
     assert task.target == {"word": [kanan.id]} and (task.origin, task.run_id, task.intake_id) == ("넣기", None, None)
-    # 예문이 대기 중이어도 단어는 처리가 끝난 것이다. 화면에 처리 중으로 보이지 않고 퀴즈와 주사위에 나온다.
+    # 예문이 대기 중이어도 단어는 처리가 끝난 것이다. 화면에 처리 중으로 보이지 않는다.
     assert kanan.agent_done
     detail = client.get(f"/api/words/{kanan.id}").json()
     assert detail["processing"] is None and detail["examples"] == []
-    assert client.get("/api/random", params={"kind": "word"}).json()["id"] == kanan.id
 
     # 다른 작업이 끝나면 예문이 대기 중이어도 `agent_done`이 켜진다.
     kanan.agent_done = False
@@ -543,42 +542,6 @@ def test_example_result_does_not_finish_a_word_that_is_still_processing(session,
     session.expire_all()
     assert failing.status == "실패" and not third.agent_done
 
-
-def test_quiz_takes_words_whose_example_is_waiting(session, client):
-    from yomori.models import Kanji, WordKanji
-
-    char = Kanji(char="勘", status="등록", meaning="헤아릴 감")
-    session.add(char)
-    words = [
-        word_with_glosses(session, gloss, surface=surface, reading=reading, agent_done=True)
-        for surface, reading, gloss in (("勘案", "かんあん", "감안"), ("勘定", "かんじょう", "계산"), ("勘弁", "かんべん", "용서"), ("勘違い", "かんちがい", "착각"))
-    ]
-    session.add_all(WordKanji(word=word, kanji=char, position=1) for word in words)
-    session.commit()
-    assert enqueue_examples(session, words) == 1
-    session.commit()
-    quiz = client.post("/api/quiz", json={"type": "meaning"})
-    assert quiz.status_code == 200, quiz.text
-    assert {question["word_id"] for question in quiz.json()["questions"]} == {word.id for word in words}
-
-
-# 큐의 순서
-
-def test_examples_come_after_everything_else(session, client, clock):
-    word = word_with_glosses(session, "감안", surface="勘案", reading="かんあん", agent_done=True)
-    old = clock.now - timedelta(days=1)
-    from_notes = example_task(session, word, created_at=old)
-    from_screen = example_task(session, word, created_at=old + timedelta(hours=1), origin="화면 입력")
-    notes_task = add_task(session, "merge_glosses", created_at=clock.now)
-    intake = Intake(surface="勘案", status="진행 중", in_dict=True)
-    session.add(intake)
-    screen_task = add_task(session, "merge_glosses", created_at=clock.now + timedelta(seconds=1), origin="화면 입력", intake=intake)
-    # 화면 입력, 넣기의 다른 종류, 그다음이 예문이다. 예문끼리는 화면에서 넣은 단어의 것이 먼저다.
-    assert [claim(client)["task"]["id"] for _ in range(4)] == [screen_task.id, notes_task.id, from_screen.id, from_notes.id]
-    assert claim(client)["reason"] == "empty"
-
-
-# 넣기가 올리기
 
 CARD = "## 明 밝을 명\n0001\n### 음독\n説明 せつめい 설명\n### 특\n明日 あした 내일\n### 음\nめい\n"
 

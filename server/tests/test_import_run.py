@@ -69,13 +69,6 @@ def test_initial_import_tasks_and_idempotence(session, notes):
         ("説", "음독", 1), ("明", "특", 3),
     ]
     assert [(row.kanji.char, row.position) for row in links if row.word_id == knock.id] == [("叩", 1), ("叩", 3)]
-    category_link, = session.scalars(select(WordCategory).where(WordCategory.word_id == explanation.id))
-    assert (category_link.category.name, category_link.assigned_by) == ("시간", "나")
-    assert {c.name for c in session.scalars(select(Category))} == {"시간", "기타", "도구"}
-    memo_link, = session.scalars(select(MemoLink))
-    assert (memo_link.memo.slug, memo_link.memo.original, memo_link.kanji.char, memo_link.linked_by) == (
-        "예시", "메모 원본\n", "明", "카드 링크",
-    )
 
     tasks = list(session.scalars(select(Task).order_by(Task.id)))
     assert all(task.status == "대기" and task.origin == "넣기" and task.run_id == run.id for task in tasks)
@@ -135,26 +128,18 @@ def test_initial_import_tasks_and_idempotence(session, notes):
     assert meaning.input["kanji"][3] == {"char": "叩", "korean": ["고"], "words": [
         {"surface": "叩々叩", "reading": "たたた", "glosses": ["두드리다"]},
     ]}
-    assert (run.created, run.updated, run.skipped, run.finished_at) == (16, 0, 0, None)
+    assert (run.created, run.updated, run.skipped, run.finished_at) == (12, 0, 0, None)
     assert run.report["counts"]["kanji"] == {"created": 6, "updated": 0, "skipped": 0}
-    assert run.report["tasks"] == {
-        "check_words": 1, "reading_type": 1, "merge_glosses": 1, "kanji_meaning": 1, "categorize": 1, "memo": 1, "relate": 1,
-        "example": 1, "check_grammar": 0, "grammar_detail": 0, "grammar_example": 0, "check_grammar_example": 0,
+    assert {kind: count for kind, count in run.report["tasks"].items() if count} == {
+        "check_words": 1, "reading_type": 1, "merge_glosses": 1, "kanji_meaning": 1, "example": 1,
     }
-    # 같은 어휘 노트의 단어는 카테고리가 같아 후보가 된다. 뒤에 들어온 단어의 후보에만 앞의 단어가 든다.
-    relate, = [task for task in tasks if task.kind == "relate"]
-    assert relate.target == {"word": [knock.id, words["とっくに とっくに"].id]}
-    assert [(row["ref"], row["surface"], [c["surface"] for c in row["candidates"]]) for row in relate.input["words"]] == [
-        (1, "叩々叩", ["勘案"]), (2, "とっくに", ["説明"]),
-    ]
     assert run.report["provisional_kanji"] == ["日", "勘", "案", "叩"]
-    assert run.report["missing_memos"] == [{"file": "0001.md", "line": 8, "name": "없는 메모"}]
     assert run.report["needs_review"] == [{
         "kind": "word", "id": mismatch.id, "label": str(mismatch), "note": mismatch.review_note,
     }]
 
     again = run_import(session, get_settings())
-    assert (again.created, again.updated, again.skipped) == (0, 0, 12)
+    assert (again.created, again.updated, again.skipped) == (0, 0, 8)
     assert again.finished_at is not None and run.finished_at is None
     assert again.report["missing_memos"] == run.report["missing_memos"]
     assert list(session.scalars(select(Task).order_by(Task.id))) == tasks
@@ -211,29 +196,6 @@ def test_changed_card_preserves_edits_and_removed_words(session, notes):
     new_check, = session.scalars(select(Task).where(Task.run_id == second.id))
     assert new_check.id not in old_tasks and new_check.input["words"][0]["glosses"] == ["명일(내 뜻)", "다음 날"]
 
-    write(notes, "notes/예시.md", "늦게 추가한 메모\n")
-    third = run_import(session, get_settings())
-    link, = session.scalars(select(MemoLink))
-    assert link.kanji_id == card.id and third.report["missing_memos"] == []
-    assert (third.created, third.updated, third.skipped) == (1, 0, 4)
-    memo = link.memo
-    memo.edited, memo.body, memo.kind, memo.additions = True, "손본 내용", "설명", ["보충"]
-    session.commit()
-    write(notes, "notes/예시.md", "바뀐 원본\n")
-    fourth = run_import(session, get_settings())
-    assert (memo.original, memo.body, memo.kind, memo.additions) == ("바뀐 원본\n", "손본 내용", "설명", ["보충"])
-    assert fourth.report["kept_edited"] == [{
-        "kind": "memo", "label": "예시", "note": "원본이 바뀌었다. 정리본은 다시 만들지 않는다",
-    }]
-
-    (notes / "notes/예시.md").unlink()
-    session.delete(link)
-    session.commit()
-    fifth = run_import(session, get_settings())
-    assert fifth.report["missing_memos"] == [{"file": "0001.md", "line": 3, "name": "예시"}]
-    restored, = session.scalars(select(MemoLink))
-    assert (restored.memo_id, restored.kanji_id) == (memo.id, card.id)
-
 
 def test_promote_and_replace_pending_tasks(session, notes):
     write(notes, "어휘/동작.md", "叩く たたく 두드리다\n")
@@ -280,30 +242,6 @@ def test_unavailable_and_failed_run_are_distinct(session, notes):
     assert run.finished_at is None
     for model in (Category, Memo, Kanji, Word, Task):
         assert session.scalars(select(model)).first() is None
-
-
-def test_replacement_finishes_old_run_and_categories_respect_edits(session, notes):
-    write(notes, "어휘/시간.md", "とっくに 벌써\n")
-    write(notes, "어휘/기타.md", "とっくに 벌써\n")
-    first = run_import(session, get_settings())
-    first_task, = session.scalars(select(Task).where(Task.kind == "check_words"))
-    first_task_id = first_task.id
-    links = {link.category.name: link for link in session.scalars(select(WordCategory))}
-    for link in links.values():
-        link.assigned_by = "에이전트"
-    links["기타"].edited = True
-    session.commit()
-
-    write(notes, "어휘/기타.md", "とっくに 진작에\n")
-    write(notes, "어휘/시간.md", "とっくに 진작에\n")
-    second = run_import(session, get_settings())
-    assert first.finished_at is not None and second.finished_at is None
-    assert session.get(Task, first_task_id) is None
-    new_task, = session.scalars(select(Task).where(Task.kind == "check_words"))
-    assert new_task.run_id == second.id
-    assert new_task.input["words"][0]["glosses"] == ["진작에"]
-    assert links["시간"].assigned_by == "나"
-    assert links["기타"].assigned_by == "에이전트"
 
 
 def test_vocabulary_review_and_report_use_note_names(session, notes):
@@ -383,12 +321,6 @@ def test_pending_check_keeps_other_words_when_one_changes(session, notes):
     assert check.input["words"][1]["glosses"] == ["곧"]
     assert [(row["ref"], row["surface"]) for row in check.input["words"]] == [(1, "もう"), (2, "すぐ")]
     assert check.target == {"word": [ids["もう"], ids["すぐ"]]}
-    # 첫 넣기에는 바뀌지 않은 もう의 categorize와 relate가 남아 있어 닫히지 않는다. 후보로 든 すぐ의 뜻은 새로 적힌다.
-    relate, = session.scalars(select(Task).where(
-        Task.status == "대기", Task.run_id == first.id, Task.kind == "relate",
-    ))
-    assert relate.input["words"][0]["candidates"][0]["glosses"] == ["곧"]
-    assert check.run_id == second.id and first.finished_at is None
 
 
 def test_pending_check_moves_word_to_its_new_source(session, notes):

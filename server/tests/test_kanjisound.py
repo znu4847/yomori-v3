@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, insert, select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_kanjirel import FIXTURES, put_sources
 from yomori.config import get_settings
 from yomori.jmdict.load import load as load_jmdict

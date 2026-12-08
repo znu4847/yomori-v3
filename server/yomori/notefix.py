@@ -26,8 +26,6 @@ from yomori.importer.cards import (
 )
 from yomori.importer.example import EXAMPLES_PER_WORD
 from yomori.importer.expressions import example_form, is_expression, lookup_surface
-from yomori.importer.grammar import item_hash
-from yomori.importer.grammar_parse import TILDES, edit_grammar_line, grammar_files, read_grammar, split_line
 from yomori.importer.parse import (
     Notes, Spot, WordLine, clean_lines, example_value, field_line, gapped, is_expression_text, read_notes, read_text,
     split_glosses, without_gaps, word_files, word_line,
@@ -214,7 +212,6 @@ def split_lines(text: str) -> list[str]:
 def note_files(folder: Path) -> dict[str, Path]:
     """고침이 줄을 고칠 수 있는 파일. 단어가 적힌 노트와 문법 노트다. {폴더에서 본 이름: 자리}."""
     files = {name: path for name, path, _ in word_files(folder)}
-    files.update(grammar_files(folder))
     return files
 
 
@@ -713,17 +710,10 @@ def apply_fix(session: Session, fix: Fix, value: Any, settings: Settings, now: d
         raise Unavailable(f"이미 닫힌 후보다({fix.status})")
     if fix.field not in VALUE_FIELDS:
         raise Unavailable("값을 고칠 수 없는 후보다. 노트를 직접 고치거나 맞음으로 닫는다")
-    if fix.grammar_note is not None:
-        raise Unavailable("값을 고칠 수 없는 후보다. 노트를 직접 고치거나 맞음으로 닫는다")
-    if fix.grammar_item is not None:
-        value = clean_grammar_value(fix.field, value)
-    else:
-        value = clean_value(fix.field, value, expression=fix.word is not None and is_expression(fix.word))
+    value = clean_value(fix.field, value, expression=fix.word is not None and is_expression(fix.word))
     # 넣기의 코드는 조회하기 전에 고친 것을 저절로 내보내는 세션을 전제로 한다.
     autoflush, session.autoflush = session.autoflush, True
     try:
-        if fix.grammar_item is not None:
-            return apply_grammar(session, fix, value, settings, now)
         if fix.kanji is not None:
             return apply_kanji(session, fix, value, now)
         if fix.field in BLOCK_FIELDS:
@@ -948,84 +938,6 @@ def apply_block_field(session: Session, fix: Fix, value: str, settings: Settings
 
 
 # 문법 노트의 문형
-
-def clean_grammar_value(field: str, value: Any) -> str:
-    """문형은 물결을 `〜`로 맞추고 공백을 받지 않는다(첫 공백 앞이 문형이다). 뜻은 한 줄이다.
-
-    넣기가 줄을 읽을 때 맞추는 것(합친 꼴, 전각 공백과 탭, 이어진 공백)을 여기서도 맞춘다.
-    그러지 않으면 고친 노트를 다시 읽은 값이 넣은 값과 달라 문형이 새로 생긴다.
-    """
-    if not isinstance(value, str):
-        raise Invalid("value는 글이다")
-    value = normalize("NFC", value)
-    value = "".join(char for char in value if category(char) not in {"Cc", "Cf"} or char in "\t\n\r").strip()
-    if "\n" in value or "\r" in value:
-        raise Invalid("문형은 한 줄로 적는다" if field == "문형" else "뜻은 한 줄로 적는다")
-    value = " ".join(value.split())
-    if not value:
-        raise Invalid("고칠 값이 비어 있다")
-    if field == "문형":
-        value = value.translate(TILDES)
-        if " " in value:
-            raise Invalid("문형에는 공백을 적지 않는다")
-    return value
-
-
-def apply_grammar(session: Session, fix: Fix, value: str, settings: Settings, now: datetime) -> dict[str, Any]:
-    """문형이나 그 뜻을 고친다. 노트에서는 그 문형이 적힌 한 줄의 그 칸만 바뀐다.
-
-    문형은 노트마다 하나뿐이어서 합쳐지는 일이 없다. 같은 문형이 이미 있으면 받지 않는다.
-    승인한 값이므로 다시 검사하지 않게 `checked_hash`를 고친 값으로 적는다.
-    """
-    item = fix.grammar_item
-    note = item.note
-    field = fix.field
-    if value == (item.pattern if field == "문형" else item.meaning):
-        raise Invalid("지금 값과 같다. 맞으면 맞음을 누른다")
-    if field == "문형" and any(other.pattern == value for other in note.items if other is not item):
-        raise Invalid("같은 문형이 이미 있다")
-
-    folder = settings.notes_dir
-    if not folder.is_dir():
-        raise Unavailable("서버에 노트 폴더가 없어 고칠 줄을 찾을 수 없다. 노트를 보낸 뒤에 고친다")
-    waiting = [row.note_lines for row in waiting_fixes(session) if row.note_lines]
-    texts = virtual_texts(folder, waiting)
-    parsed = next((file for file in read_grammar(folder, texts) if file.file == note.file), None)
-    line = next((row for row in parsed.lines if row.pattern == item.pattern), None) if parsed is not None else None
-    if line is None:
-        raise Unavailable("노트에서 이 문형의 줄을 찾지 못했다. 노트를 보낸 뒤에 다시 한다")
-    if field == "문형" and any(row.pattern == value for row in parsed.lines):
-        raise Invalid("같은 문형이 이미 있다")
-    wanted = (value, line.meaning) if field == "문형" else (line.pattern, value)
-    after = edit_grammar_line(line.raw, field, value)
-    # 고친 줄을 넣기가 읽는 대로 읽어 본다(전각 공백과 탭으로 가른 줄, 공백이 이어진 줄도 넣기는 읽는다).
-    read = clean_lines(after) if after is not None else []
-    if len(read) != 1 or split_line(read[0].text) != wanted:
-        raise Unavailable(f"노트의 줄을 고칠 수 없는 꼴이다({note.file} {line.line}줄). 옵시디언에서 고친다")
-    rows = [{"file": note.file, "line": line.line, "before": line.raw, "after": after}] if after != line.raw else []
-    if rows:
-        check_lines(folder, texts, rows)
-
-    if field == "문형":
-        item.pattern = value
-    else:
-        item.meaning = value
-    item.checked_hash = item_hash(item.pattern, item.meaning)
-    if rows:
-        fix.note_lines = rows
-        close(fix, value, now, "대기")
-    else:
-        close(fix, value, now, "적용함", "노트의 줄이 이미 같은 값이다")
-    for sibling in fixes_of(session, item, only_open=True):
-        if same_spot(fix, sibling):
-            close(sibling, value, now, "해당 없음", "같은 칸의 다른 후보와 함께 고쳤다")
-    sync_review(session, item)
-    session.flush()
-    return {"id": fix.id, "status": fix.status, "kind": "grammar", "grammar_id": item.id, "merged": False,
-            "note_status": fix.note_status, "note_reason": fix.note_reason, "needs_review": item.needs_review}
-
-
-# 노트에 적용할 목록과 적용한 결과
 
 def pending(session: Session) -> list[dict[str, Any]]:
     items = []

@@ -17,7 +17,6 @@ from yomori.agent.queue import paused
 from yomori.config import get_settings
 from yomori.db import get_session, utc_now
 from yomori.importer.expressions import similar_key
-from yomori.api.quiz_review import today
 from yomori.models import (
     Category, Example, Intake, Kanji, KanjiReading, Memo, MemoLink, ReviewState, Word, WordCategory,
     WordKanji, WordRelation,
@@ -62,15 +61,6 @@ def _find_word(session: Session, word_id: str) -> Word | JSONResponse:
     if word is None:
         return _error(404, "not_found", "그런 단어가 없다")
     return word
-
-
-def _memos(session: Session, target: ColumnElement[bool]) -> list[dict]:
-    slugs = session.scalars(
-        select(Memo.slug).join(MemoLink).where(
-            target, or_(Memo.kind.is_(None), Memo.kind != "단어 자료"),
-        ).distinct().order_by(Memo.slug)
-    )
-    return [{"slug": slug} for slug in slugs]
 
 
 def _same_on(session: Session, kanji_id: int, on: list[str]) -> list[dict]:
@@ -148,7 +138,6 @@ def kanji_detail(char: str, session: DatabaseSession):
         "same_on": _same_on(session, kanji.id, on),
         **kanji_relations(session, kanji.char, kanji_order),
         **kanji_sounds(session, kanji.char, kanji_order),
-        "memos": _memos(session, MemoLink.kanji_id == kanji.id),
     }
 
 
@@ -226,10 +215,6 @@ def word_detail(id: str, session: DatabaseSession):
     ).all()
     glosses = word_glosses(session, [word.id, *(other.id for other in other_readings)])
     links = word_kanji_links(session, [word.id]).get(word.id, ())
-    categories = session.scalars(
-        select(WordCategory).join(Category).options(contains_eager(WordCategory.category))
-        .where(WordCategory.word_id == word.id).order_by(WordCategory.assigned_by != "나", Category.name)
-    )
 
     return {
         "id": word.id,
@@ -237,7 +222,6 @@ def word_detail(id: str, session: DatabaseSession):
         "reading": word.reading,
         "pos": word.pos,
         "source": word.source,
-        "source_memo": word.source_memo.slug if word.source_memo else None,
         "glosses": [
             {"gloss": gloss.gloss, "written_by": gloss.written_by}
             for gloss in glosses.get(word.id, ())
@@ -256,10 +240,6 @@ def word_detail(id: str, session: DatabaseSession):
             }
             for link in links
         ],
-        "categories": [
-            {"id": link.category.id, "name": link.category.name, "assigned_by": link.assigned_by}
-            for link in categories
-        ],
         "other_readings": [
             {
                 "id": other.id, "reading": other.reading,
@@ -269,15 +249,7 @@ def word_detail(id: str, session: DatabaseSession):
         ],
         "same_reading": word_cards(session, same_reading),
         "relations": _relations(session, word.id),
-        "memos": _memos(session, MemoLink.word_id == word.id),
-        "next_review": _next_review(session, word.id),
     }
-
-
-def _next_review(session: Session, word_id: int) -> str | None:
-    """다음 복습 날. 기한이 지났으면 오늘(서버의 시각)이다. 퀴즈에 나온 적이 없는(복습 상태가 없는) 단어는 None이다."""
-    due = session.scalar(select(ReviewState.due).where(ReviewState.word_id == word_id))
-    return max(due, today()).isoformat() if due else None
 
 
 def _confirm(session: Session, item: Kanji | Word | JSONResponse) -> Response:

@@ -10,8 +10,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from yomori.agent.intake_kinds import apply_verify_word, apply_write_gloss, check_verify_word, check_write_gloss
-from yomori.agent.memo import apply_memo, check_memo
 from yomori import review
 from yomori.importer.tasks import prepare_check_words
 from yomori.importer.kanji_readings import queue_after_meaning
@@ -251,13 +249,10 @@ HANDLERS: dict[str, Handler] = {
     "reading_type": Handler(check_reading_type, apply_reading_type),
     "merge_glosses": Handler(check_merge_glosses, apply_merge_glosses),
     "kanji_meaning": Handler(check_kanji_meaning, apply_kanji_meaning),
-    "write_gloss": Handler(check_write_gloss, apply_write_gloss),
-    "verify_word": Handler(check_verify_word, apply_verify_word),
-    "memo": Handler(check_memo, apply_memo),
     "relate": Handler(check_relate, apply_relate),
 }
 
 # 자기 파일에 있는 종류. 불러오면 HANDLERS에 스스로 등록한다. 위의 것을 쓰므로 맨 아래에서 불러온다.
 from yomori.agent import (  # noqa: E402, F401
-    card_agent, categorize, example, grammar, grammar_detail, grammar_example, kanji_readings, recheck, recommend,
+    card_agent, example, kanji_readings, recheck,
 )

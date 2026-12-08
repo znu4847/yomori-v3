@@ -5,7 +5,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_agent_queue import add_task, claim, clock, merge_task, word_with_glosses  # noqa: F401
 from test_experiment_api import CARD, upload
 from test_experiment_tool import load_tool
@@ -80,9 +80,9 @@ def test_override_beats_kind_and_environment(monkeypatch):
     monkeypatch.setenv(prompts.MODEL_ENV, "env/light")
     monkeypatch.setenv(prompts.HEAVY_MODEL_ENV, "env/heavy")
     monkeypatch.setenv(prompts.PROVIDER_ENV, "env-provider")
-    assert prompts.model("memo", "gpt-6-astra") == "gpt-6-astra"
+    assert prompts.model("kanji_readings", "gpt-6-astra") == "gpt-6-astra"
     assert prompts.model("card_agent", "gpt-6-astra") == "gpt-6-astra"
-    assert prompts.model("memo", None) == "env/heavy" and prompts.model("relate", "") == "env/light"
+    assert prompts.model("kanji_readings", None) == "env/heavy" and prompts.model("relate", "") == "env/light"
     assert prompts.provider("other") == "other" and prompts.provider(None) == "env-provider"
 
 

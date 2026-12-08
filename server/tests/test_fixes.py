@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_import_run import notes, write  # noqa: F401
 from test_sync_tool import tool as sync_tool
 from yomori import notefix, review
@@ -255,19 +255,13 @@ def test_reading_fix_merges_into_the_existing_word(session, notes, client):
     write(notes, "0001.md", CARD_AN)
     write(notes, "어휘/생각.md", "勘案 かんあん 헤아림\n")
     write(notes, "notes/생각.md", "메모\n")
-    extra = Category(name="덤")
-    session.add(extra)
-    session.commit()
     run_import(session, get_settings())
     wrong, right = word(session, "勘案", "かんなん"), word(session, "勘案", "かんあん")
     other = word(session, "提案", "ていあん")
     wrong_id, right_id = wrong.id, right.id
-    memo = session.scalar(select(Memo))
     session.add_all([
         WordRelation(word_a_id=wrong.id, word_b_id=other.id, kind="유의", note="안을 내는 쪽", created_by="에이전트"),
         WordRelation(word_a_id=wrong.id, word_b_id=right.id, kind="동의", created_by="에이전트"),
-        MemoLink(memo=memo, word=wrong, linked_by="다루는 것"),
-        WordCategory(word=wrong, category=extra, assigned_by="에이전트"),
     ])
     session.commit()
     fix, = review.fixes_of(session, wrong, only_open=True)
@@ -282,18 +276,10 @@ def test_reading_fix_merges_into_the_existing_word(session, notes, client):
     assert [(link.kanji.char, link.reading_type, link.card_order) for link in session.scalars(
         select(WordKanji).where(WordKanji.word_id == right_id).order_by(WordKanji.position)
     )] == [("勘", "음독", None), ("案", "음독", 1)]
-    assert sorted(session.scalars(
-        select(Category.name).join(WordCategory).where(WordCategory.word_id == right_id)
-    )) == ["덤", "생각"]
     assert [(r.word_a_id, r.word_b_id, r.kind, r.note) for r in session.scalars(select(WordRelation))] == [
         (*sorted((right_id, other.id)), "유의", "안을 내는 쪽"),
     ]
-    assert session.scalars(select(MemoLink.word_id).where(MemoLink.linked_by == "다루는 것")).all() == [right_id]
     assert session.get(Fix, fix.id).word_id == right_id
-    # 두 단어가 함께 들어 있던 대기 중인 묶음에는 남은 단어가 한 번만 든다.
-    batch = session.scalars(select(Task).where(Task.kind == "categorize")).one()
-    assert batch.target["word"].count(right_id) == 1 and wrong_id not in batch.target["word"]
-    assert [row["ref"] for row in batch.input["words"]] == list(range(1, len(batch.target["word"]) + 1))
     # 뜻이 적힌 곳마다 다르므로 넣기와 같이 뜻 맞추기를 올린다.
     task = session.scalars(select(Task).where(Task.kind == "merge_glosses", Task.status == "대기")).one()
     assert task.target == {"word": [right_id]}

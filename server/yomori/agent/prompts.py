@@ -6,24 +6,16 @@ import json
 import os
 from typing import Any
 
-from yomori.agent.intake_prompts import VERIFY_WORD, VERIFY_WORD_EXAMPLE, WRITE_GLOSS, WRITE_GLOSS_EXAMPLE
 from yomori.agent import card_agent_prompt
-from yomori.agent import categorize_prompt
 from yomori.agent import example_prompt
-from yomori.agent import grammar_detail_prompt
-from yomori.agent import grammar_example_prompt
-from yomori.agent import grammar_prompt
 from yomori.agent import kanji_readings_prompt
-from yomori.agent import memo_prompt
 from yomori.agent import recheck_prompt
-from yomori.agent import recommend_prompt
 from yomori.agent import tool_prompts
 
 MODEL = "gpt-5.6-luna"
 PROVIDER = "openai-api"
 # 종류마다 모델을 고르는 곳. 여기에 없는 종류는 MODEL로 부른다.
 MODELS = {
-    "memo": memo_prompt.MODEL,
     "kanji_readings": kanji_readings_prompt.MODEL,
 }
 
@@ -100,12 +92,7 @@ unsure는 단어마다 적는다.""",
 - words는 이 한자가 쓰인 단어다. 어떤 뜻으로 쓰였는지 참고만 한다.
 - korean이 비어 있고 일본에서 만든 한자(国字)처럼 한국어 음이 정해져 있지 않으면, 뜻만 적고 unsure를 true로 한다.
 - kanji에 있는 한자를 순서대로 하나도 빠짐없이 답한다. unsure는 한자마다 적는다.""",
-    "write_gloss": WRITE_GLOSS,
-    "verify_word": VERIFY_WORD,
-    "categorize": categorize_prompt.INSTRUCTION,
-    "memo": memo_prompt.INSTRUCTION,
     "example": example_prompt.INSTRUCTION,
-    "recommend": recommend_prompt.INSTRUCTION,
     "relate": f"""\
 단어마다 뜻이 같거나 가깝거나 반대인 단어를 그 단어의 candidates에서 고른다. 일본어로서 판단한다.
 
@@ -123,10 +110,6 @@ candidates에 없지만 그 단어의 동의어, 유의어, 반의어로 먼저 
 words의 단어를 ref와 함께 하나도 빠짐없이 답한다. 고른 것이 없는 단어도 빈 배열로 답한다.""",
     "recheck_relations": recheck_prompt.INSTRUCTION,
     "kanji_readings": kanji_readings_prompt.INSTRUCTION,
-    "check_grammar": grammar_prompt.INSTRUCTION,
-    "grammar_detail": grammar_detail_prompt.INSTRUCTION,
-    "grammar_example": grammar_example_prompt.INSTRUCTION,
-    "check_grammar_example": grammar_example_prompt.CHECK_INSTRUCTION,
     "card_agent": card_agent_prompt.INSTRUCTION,
 }
 
@@ -146,18 +129,9 @@ EXAMPLES: dict[str, Any] = {
     },
     "merge_glosses": {"result": "merged", "glosses": ["내일 아침", "명조"], "note": ""},
     "kanji_meaning": {"meanings": [{"char": "叩", "meaning": "두드릴 고", "unsure": False}]},
-    "write_gloss": WRITE_GLOSS_EXAMPLE,
-    "verify_word": VERIFY_WORD_EXAMPLE,
-    "categorize": categorize_prompt.EXAMPLE,
-    "memo": memo_prompt.EXAMPLE,
     "example": example_prompt.EXAMPLE,
-    "recommend": recommend_prompt.EXAMPLE,
     "recheck_relations": recheck_prompt.EXAMPLE,
     "kanji_readings": kanji_readings_prompt.EXAMPLE,
-    "check_grammar": grammar_prompt.EXAMPLE,
-    "grammar_detail": grammar_detail_prompt.EXAMPLE,
-    "grammar_example": grammar_example_prompt.EXAMPLE,
-    "check_grammar_example": grammar_example_prompt.CHECK_EXAMPLE,
     "card_agent": card_agent_prompt.EXAMPLE,
     "relate": {
         "words": [
@@ -213,7 +187,6 @@ def model(kind: str, override: str | None = None) -> str:
 REASONING = {
     "relate": "medium", "example": example_prompt.REASONING, "recheck_relations": recheck_prompt.REASONING,
     "kanji_readings": kanji_readings_prompt.REASONING,
-    "grammar_example": grammar_example_prompt.REASONING, "check_grammar_example": grammar_example_prompt.CHECK_REASONING,
 }
 
 

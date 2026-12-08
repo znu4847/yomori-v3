@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_import_run import notes, write
 from yomori.api.imports import import_lock
 from yomori.config import get_settings
@@ -29,16 +29,15 @@ def test_import_endpoints(session, notes):
         started = response.json()
         assert set(started) == {"id", "started_at", "created", "updated", "skipped", "queued_tasks"}
         assert datetime.fromisoformat(started["started_at"]).utcoffset() is not None
-        assert (started["created"], started["updated"], started["skipped"], started["queued_tasks"]) == (2, 0, 0, 3)
+        assert (started["created"], started["updated"], started["skipped"], started["queued_tasks"]) == (1, 0, 0, 2)
         detail = client.get(f"/api/imports/{started['id']}").json()
         assert detail == client.get("/api/imports/latest").json()
         assert set(detail) == set(started) | {"finished_at", "tokens", "report"}
         assert detail["finished_at"] is None and detail["tokens"] == 0
         assert detail["report"]["tasks"]["check_words"] == 1
-        check, categorize, example = session.scalars(select(Task).order_by(Task.id))
-        assert (check.kind, categorize.kind, example.kind) == ("check_words", "categorize", "example")
+        check, example = session.scalars(select(Task).order_by(Task.id))
+        assert (check.kind, example.kind) == ("check_words", "example")
         check.status = "진행 중"
-        categorize.status = "끝남"
         session.commit()
         # 남은 작업에는 예문도 센다.
         assert client.get("/api/imports/latest").json()["queued_tasks"] == 2
@@ -122,7 +121,7 @@ def test_errors_of_the_framework_have_the_same_shape(session, notes):
         )
         assert response.headers["allow"] == "POST"
         # 깨진 JSON은 형식이 맞지 않는 것이다.
-        for path in ("/api/intake", "/api/categories", "/api/agent/tasks/claim"):
+        for path in ("/api/agent/tasks/claim",):
             response = client.post(path, content="{surface", headers={"content-type": "application/json"})
             assert (response.status_code, response.json()) == (400, {"code": "invalid", "message": "JSON으로 읽을 수 없다"}), path
         # 주소가 스스로 답하는 오류는 그대로다.

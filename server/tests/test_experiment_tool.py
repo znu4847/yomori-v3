@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_mode_a import CHECK_INPUT
 from test_worker import hermes  # noqa: F401  (fixture)
 from yomori import worker

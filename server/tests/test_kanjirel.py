@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from yomori.config import get_settings
 from yomori.jmdict.load import load as load_jmdict
 from yomori.jmdict.lookup import lookup, open_dictionary

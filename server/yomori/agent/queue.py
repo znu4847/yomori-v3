@@ -11,7 +11,6 @@ from yomori.agent.tokens import next_reset, record_tokens, tokens_today
 from yomori.config import Settings
 from yomori.agent.tool_prompts import prompt_version, uses_tools
 from yomori.importer.tasks import ACTIVE_STATUSES, BACKGROUND_KINDS, HOLDING_TASKS, close_finished_runs, mode_a_input
-from yomori.intake.steps import task_settled
 from yomori.models import Task, Word
 
 CLAIM_TIMEOUT = timedelta(minutes=10)
@@ -53,9 +52,6 @@ def settle(session: Session, task: Task, status: str, now: datetime, reason: str
             word_ids.difference_update((target or {}).get("word", []))
         for word in session.scalars(select(Word).where(Word.id.in_(word_ids))):
             word.agent_done = True
-    # 화면 입력에서 온 작업이면 그 단어의 단계를 넘기거나 불가로 둔다. 뒤에서 도는 종류는 단계가 아니다.
-    if task.kind not in BACKGROUND_KINDS:
-        task_settled(session, task, status, now)
     close_finished_runs(session, now)
 
 

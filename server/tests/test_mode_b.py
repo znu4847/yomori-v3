@@ -89,26 +89,22 @@ def test_card_agent_output_shape_checked(session, notes):
     assert all(word.agent_done for word in session.scalars(select(Word)))
 
 
-def test_mode_b_followup_has_categorize_but_no_relate(session, notes):
-    session.add_all([Category(name="학교"), Category(name="빛")])
-    session.commit()
+def test_mode_b_followup_has_no_relate(session, notes):
     write(notes, "0001.md", MING)
     write(notes, "0002.md", AN)
     run = run_import(session, get_settings(), mode="B")
     kinds = {task.kind for task in session.scalars(select(Task).where(Task.run_id == run.id))}
-    assert {"card_agent", "categorize", "kanji_meaning"} <= kinds and "relate" not in kinds
+    assert {"card_agent", "kanji_meaning"} <= kinds and "relate" not in kinds
 
     # 카드의 에이전트가 모두 끝나야 뒤의 파이프라인이 돈다.
     settings = get_settings()
-    assert queue.claim(session, settings, NOW, ["categorize", "kanji_meaning"])["task"] is None
+    assert queue.claim(session, settings, NOW, ["kanji_meaning"])["task"] is None
     first = queue.claim(session, settings, NOW)["task"]
     assert first["kind"] == "card_agent"
     assert queue.result(session, first["id"], {"summary": "끝", "words_checked": 2}, 10, NOW).status == 200
     second = queue.claim(session, settings, NOW)["task"]
     assert second["kind"] == "card_agent"
-    assert queue.claim(session, settings, NOW, ["categorize"])["task"] is None
     assert queue.result(session, second["id"], {"summary": "끝", "words_checked": 1}, 10, NOW).status == 200
-    assert queue.claim(session, settings, NOW, ["categorize"])["task"]["kind"] == "categorize"
     assert queue.claim(session, settings, NOW, ["kanji_meaning"])["task"]["kind"] == "kanji_meaning"
     # 끝난 뒤에도 B 넣기에는 관련어와 예문이 올라가지 않는다.
     assert session.scalars(select(Task).where(Task.kind.in_(("relate", "example")))).all() == []

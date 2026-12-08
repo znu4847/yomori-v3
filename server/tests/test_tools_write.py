@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from yomori.config import get_settings
 from yomori.importer.run import run_import

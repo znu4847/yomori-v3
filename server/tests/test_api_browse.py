@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
-from test_admin import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS
 from yomori.main import create_app
 from yomori.models import (
     Category, Intake, Kanji, KanjiReading, Memo, MemoLink, Word, WordCategory,
@@ -141,7 +141,6 @@ def test_kanji_detail(session, client):
         {"reading": "みょう", "kanji": [name]},
         {"reading": "めい", "kanji": [name, life]},
     ]
-    assert detail["memos"] == [{"slug": "あかり"}, {"slug": "あく"}]
 
 
 def test_temporary_kanji_detail(session, client):
@@ -155,7 +154,7 @@ def test_temporary_kanji_detail(session, client):
     assert response.json() == {
         "char": "袋", "book_id": None, "meaning": None, "status": "임시",
         "needs_review": False, "review_note": None, "fixes": [], "on": ["たい"], "kun": [], "readings_filled_by": "에이전트",
-        "word_count": 0, "groups": [], "same_on": [], "radical": None, "similar": [], "same_part": [], "same_sound": [], "memos": [],
+        "word_count": 0, "groups": [], "same_on": [], "radical": None, "similar": [], "same_part": [], "same_sound": [],
     }
 
 
@@ -201,7 +200,7 @@ def test_word_detail(session, client):
     response = client.get(f"/api/words/{word_id}")
     assert response.status_code == 200
     detail = response.json()
-    assert detail["source"] == "메모" and detail["source_memo"] == "明日"
+    assert detail["source"] == "메모"
     assert detail["pos"] == "명사"
     assert detail["glosses"] == [
         {"gloss": "내일", "written_by": "옮겨 적음"}, {"gloss": "다음 날", "written_by": "에이전트"},
@@ -209,12 +208,6 @@ def test_word_detail(session, client):
     assert detail["kanji"] == [
         {"char": "明", "meaning": "밝을 명", "status": "등록", "reading_type": "특"},
         {"char": "日", "meaning": None, "status": "임시", "reading_type": "특"},
-    ]
-    assert detail["categories"] == [
-        {"id": category_ids[0], "name": "시간", "assigned_by": "나"},
-        {"id": category_ids[2], "name": "학교", "assigned_by": "나"},
-        {"id": category_ids[3], "name": "가나", "assigned_by": "에이전트"},
-        {"id": category_ids[1], "name": "강조", "assigned_by": "에이전트"},
     ]
     assert detail["other_readings"] == [
         {"id": other_first_id, "reading": "あす", "glosses": ["내일", "이튿날"]},
@@ -227,36 +220,7 @@ def test_word_detail(session, client):
         ([{"id": other_first_id, "reading": "あす"}], "먼저 온 관계"),
         ([{"id": other_last_id, "reading": "みょうにち"}], "나중 관계"),
     ]
-    assert detail["memos"] == [{"slug": "あく"}]
     assert detail["processing"] is None
-
-
-def test_processing_uses_latest_intake_and_handles_missing_steps(session, client):
-    registered = Word(surface="勘案", reading="かんあん", source="화면 입력")
-    null_step = Word(surface="確認", reading="かくにん", source="화면 입력")
-    imported = Word(surface="もう", reading="もう", source="어휘 노트")
-    session.add_all([registered, null_step, imported])
-    session.flush()
-    newest = datetime(2026, 11, 29, tzinfo=timezone.utc)
-    older = datetime(2026, 11, 28, tzinfo=timezone.utc)
-    session.add_all([
-        Intake(word=registered, surface="勘案", step="메모", status="대기", created_at=newest),
-        Intake(word=registered, surface="勘案", step="카테고리", status="불가", created_at=newest),
-        Intake(word=registered, surface="勘案", step="뜻 쓰기", status="진행 중", created_at=older),
-        Intake(word=null_step, surface="確認", status="대기"),
-    ])
-    registered_id, null_step_id, imported_id = registered.id, null_step.id, imported.id
-    session.commit()
-
-    assert client.get(f"/api/words/{registered_id}").json()["processing"] == {
-        "step": "카테고리", "step_index": 4, "status": "불가",
-    }
-    assert client.get(f"/api/words/{null_step_id}").json()["processing"] == {
-        "step": None, "step_index": 0, "status": "대기",
-    }
-    kana = client.get(f"/api/words/{imported_id}").json()
-    assert kana["processing"] == {"step": None, "step_index": 0, "status": "진행 중"}
-    assert kana["kanji"] == [] and kana["source_memo"] is None
 
 
 def test_confirm_clears_only_review_flag(session, client):
