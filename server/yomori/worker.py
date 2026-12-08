@@ -22,7 +22,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from yomori.agent.prompts import INSTRUCTIONS, PROVIDER, build_prompt, model, reasoning, toolset
-from yomori.agent.tool_prompts import PROFILE, uses_tools
+from yomori.agent.tool_prompts import MCP_SERVERS, PROFILE, mode_toolset
 
 Post = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
 # Hermes가 호출마다 늘 싣는 글의 토큰(어림). 죽인 호출이 쓴 양을 어림할 때 쓴다.
@@ -83,15 +83,30 @@ def read_tokens(usage_file: Path) -> int:
         return 0
 
 
+# v3: MCP 서버의 도구 모음. Hermes는 서버 `yomori-a`를 `mcp-yomori-a`로 묶고 `yomori-a`를 그 별칭으로 둔다.
+MCP_TOOLSETS = frozenset(MCP_SERVERS.values()) | {mode_toolset(mode) for mode in MCP_SERVERS}
+# v3 비교 실험: 이 작업꾼이 쓰는 MCP 서버의 등록 이름(예 `yomori-exp-a`). 실험 서버(8752, 8753)를 가리키는
+# 등록을 쓸 때 준다. 작업꾼 하나는 한 방식의 서버 하나만 받으므로 하나면 된다. 없으면 방식의 기본 등록이다.
+MCP_SERVER_ENV = "YOMORI_MCP_SERVER"
+
+
+def hermes_tools(kind: str, mode: str, mcp_server: str | None = None) -> tuple[list[str], str]:
+    """(프로필 인자, `-t`의 도구 모음). MCP 서버의 도구를 쓰는 작업(A의 도구 종류, B의 `card_agent`)은
+    MCP 서버가 등록된 프로필(`yomori`)로 부른다. 그 밖은 v2처럼 기본 프로필이다."""
+    tools = toolset(kind, mode)
+    if tools not in MCP_TOOLSETS:
+        return [], tools
+    return ["-p", PROFILE], mcp_server or tools
+
+
 def run_hermes(hermes: str, prompt: str, kind: str, timeout: float, mode: str = "v2") -> HermesRun:
     # 빈 폴더에서 부른다. Hermes의 설정은 바꾸지 않고 필요한 것은 인자로 준다.
-    # v3: 도구를 쓰는 작업은 MCP 서버가 등록된 프로필(`yomori`)로 부른다. 그 밖은 v2처럼 기본 프로필이다.
     with tempfile.TemporaryDirectory(prefix="yomori-worker-") as directory:
         usage_file = Path(directory) / "usage.json"
-        profile = ["-p", PROFILE] if uses_tools(kind, mode) else []
+        profile, tools = hermes_tools(kind, mode, os.environ.get(MCP_SERVER_ENV) or None)
         command = [
             hermes, *profile, "-z", prompt, "-m", model(kind), "--provider", PROVIDER,
-            "-t", toolset(kind, mode), "--ignore-rules", "--usage-file", str(usage_file),
+            "-t", tools, "--ignore-rules", "--usage-file", str(usage_file),
         ]
         if level := reasoning(kind):
             command += ["--reasoning", level]

@@ -1,9 +1,12 @@
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from yomori.admin import mount_admin
@@ -99,6 +102,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(Exception, server_error)
     app.add_exception_handler(HTTPException, http_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
+    # v3 비교 실험: 서버 하나가 빌드한 화면(web/dist)도 준다. 방식마다 서버를 띄울 때 화면 서버를 따로 두지 않는다.
+    # API와 관리 화면의 주소가 먼저이고, 나머지 주소를 이 폴더에서 찾는다.
+    if web_dir := os.environ.get("YOMORI_WEB_DIR"):
+        app.mount("/", StaticFiles(directory=Path(web_dir).expanduser(), html=True), name="web")
     return app
 
 

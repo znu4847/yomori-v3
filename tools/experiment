@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""experiment: v3 비교 실험. 같은 카드 노트를 방식(v2, A, B)마다 따로 넣고 숫자를 모은다.
+
+    tools/experiment setup <노트...>   exp-v2, exp-A, exp-B를 만든다. 빈 단어장(마이그레이션), 사전 사본, 노트 사본
+    tools/experiment start             방식마다 서버(빌드한 화면도 준다)와 작업꾼을 띄운다
+    tools/experiment import            방식마다 넣기를 하나 시작한다
+    tools/experiment status            방식마다 남은 작업
+    tools/experiment report            세 서버의 GET /api/experiment/runs를 docs/experiment.md의 표로 모은다(숫자만)
+    tools/experiment stop              이 명령이 띄운 것만 내린다(pid 파일). 작업꾼은 하던 호출을 끝내고 내려간다
+
+서버는 127.0.0.1에만 붙인다. 포트는 v2 8751, A 8752, B 8753이다(8731~8733은 다른 확인에 쓴다).
+A와 B의 작업꾼은 이 포트를 가리키는 MCP 등록(`yomori-exp-a`, `yomori-exp-b`)을 쓴다. 등록은
+`tools/experiment mcp`가 보여 주는 명령으로 Hermes 프로필 `yomori`에만 한 번 넣는다. docs/experiment.md의 "띄우는 법".
+데이터 폴더는 YOMORI_EXP_ROOT(기본 ~/dev/yomori-v3-data)이고 git 밖이다. 노트와 단어장은 git에 넣지 않는다.
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SERVER = REPO / "server"
+PYTHON = SERVER / ".venv" / "bin" / "python"
+# MCP 등록에 적는 파이썬. worktree의 .venv가 링크여도 본 저장소의 venv를 가리키게 폴더까지만 따라간다
+MCP_PYTHON = (SERVER / ".venv").resolve() / "bin" / "python"
+WEB_DIST = REPO / "web" / "dist"
+REPORT = REPO / "docs" / "experiment.md"
+
+HOST = "127.0.0.1"
+MODES = ("v2", "A", "B")
+PORTS = {"v2": 8751, "A": 8752, "B": 8753}
+# 실험 서버를 가리키는 MCP 등록. 프로필 yomori의 yomori-a, yomori-b(8732, 8733)는 그대로 둔다
+MCP_SERVERS = {"A": "yomori-exp-a", "B": "yomori-exp-b"}
+HERMES_TIMEOUT = 599
+# 토큰은 단어장마다 센다. 셋을 합쳐 하루 멈춤 선(3M)을 넘지 않게 방식마다 1M에서 멈춘다
+TOKEN_LIMIT = 3_000_000
+TOKEN_PAUSE_AT = 1_000_000
+STATE = "experiment-pids.json"
+BEGIN, END = "<!-- experiment:begin -->", "<!-- experiment:end -->"
+
+
+class Failure(Exception):
+    pass
+
+
+# 자리
+
+def exp_root() -> Path:
+    return Path(os.environ.get("YOMORI_EXP_ROOT", "~/dev/yomori-v3-data")).expanduser()
+
+
+def mode_dir(root: Path, mode: str) -> Path:
+    return root / f"exp-{mode}"
+
+
+def server_url(mode: str) -> str:
+    return f"http://{HOST}:{PORTS[mode]}"
+
+
+def note_name(path: Path) -> str:
+    """노트를 둘 이름(NFC). 넣기는 노트 폴더 맨 위의 숫자로 시작하는 .md만 카드로 읽는다."""
+    name = unicodedata.normalize("NFC", path.name)
+    if not (name.endswith(".md") and name[:1].isdigit()):
+        raise Failure(f"카드 노트가 아니다(숫자로 시작하는 .md): {path.name}")
+    return name
+
+
+# 환경
+
+def server_env(root: Path, mode: str, base: dict[str, str]) -> dict[str, str]:
+    folder = mode_dir(root, mode)
+    env = {key: value for key, value in base.items() if not key.startswith("YOMORI_")}
+    env.update({
+        "YOMORI_DATA_DIR": str(folder), "YOMORI_NOTES_DIR": str(folder / "notes"),
+        "YOMORI_HOST": HOST, "YOMORI_PORT": str(PORTS[mode]), "YOMORI_WEB_DIR": str(WEB_DIST),
+        "YOMORI_TOKEN_LIMIT": str(TOKEN_LIMIT), "YOMORI_TOKEN_PAUSE_AT": str(TOKEN_PAUSE_AT),
+    })
+    return env
+
+
+def worker_env(root: Path, mode: str, base: dict[str, str]) -> dict[str, str]:
+    env = {key: value for key, value in base.items() if not key.startswith("YOMORI_")}
+    env.update({
+        "YOMORI_HOST": HOST, "YOMORI_PORT": str(PORTS[mode]),
+        "YOMORI_HERMES_BIN": hermes_bin(base),
+        "YOMORI_HERMES_TIMEOUT": str(HERMES_TIMEOUT),
+    })
+    if mode in MCP_SERVERS:
+        env["YOMORI_MCP_SERVER"] = MCP_SERVERS[mode]
+    return env
+
+
+def hermes_bin(base: dict[str, str]) -> str:
+    return base.get("YOMORI_HERMES_BIN") or str(Path("~/.local/bin/hermes").expanduser())
+
+
+def mcp_commands(hermes: str, python: Path = MCP_PYTHON) -> list[list[str]]:
+    """실험 서버를 가리키는 MCP 등록을 프로필 yomori에 넣는 명령. 한 번만 넣는다."""
+    return [
+        [hermes, "-p", "yomori", "mcp", "add", name, "--command", str(python),
+         "--env", f"YOMORI_SERVER={server_url(mode)}", "--args", "-m", "yomori.mcp"]
+        for mode, name in MCP_SERVERS.items()
+    ]
+
+
+# pid 파일. 띄운 것만 내린다. pid가 다른 프로세스에 다시 쓰였으면 건드리지 않는다
+
+def process_start(pid: int) -> str | None:
+    """/proc/<pid>/stat의 시작 시각(22번째 칸). 없는 프로세스는 None."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    return stat.rsplit(")", 1)[1].split()[19]
+
+
+def same_process(entry: dict, start_of=process_start) -> bool:
+    return entry.get("start") is not None and start_of(entry["pid"]) == entry["start"]
+
+
+def load_state(root: Path) -> list[dict]:
+    try:
+        return json.loads((root / STATE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def save_state(root: Path, entries: list[dict]) -> None:
+    (root / STATE).write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# HTTP
+
+def call(method: str, url: str, body: dict | None = None, timeout: float = 30) -> tuple[int, dict]:
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        try:
+            return error.code, json.loads(error.read() or b"{}")
+        except ValueError:
+            return error.code, {}
+
+
+def latest_runs(fetch) -> dict[str, dict | None]:
+    """방식마다 가장 최근 넣기의 숫자. 서버에 닿지 않으면 None."""
+    found = {}
+    for mode in MODES:
+        try:
+            _, body = fetch(mode)
+            runs = body.get("runs") or []
+            found[mode] = runs[0] if runs else None
+        except (OSError, ValueError):
+            found[mode] = None
+    return found
+
+
+# 표
+
+def duration(seconds: int) -> str:
+    minutes, rest = divmod(int(seconds), 60)
+    return f"{minutes}분 {rest:02d}초" if minutes else f"{rest}초"
+
+
+def rate(pair: list[int]) -> str:
+    right, total = pair
+    return f"{right}/{total} ({round(right / total * 100)}%)" if total else "-"
+
+
+COLUMNS = (
+    ("방식", lambda run, mode: mode),
+    ("넣기", lambda run, mode: f"#{run['run_id']}"),
+    ("끝남", lambda run, mode: "예" if run["finished_at"] else f"아니오(남은 작업 {run['active_tasks']})"),
+    ("카드", lambda run, mode: str(run["cards"])),
+    ("토큰", lambda run, mode: f"{run['tokens']:,}"),
+    ("시간", lambda run, mode: duration(run["seconds"])),
+    ("도구 호출", lambda run, mode: str(run["tool_calls"])),
+    ("거절된 호출", lambda run, mode: str(run["tool_refused"])),
+    ("고칠 후보", lambda run, mode: str(run["fixes"])),
+    ("예문", lambda run, mode: str(run["examples"])),
+    ("물린 예문", lambda run, mode: str(run["examples_rejected"])),
+    ("관련어", lambda run, mode: str(run["relations"])),
+    ("후보 판정", lambda run, mode: rate(run["judged"]["fix"])),
+    ("관련어 판정", lambda run, mode: rate(run["judged"]["relation"])),
+    ("예문 판정", lambda run, mode: rate(run["judged"]["example"])),
+)
+
+
+def report_table(runs: dict[str, dict | None], collected: str) -> str:
+    """숫자만의 표. 카드의 내용(한자, 단어, 문장)은 넣지 않는다."""
+    lines = [
+        f"모은 때: {collected}. 방식마다 가장 최근 넣기다. `tools/experiment report`로 다시 모은다.",
+        "",
+        "| " + " | ".join(name for name, _ in COLUMNS) + " |",
+        "| " + " | ".join("---" for _ in COLUMNS) + " |",
+    ]
+    for mode in MODES:
+        run = runs.get(mode)
+        if run is None:
+            cells = [mode, "-", "서버에 닿지 않거나 넣기가 없다"] + ["-"] * (len(COLUMNS) - 3)
+        else:
+            cells = [value(run, mode) for _, value in COLUMNS]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def splice(document: str, table: str) -> str:
+    """문서의 표 자리(BEGIN~END)를 새 표로 바꾼다. 자리가 없으면 끝에 붙인다."""
+    block = f"{BEGIN}\n{table}\n{END}"
+    if BEGIN in document and END in document:
+        head, rest = document.split(BEGIN, 1)
+        return head + block + rest.split(END, 1)[1]
+    return document.rstrip("\n") + ("\n\n" if document.strip() else "") + block + "\n"
+
+
+# docs/experiment.md가 없을 때만 쓰는 머리. 설명과 띄우는 법은 그 문서에 있다
+DOCUMENT = "# v3 비교 실험\n\n## 결과\n\n"
+
+
+# 명령
+
+def run(command: list[str], **kwargs) -> None:
+    result = subprocess.run(command, **kwargs)
+    if result.returncode != 0:
+        raise Failure(f"실패했다({result.returncode}): {' '.join(command)}")
+
+
+def setup(notes: list[str], root: Path, reset: bool) -> None:
+    sources = [Path(note).expanduser() for note in notes]
+    names = [note_name(path) for path in sources]
+    for path in sources:
+        if not path.is_file():
+            raise Failure(f"노트가 없다: {path}")
+    dictionary = root / "jmdict.sqlite3"
+    if not dictionary.is_file():
+        raise Failure(f"사전이 없다: {dictionary}. tools/install-dictionaries {root}")
+    for mode in MODES:
+        folder = mode_dir(root, mode)
+        if folder.exists():
+            if not reset:
+                raise Failure(f"이미 있다: {folder}. 옆으로 치우고 새로 만들려면 --reset")
+            aside = folder.with_name(f"{folder.name}.old-{datetime.now():%Y%m%d-%H%M%S}")
+            folder.rename(aside)
+            print(f"{mode}: 예전 것을 {aside.name}으로 옮겼다")
+        (folder / "notes").mkdir(parents=True)
+        shutil.copy2(dictionary, folder / "jmdict.sqlite3")
+        for path, name in zip(sources, names):
+            shutil.copy2(path, folder / "notes" / name)
+        env = server_env(root, mode, dict(os.environ))
+        run([str(PYTHON), "-m", "alembic", "upgrade", "head"], cwd=SERVER, env=env, stdout=subprocess.DEVNULL)
+        print(f"{mode}: {folder} (노트 {len(names)}개, 빈 단어장)")
+
+
+def port_open(port: int) -> bool:
+    import socket
+    with socket.socket() as sock:
+        sock.settimeout(0.5)
+        return sock.connect_ex((HOST, port)) == 0
+
+
+def spawn(command: list[str], env: dict[str, str], log: Path, cwd: Path) -> dict:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("ab") as output:
+        process = subprocess.Popen(
+            command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    return {"pid": process.pid, "start": process_start(process.pid)}
+
+
+def wait_ready(mode: str, seconds: float = 30) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            if call("GET", server_url(mode) + "/api/experiment/runs", timeout=2)[0] == 200:
+                return True
+        except OSError:
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def start(root: Path, base: dict[str, str]) -> None:
+    entries = [entry for entry in load_state(root) if same_process(entry)]
+    if entries:
+        raise Failure(f"이미 띄운 것이 있다({len(entries)}개). tools/experiment stop")
+    if not (WEB_DIST / "index.html").is_file():
+        raise Failure("화면을 빌드하지 않았다: cd web && npm run build")
+    for mode in MODES:
+        if not (mode_dir(root, mode) / "yomori.sqlite3").is_file():
+            raise Failure(f"{mode}의 단어장이 없다. tools/experiment setup <노트...>")
+        if port_open(PORTS[mode]):
+            raise Failure(f"포트 {PORTS[mode]}을 이미 누가 쓴다")
+    hermes = hermes_bin(base)
+    if shutil.which(hermes) is None:
+        raise Failure(f"hermes를 찾지 못했다: {hermes}")
+    started: list[dict] = []
+    try:
+        for mode in MODES:
+            logs = mode_dir(root, mode) / "logs"
+            server = spawn([str(PYTHON), "-m", "yomori"], server_env(root, mode, base), logs / "server.log", SERVER)
+            started.append({"mode": mode, "role": "server", **server})
+            save_state(root, started)
+            if not wait_ready(mode):
+                raise Failure(f"{mode} 서버가 뜨지 않았다. {logs / 'server.log'}")
+            worker = spawn([str(PYTHON), "-m", "yomori.worker"], worker_env(root, mode, base),
+                           logs / "worker.log", SERVER)
+            started.append({"mode": mode, "role": "worker", **worker})
+            save_state(root, started)
+            print(f"{mode}: {server_url(mode)}/?view=agent  서버 {server['pid']}, 작업꾼 {worker['pid']}")
+    except Exception:
+        stop(root)
+        raise
+
+
+def stop(root: Path, wait: float = 30) -> None:
+    entries = load_state(root)
+    alive = [entry for entry in entries if same_process(entry)]
+    # 작업꾼 먼저. SIGTERM을 받으면 하던 Hermes 호출을 끝내고 결과를 보낸 뒤 내려간다
+    for role in ("worker", "server"):
+        group = [entry for entry in alive if entry["role"] == role]
+        for entry in group:
+            os.kill(entry["pid"], signal.SIGTERM)
+            print(f"{entry['mode']} {role} {entry['pid']}: 내리라고 했다")
+        deadline = time.monotonic() + (wait if role == "worker" else 10)
+        while time.monotonic() < deadline and any(same_process(entry) for entry in group):
+            time.sleep(0.5)
+        for entry in group:
+            if same_process(entry):
+                print(f"{entry['mode']} {role} {entry['pid']}: 아직 돈다(하던 호출을 끝내는 중일 수 있다)")
+    left = [entry for entry in entries if same_process(entry)]
+    save_state(root, left)
+    if not entries:
+        print("띄운 것이 없다")
+
+
+def start_imports() -> None:
+    for mode in MODES:
+        status, body = call("POST", server_url(mode) + "/api/imports", {"mode": mode}, timeout=600)
+        if status == 200:
+            print(f"{mode}: 넣기 #{body['id']}, 새로 넣은 것 {body['created']}개, 작업 {body['queued_tasks']}개")
+        else:
+            print(f"{mode}: {status} {body.get('message', '')}")
+
+
+def fetch_runs(mode: str) -> tuple[int, dict]:
+    return call("GET", server_url(mode) + "/api/experiment/runs", timeout=10)
+
+
+def status(root: Path) -> None:
+    running = {(entry["mode"], entry["role"]) for entry in load_state(root) if same_process(entry)}
+    for mode, run_summary in latest_runs(fetch_runs).items():
+        roles = "".join(role[0] for role in ("server", "worker") if (mode, role) in running) or "-"
+        if run_summary is None:
+            print(f"{mode}: 띄운 것 {roles}, 넣기 없음 또는 서버에 닿지 않는다")
+            continue
+        state = "끝남" if run_summary["finished_at"] else f"남은 작업 {run_summary['active_tasks']}개"
+        print(f"{mode}: 띄운 것 {roles}, 넣기 #{run_summary['run_id']} {state}, "
+              f"토큰 {run_summary['tokens']:,}, {duration(run_summary['seconds'])}, 도구 호출 {run_summary['tool_calls']}")
+
+
+def report() -> None:
+    runs = latest_runs(fetch_runs)
+    document = REPORT.read_text(encoding="utf-8") if REPORT.is_file() else DOCUMENT
+    REPORT.write_text(splice(document, report_table(runs, f"{datetime.now():%Y-%m-%d %H:%M}")), encoding="utf-8")
+    print(f"{REPORT.relative_to(REPO)}에 적었다")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="v3 비교 실험(v2, A, B)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    made = commands.add_parser("setup", help="방식마다 빈 단어장과 노트 사본을 만든다")
+    made.add_argument("notes", nargs="+", help="카드 노트 파일(숫자로 시작하는 .md)")
+    made.add_argument("--reset", action="store_true", help="이미 있는 exp-* 폴더를 옆으로 치우고 새로 만든다")
+    commands.add_parser("start", help="서버와 작업꾼을 띄운다")
+    commands.add_parser("import", help="방식마다 넣기를 시작한다")
+    commands.add_parser("status", help="방식마다 남은 작업")
+    commands.add_parser("report", help="docs/experiment.md의 표를 새로 모은다")
+    halt = commands.add_parser("stop", help="띄운 것을 내린다")
+    halt.add_argument("--wait", type=float, default=30, help="작업꾼이 하던 호출을 끝내기를 기다리는 초")
+    commands.add_parser("mcp", help="실험 서버를 가리키는 MCP 등록 명령을 보여 준다(실행하지 않는다)")
+    args = parser.parse_args(argv)
+    root = exp_root()
+    try:
+        if args.command == "setup":
+            setup(args.notes, root, args.reset)
+        elif args.command == "start":
+            start(root, dict(os.environ))
+        elif args.command == "import":
+            start_imports()
+        elif args.command == "status":
+            status(root)
+        elif args.command == "report":
+            report()
+        elif args.command == "stop":
+            stop(root, args.wait)
+        elif args.command == "mcp":
+            for command in mcp_commands(hermes_bin(dict(os.environ))):
+                print(" ".join(command))
+    except Failure as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

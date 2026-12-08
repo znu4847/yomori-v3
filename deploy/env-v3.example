@@ -19,3 +19,9 @@ YOMORI_HERMES_BIN=~/.local/bin/hermes
 
 # v3의 하루 토큰 멈춤 선
 YOMORI_TOKEN_LIMIT=3000000
+
+# 서버가 빌드한 화면(web/dist)도 줄 때. 비교 실험(tools/experiment)이 쓴다
+#YOMORI_WEB_DIR=~/yomori-v3/web/dist
+
+# 작업꾼이 쓸 MCP 등록 이름. 없으면 방식의 기본(yomori-a, yomori-b)이다. 비교 실험은 yomori-exp-a, yomori-exp-b
+#YOMORI_MCP_SERVER=yomori-exp-a
