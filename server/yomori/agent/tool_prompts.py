@@ -56,7 +56,7 @@ reason은 한국어 한두 문장으로 쓴다. 고칠 값을 알면 suggestion�
 
 RELATE = f"""\
 단어마다 뜻이 같거나 가깝거나 반대인 단어를 그 단어의 candidates에서 고른다. 일본어로서 판단한다.
-candidates에는 후보의 표기와 읽기만 있다. 후보의 뜻은 도구로 찾는다.
+candidates의 후보에는 뜻이 없다. 후보의 뜻은 도구로 찾는다.
 
 도구
 - find_related(task_id, word_id): 그 단어의 후보를 단어장의 뜻(glosses)과 함께 돌려준다. words의 단어마다 그 단어의 id로 한 번 부른다.
