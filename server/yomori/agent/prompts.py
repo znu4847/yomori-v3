@@ -3,6 +3,7 @@
 둘이 같은지는 `tests/test_agent_prompts.py`가 본다. 지시문을 고칠 때는 스펙을 먼저 고친다.
 """
 import json
+import os
 from typing import Any
 
 from yomori.agent.intake_prompts import VERIFY_WORD, VERIFY_WORD_EXAMPLE, WRITE_GLOSS, WRITE_GLOSS_EXAMPLE
@@ -182,8 +183,20 @@ def toolset(kind: str, mode: str = "v2") -> str:
     return TOOLSETS.get(kind, "todo")
 
 
+# 다른 사람이 자기 Hermes 공급자와 모델로 돌릴 수 있게 환경 변수로 바꾼다. 없으면 위의 값이다.
+PROVIDER_ENV = "YOMORI_HERMES_PROVIDER"
+MODEL_ENV = "YOMORI_HERMES_MODEL"
+HEAVY_MODEL_ENV = "YOMORI_HERMES_HEAVY_MODEL"
+
+
+def provider() -> str:
+    return os.environ.get(PROVIDER_ENV) or PROVIDER
+
+
 def model(kind: str) -> str:
-    return MODELS.get(kind, MODEL)
+    if kind in MODELS:
+        return os.environ.get(HEAVY_MODEL_ENV) or MODELS[kind]
+    return os.environ.get(MODEL_ENV) or MODEL
 
 
 # 추론의 세기를 따로 주는 종류. 나머지는 Hermes의 설정대로 돈다.

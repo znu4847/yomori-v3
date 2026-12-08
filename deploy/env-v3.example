@@ -25,3 +25,8 @@ YOMORI_TOKEN_LIMIT=3000000
 
 # 작업꾼이 쓸 MCP 등록 이름. 없으면 방식의 기본(yomori-a, yomori-b)이다. 비교 실험은 yomori-exp-a, yomori-exp-b
 #YOMORI_MCP_SERVER=yomori-exp-a
+
+# 작업꾼이 Hermes를 부를 공급자와 모델. 비우면 openai-api, gpt-5.6-luna, gpt-5.6-terra
+# YOMORI_HERMES_PROVIDER=
+# YOMORI_HERMES_MODEL=
+# YOMORI_HERMES_HEAVY_MODEL=

@@ -21,7 +21,7 @@ from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from yomori.agent.prompts import INSTRUCTIONS, PROVIDER, build_prompt, model, reasoning, toolset
+from yomori.agent.prompts import INSTRUCTIONS, build_prompt, model, provider, reasoning, toolset
 from yomori.agent.tool_prompts import MCP_SERVERS, PROFILE, mode_toolset
 
 Post = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
@@ -105,7 +105,7 @@ def run_hermes(hermes: str, prompt: str, kind: str, timeout: float, mode: str = 
         usage_file = Path(directory) / "usage.json"
         profile, tools = hermes_tools(kind, mode, os.environ.get(MCP_SERVER_ENV) or None)
         command = [
-            hermes, *profile, "-z", prompt, "-m", model(kind), "--provider", PROVIDER,
+            hermes, *profile, "-z", prompt, "-m", model(kind), "--provider", provider(),
             "-t", tools, "--ignore-rules", "--usage-file", str(usage_file),
         ]
         if level := reasoning(kind):

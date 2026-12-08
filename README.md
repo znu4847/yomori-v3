@@ -64,7 +64,7 @@ hermes profile create yomori --clone --no-alias
 hermes -p yomori config set tools.tool_search.enabled off
 ```
 
-- `--clone`은 지금의 프로필에서 설정과 키를 베껴 온다. API 키와 공급자는 평소 Hermes에 넣던 대로 넣는다. 작업꾼은 `--provider openai-api`와 모델 `gpt-5.6-luna`(메모와 한자 음훈은 `gpt-5.6-terra`)로 부른다. 다른 공급자나 모델을 쓰려면 `server/yomori/agent/prompts.py`의 `PROVIDER`, `MODEL`을 바꾼다
+- `--clone`은 지금의 프로필에서 설정과 키를 베껴 온다. API 키와 공급자는 평소 Hermes에 넣던 대로 넣는다. 작업꾼은 `--provider openai-api`와 모델 `gpt-5.6-luna`(메모와 한자 음훈은 `gpt-5.6-terra`)로 부른다. 다른 공급자나 모델을 쓰려면 작업꾼에 `YOMORI_HERMES_PROVIDER`, `YOMORI_HERMES_MODEL`(가벼운 작업과 카드 에이전트), `YOMORI_HERMES_HEAVY_MODEL`(메모와 한자 음훈)을 준다. 비우면 위의 값이다
 - `tools.tool_search.enabled`는 이 프로필에서만 끈다. 켜 두면 Hermes가 MCP 도구를 tool_search 다리를 거쳐 찾아 부르는데, 예문 작업 하나에 토큰이 약 190k 들었다. 끄고 도구를 바로 실으니 약 25.8k였다
 
 MCP 서버를 방식마다 등록한다. 이름은 A가 `yomori-a`, B가 `yomori-b`이고, `YOMORI_SERVER`에 그 방식을 넣을 v3 서버의 주소를 준다. 묻는 것에 답하도록 `printf 'Y\n' |`를 앞에 붙인다.
