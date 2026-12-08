@@ -1087,6 +1087,22 @@ Hermes가 세 주소를 직접 부르는 방식은 쓰지 않는다. 2026-11-29�
 | `relate` | 단어 하나(화면 입력) | 4.1k~4.6k | 6~16초 |
 | `write_gloss` | 단어 하나 | 3.4k~3.5k | 4~6초 |
 
+### 에이전트의 도구 (v3)
+
+MCP 도구 층(`python -m yomori.mcp`)이 부르는 주소다. 본체는 `server/yomori/tools.py`에 있다.
+
+`POST /api/tools/{name}`
+
+- 본문은 `{"task_id": 정수, ...그 도구의 인자}`다. 응답은 `{"ok": bool, "result": ..., "message": str|null}`이다
+- 도구가 일을 하지 않으면(인자가 없거나 종류가 틀렸다, 그런 단어가 없다, 예문이 검사에 어긋났다) 200에 `ok: false`이고 `message`에 이유가 있다
+- 작업이 `진행 중`이 아니면 409 `task_not_active`이고 아무것도 쓰지 않는다. 없는 작업은 404 `not_found`, 없는 도구는 404 `unknown_tool`, `task_id`가 없으면 400 `bad_request`다. 이때도 응답에 `ok: false`, `code`, `message`가 있다
+- 부를 때마다 `tool_call`에 한 줄을 남긴다(거절도). 한 작업의 호출이 60번(`TOOL_CALL_LIMIT`)을 넘으면 429 `too_many_calls`이고 그 작업을 실패로 닫는다. 이유는 `도구 호출이 60번을 넘었다`다
+- 읽기 도구(A와 B가 함께 쓴다)
+  - `lookup_word(surface)` → `{"dictionary": [{reading, pos, en}], "words": [{id, reading, glosses}]}`. `words`는 단어장에 같은 표기가 있을 때
+  - `lookup_kanji(char)` → `{on, kun, meaning_en, korean, card}`. `card`는 단어장의 한자(`{meaning, status, readings: [{kind, reading, surface?}]}`)이고 없으면 null이다. 한자 사전의 영어 뜻은 사전 파일에 넣지 않아서 `meaning_en`은 비어 있다
+  - `find_related(word_id)` → `relate`의 후보와 같은 모양 `[{id, surface, reading, glosses, why}]`. 이미 이어진 짝만 뺀다
+  - `check_example(word_id, sentence, reading)` → `{passes, reasons}`. `example`의 예문 거르기와 같은 규칙이다. 사전에 없는 읽기여서 확신하지 못하는 것은 통과하되 `reasons`에 그렇다고 적는다
+
 ## 화면이 기기에 저장하는 것
 
 서버를 거치지 않고 브라우저에 두는 것이다. API가 없다.
