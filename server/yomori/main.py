@@ -21,6 +21,7 @@ from yomori.api.random import router as random_router
 from yomori.api.quiz import router as quiz_router
 from yomori.api.imports import router as imports_router
 from yomori.api.intake import router as intake_router
+from yomori.api.lab import router as lab_router
 from yomori.api.map import router as map_router
 from yomori.api.memos import router as memos_router
 from yomori.api.recommend import router as recommend_router
@@ -82,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = sessions
     # 올리기(POST /api/imports/upload)를 넣기의 주소보다 먼저 둔다
     app.include_router(experiment_router)
+    app.include_router(lab_router)
     app.include_router(imports_router)
     app.include_router(agent_router)
     mount_admin(app, sessions)

@@ -267,6 +267,12 @@
   overflow-wrap: anywhere;
 }
 
+/* 실험실 허브: 꺼진 서버, 넣기가 없는 서버의 한 줄 */
+.agent-table td.agent-cell-note {
+  color: var(--muted);
+  text-align: left;
+}
+
 /* 판정 */
 .agent-picker {
   min-height: var(--touch-target);

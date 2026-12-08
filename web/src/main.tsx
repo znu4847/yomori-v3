@@ -17,11 +17,14 @@ const SphereFrame = lazy(() => import("./frame/SphereFrame").then((module) => ({
 const GrammarPage = lazy(() => import("./screens/Grammar").then((module) => ({ default: module.GrammarPage })));
 // 에이전트 페이지(?view=agent, v3)도 따로 받는다
 const AgentPage = lazy(() => import("./screens/AgentPage").then((module) => ({ default: module.AgentPage })));
+// 실험실의 허브(?view=lab, v3)
+const LabPage = lazy(() => import("./screens/LabPage").then((module) => ({ default: module.LabPage })));
 
 function Root() {
   const view = viewOf(window.location.search);
   if (view === "grammar") return <Suspense fallback={null}><GrammarPage /></Suspense>;
   if (view === "agent") return <Suspense fallback={null}><AgentPage /></Suspense>;
+  if (view === "lab") return <Suspense fallback={null}><LabPage /></Suspense>;
   return view === "sphere" ? <Suspense fallback={null}><SphereFrame /></Suspense> : <AppFrame />;
 }
 

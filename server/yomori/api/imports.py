@@ -66,15 +66,22 @@ def start_import(
     session: Annotated[Session, Depends(get_session)], body: Annotated[Any, Body()] = None,
 ) -> dict[str, Any] | JSONResponse:
     # v3: 본문 {"mode": "v2"|"A"|"B"}. 본문이나 mode가 없으면 v2다.
+    # v3 실험실: model, provider, memo도 받는다(`tools/experiment lab new`). 검사는 올리기와 같다.
+    from yomori.experiment import UploadError, lab_fields
+
     mode = body.get("mode", "v2") if isinstance(body, dict) else "v2"
     if body is not None and not isinstance(body, dict) or mode not in values.AGENT_MODES:
         return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
+    try:
+        lab = lab_fields(body or {})
+    except UploadError as exc:
+        return error(400, exc.code, str(exc))
     if not import_lock.acquire(blocking=False):
         return error(409, "conflict", "이미 넣기가 진행 중이다")
     try:
         if (busy := busy_error(session)) is not None:
             return busy
-        run = run_import(session, get_settings(), mode)
+        run = run_import(session, get_settings(), mode, **lab)
         return summary(run, sum(run.report["tasks"].values()))
     except ImportUnavailable as exc:
         return error(409, "conflict", str(exc))

@@ -206,47 +206,100 @@ def test_one_server_takes_runs_of_every_mode_in_turn(session, notes, client):
 tool = load_tool()
 
 
-def test_lab_environments_and_mcp_command(tmp_path):
+def test_lab_environments_and_mcp_pool(tmp_path):
     base = {"PATH": "/bin", "YOMORI_HERMES_MODEL": "env/light", "YOMORI_HERMES_BIN": "/opt/hermes"}
-    server = tool.lab_server_env(tmp_path, base)
-    assert server["YOMORI_DATA_DIR"] == str(tmp_path / "lab")
-    assert (server["YOMORI_HOST"], server["YOMORI_PORT"]) == ("127.0.0.1", "8761")
-    assert server["YOMORI_TOKEN_PAUSE_AT"] == "6000000"
-    worker_env = tool.lab_worker_env(base)
+    hub = tool.lab_server_env(tmp_path, base)
+    assert hub["YOMORI_DATA_DIR"] == str(tmp_path / "lab")
+    assert (hub["YOMORI_HOST"], hub["YOMORI_PORT"]) == ("127.0.0.1", "8761")
+    assert hub["YOMORI_LAB_PEERS_FILE"] == str(tmp_path / "lab" / "peers.json")
+    folder = tmp_path / "lab" / "run-3"
+    server = tool.run_server_env(folder, 8773, base)
+    assert (server["YOMORI_DATA_DIR"], server["YOMORI_PORT"]) == (str(folder), "8773")
+    assert server["YOMORI_TOKEN_PAUSE_AT"] == "3000000"
+    assert "YOMORI_LAB_PEERS_FILE" not in server
+    worker_env = tool.run_worker_env(8773, base)
     # 모델은 넣기가 정한다. 작업꾼의 환경에 남기지 않는다
     assert "YOMORI_HERMES_MODEL" not in worker_env
-    assert (worker_env["YOMORI_PORT"], worker_env["YOMORI_MCP_SERVER"]) == ("8761", "yomori-lab")
+    assert (worker_env["YOMORI_PORT"], worker_env["YOMORI_MCP_SERVER"]) == ("8773", "yomori-lab-8773")
     assert tool.LAB_PORT not in tool.PORTS.values() and tool.LAB_STATE != tool.STATE
-    assert tool.lab_mcp_command("/bin/hermes", tool.Path("/venv/bin/python")) == [
-        "/bin/hermes", "-p", "yomori", "mcp", "add", "yomori-lab", "--command", "/venv/bin/python",
-        "--env", "YOMORI_SERVER=http://127.0.0.1:8761", "--args", "-m", "yomori.mcp"]
+    commands = tool.lab_mcp_commands("/bin/hermes", tool.Path("/venv/bin/python"))
+    assert len(commands) == 10
+    assert commands[0] == [
+        "/bin/hermes", "-p", "yomori", "mcp", "add", "yomori-lab-8771", "--command", "/venv/bin/python",
+        "--env", "YOMORI_SERVER=http://127.0.0.1:8771", "--args", "-m", "yomori.mcp"]
+    assert commands[-1][5] == "yomori-lab-8780"
+
+
+def test_free_port_skips_taken_and_open_ports_and_fails_when_full():
+    assert tool.free_port(set(), is_open=lambda port: False) == 8771
+    assert tool.free_port({8771, 8772}, is_open=lambda port: port == 8773) == 8774
+    with pytest.raises(tool.Failure, match="8771~8780을 모두 쓰고 있다"):
+        tool.free_port(set(range(8771, 8776)), is_open=lambda port: port >= 8776)
+
+
+def make_run(root, number, port, mode="B", model=None):
+    folder = root / "lab" / f"run-{number}"
+    folder.mkdir(parents=True)
+    tool.write_meta(folder, {"n": number, "port": port, "mode": mode, "model": model, "memo": None})
+    return folder
+
+
+def test_peers_file_lists_fixed_servers_and_every_run(tmp_path):
+    make_run(tmp_path, 1, 8771)
+    make_run(tmp_path, 10, 8772, model="gpt-6-luna")
+    (tmp_path / "lab" / "run-2").mkdir()  # lab-run.json이 없는 폴더는 넣기가 아니다
+    tool.write_peers(tmp_path)
+    peers = json.loads((tmp_path / "lab" / "peers.json").read_text(encoding="utf-8"))["peers"]
+    assert [(peer["id"], peer["url"]) for peer in peers] == [
+        ("exp-v2", "http://127.0.0.1:8751"), ("exp-A", "http://127.0.0.1:8752"), ("exp-B", "http://127.0.0.1:8753"),
+        ("hub", "http://127.0.0.1:8761"), ("run-1", "http://127.0.0.1:8771"), ("run-10", "http://127.0.0.1:8772")]
+    assert peers[0]["label"] == "실험 #1 v2" and peers[5]["label"] == "실험실 #10"
+    # 다음 번호는 lab-run.json이 없는 폴더까지 보고 고른다
+    assert tool.next_number(tmp_path) == 11
+    from yomori import lab
+    assert [peer.id for peer in lab.parse_peers({"peers": peers})] == [peer["id"] for peer in peers]
+
+
+def test_lab_new_checks_fields_before_making_anything(tmp_path):
+    with pytest.raises(tool.Failure, match="방식"):
+        tool.check_fields("C", None, None)
+    with pytest.raises(tool.Failure, match="모델 이름"):
+        tool.check_fields("B", "gpt 5", None)
+    with pytest.raises(tool.Failure, match="200자"):
+        tool.check_fields("B", None, "가" * 201)
+    tool.check_fields("A", "gpt-6-luna", "메모")
 
 
 LAB_RUN = {"run_id": 2, "mode": "B", "model": None, "provider": None, "models_used": ["gpt-5.6-luna"],
            "prompt_version": "B-2", "memo": "책의 글이 들 수 있는 메모", "started_at": "x", "finished_at": "y",
            "active_tasks": 0, "error": None, "cards": 3, "tokens": 120000, "seconds": 95, "tool_calls": 40,
            "tool_refused": 1, "fixes": 2, "examples": 27, "examples_rejected": 1, "relations": 4,
-           "judged": {"fix": [1, 2], "relation": [0, 0], "example": [9, 10]}}
+           "judged": {"fix": [1, 2], "relation": [0, 0], "example": [9, 10]},
+           "peer": "run-1", "peer_label": "실험실 #1", "port": 8771}
 
 
-def test_lab_table_has_model_and_no_memo():
-    table = tool.lab_table([{**LAB_RUN, "run_id": 3, "model": "gpt-5.5", "models_used": ["gpt-5.5"]}, LAB_RUN],
-                           "20261208-1900", "2026-12-08 19:30")
-    lines = table.splitlines()
-    assert lines[0] == "### 실험실 단어장 20261208-1900"
-    assert lines[4].startswith("| 넣기 | 방식 | 모델 | 프롬프트 버전 |")
-    assert lines[6].startswith("| #2 | B | 기본값(gpt-5.6-luna) | B-2 | 예 | 3 | 120,000 | 1분 35초 |")
-    assert lines[7].startswith("| #3 | B | gpt-5.5 | B-2 |")
-    assert "메모" not in table
-    assert all(line.count("|") == lines[4].count("|") for line in lines[4:])
+def test_lab_table_has_server_and_model_and_no_memo():
+    body = {
+        "peers": [{"id": "exp-B", "label": "실험 #1 B", "port": 8753, "state": "꺼짐"},
+                  {"id": "run-1", "label": "실험실 #1", "port": 8771, "state": "켜짐"},
+                  {"id": "run-2", "label": "실험실 #2", "port": 8772, "state": "켜짐"}],
+        "runs": [{**LAB_RUN, "peer": "run-2", "peer_label": "실험실 #2", "port": 8772, "run_id": 1,
+                  "model": "gpt-6-luna", "models_used": ["gpt-6-luna"]}, LAB_RUN],
+    }
+    lines = tool.lab_table(body, "2026-12-08 19:30").splitlines()
+    assert lines[2].startswith("| 서버 | 넣기 | 방식 | 모델 | 프롬프트 버전 |")
+    assert lines[4].startswith("| 실험실 #1 · 8771 | #2 | B | 기본값(gpt-5.6-luna) | B-2 | 예 | 3 | 120,000 | 1분 35초 |")
+    assert lines[5].startswith("| 실험실 #2 · 8772 | #1 | B | gpt-6-luna | B-2 |")
+    assert lines[-1] == "닿지 않은 서버(꺼짐): 실험 #1 B · 8753. 그 넣기는 이 표에 없다."
+    assert "메모" not in "\n".join(lines)
+    assert all(line.count("|") == lines[2].count("|") for line in lines[2:6])
 
 
-def test_lab_blocks_are_kept_per_vocabulary():
-    first = tool.splice_lab("# 문서\n", "a", "표 a1")
-    second = tool.splice_lab(first, "b", "표 b1")
-    third = tool.splice_lab(second, "a", "표 a2")
-    assert "표 a1" not in third and "표 a2" in third and "표 b1" in third
-    assert third.index("표 a2") < third.index("표 b1")
+def test_lab_block_is_replaced_in_place():
+    first = tool.splice_lab("# 문서\n\n## 뒤\n", "표 1")
+    second = tool.splice_lab(first.replace("## 뒤", "## 뒤\n\n덧붙임"), "표 2")
+    assert "표 1" not in second and "표 2" in second and "덧붙임" in second
+    assert second.count(tool.LAB_BEGIN) == 1
 
 
 def test_readings_queued_by_a_run_belong_to_that_run(session, notes):

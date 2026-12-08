@@ -129,21 +129,24 @@ cd server
 
 ## 실험실
 
-서버 하나와 작업꾼 하나로 방식(v2, A, B)과 모델을 넣기마다 골라 돌리고, 모든 넣기를 한 페이지에서 견주고 판정한다.
+넣기마다 새 단어장, 자기 서버, 자기 작업꾼으로 방식(v2, A, B)과 모델을 골라 돌린다. 모든 넣기는 허브의 한 페이지에서 견주고 판정한다.
 넣기의 모델은 서버가 작업과 함께 작업꾼에게 준다. 작업꾼의 환경 변수보다 앞선다.
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `tools/experiment lab mcp` | 실험실 서버를 가리키는 MCP 등록 명령(`yomori-lab`)을 보여 준다. A와 B가 함께 쓴다. 실행하지 않는다 |
-| `tools/experiment lab setup` | `lab`에 빈 단어장, 사전 사본, 빈 노트 폴더를 만든다. 있으면 마이그레이션만 한다. `--reset`이면 예전 것을 옆으로 치우고 새 단어장을 만든다 |
-| `tools/experiment lab start` | 서버(127.0.0.1:8761)와 작업꾼을 띄운다 |
-| `tools/experiment lab status` | 넣기마다 한 줄 |
-| `tools/experiment lab stop` | 실험실에서 띄운 것만 내린다 |
+| `tools/experiment lab mcp` | 넣기마다의 서버를 가리키는 MCP 등록 명령(`yomori-lab-8771`~`yomori-lab-8780`)을 보여 준다. 실행하지 않는다 |
+| `tools/experiment lab setup` | 허브의 폴더 `lab`(빈 단어장, 사전 사본)과 피어 파일을 만든다. 있으면 마이그레이션과 피어 파일만 한다 |
+| `tools/experiment lab start` | 허브(127.0.0.1:8761)만 띄운다. 작업꾼은 없다 |
+| `tools/experiment lab new --mode B [--model M] [--memo T] <노트...>` | `lab/run-<n>`에 새 단어장을 만들고 8771부터 빈 포트에 서버, 작업꾼, 넣기를 시작한다 |
+| `tools/experiment lab status` | 허브와 넣기마다 한 줄 |
+| `tools/experiment lab stop [--run n]` | 넣기 하나, 또는 허브까지 모두 내린다. 단어장은 남는다 |
+| `tools/experiment lab restart` | 재부팅 뒤에. 허브와 넣기마다의 서버를 다시 띄운다(작업꾼 없음) |
 
-- 넣기는 `http://127.0.0.1:8761/?view=agent`에서 한다. 앞 넣기가 다 끝나야 다음 넣기를 받는다
-- 단어장이 하나라 같은 카드를 두 번 넣으면 두 번째는 바뀐 단어가 없어 작업이 올라가지 않는다. 같은 카드를 다른 방식이나 모델로 다시 돌리려면 `report`로 표를 남기고 `lab stop`, `lab setup --reset`, `lab start`로 새 단어장을 만든다
-- 토큰은 실험실 단어장의 것만 센다. 멈춤 선은 6M이다
-- `tools/experiment report`가 실험실의 넣기도 [docs/experiment.md](docs/experiment.md)에 단어장마다 표로 모은다(메모는 옮기지 않는다)
+- 페이지는 `http://127.0.0.1:8761/?view=lab`이다. 피어 파일(`lab/peers.json`)의 서버들(실험 #1의 8751~8753, 허브, 넣기마다의 서버)의 넣기를 한 표로 보이고, 고른 넣기를 판정한다. 꺼진 서버는 "꺼짐" 한 줄이다
+- 넣기마다 단어장이 따로라 같은 카드를 방식이나 모델을 바꿔 몇 번이고 다시 넣는다. 넣기끼리 결과가 섞이지 않는다
+- 작업꾼은 할 것이 없으면 내려가고 서버는 판정을 위해 남는다. 토큰 멈춤 선은 넣기마다 3M이다
+- 포트는 8771~8780의 열 자리다. 다 차면 `lab new`가 멈춘다. 판정을 마친 넣기를 `lab stop --run n`으로 내리면 그 자리를 다시 쓴다
+- `tools/experiment report`가 허브의 표를 [docs/experiment.md](docs/experiment.md)에 모은다(메모는 옮기지 않는다)
 
 ## 시험
 

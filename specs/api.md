@@ -920,7 +920,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 
 `POST /api/imports`
 
-- 받는 것은 없거나 `{"mode": "v2"|"A"|"B"}`(v3)다. 없으면 `v2`이고 그 밖의 값이면 400 `bad_mode`이며 실행 기록을 만들지 않는다. 방식은 실행 기록과 이 넣기의 작업에 적힌다. 서버의 정해진 폴더(`YOMORI_NOTES_DIR`)를 읽는다. 승인했지만 아직 노트에 없는 고침은 적용한 것으로 치고 읽는다. 고칠 줄이 노트에 하나도 남지 않은 고침은 이때 닫는다
+- 받는 것은 없거나 `{"mode": "v2"|"A"|"B"}`(v3)다. 없으면 `v2`이고 그 밖의 값이면 400 `bad_mode`이며 실행 기록을 만들지 않는다. 실험실: `model`, `provider`, `memo`도 받는다. 뜻과 검사(400 `bad_model`, `bad_field`)는 `POST /api/imports/upload`와 같다. `tools/experiment lab new`가 부른다. 방식은 실행 기록과 이 넣기의 작업에 적힌다. 서버의 정해진 폴더(`YOMORI_NOTES_DIR`)를 읽는다. 승인했지만 아직 노트에 없는 고침은 적용한 것으로 치고 읽는다. 고칠 줄이 노트에 하나도 남지 않은 고침은 이때 닫는다
 - 읽기, 코드의 검사, 합치기, 한자 연결까지 그 자리에서 하고, 에이전트가 할 일을 큐에 올린 뒤 돌아온다
 - 이미 도는 넣기가 있으면 409다. v3: 앞 넣기의 작업이 대기나 진행 중으로 남아 있어도(예문 같은 뒤에서 도는 종류까지) 409이고 메시지에 그 넣기의 번호가 있다. 비교 실험은 넣기의 결과를 시각 구간으로 가르므로 넣기가 겹치면 뒤 넣기가 앞 넣기의 결과를 가져간다. 노트 폴더나 사전 파일이 없어도, 사전 파일에 한자 사전이 없어도 409이고, 이때는 실행 기록을 만들지 않는다
 - 넣다가 오류가 나면 500이다. 넣던 것은 모두 되돌리고, 실행 기록의 `report`에 `error`만 남긴다
@@ -1008,6 +1008,50 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 - 받은 것을 그대로 돌려준다. 같은 넣기와 대상이면 덮어쓴다
 - `target`이 `fix`/`relation`/`example`이 아니거나 `verdict`가 맞음/틀림이 아니거나 id가 정수가 아니면 400 `bad_request`, 넣기나 대상이 없으면 404
 
+## 실험실 허브 (v3)
+
+실험실의 허브(127.0.0.1:8761)의 페이지(`?view=lab`)가 부른다. 여러 서버(피어)의 넣기를 한 표로 모으고, 표본과 판정을 그 피어로 넘긴다. 피어의 `GET /api/experiment/runs`, `.../sample`, `POST /api/experiment/judgments`를 서버끼리 127.0.0.1로 부른다.
+
+피어는 피어 파일(`YOMORI_LAB_PEERS_FILE`, JSON)에서 읽는다. 요청마다 다시 읽는다. 파일이 없으면(환경 변수가 없으면) `YOMORI_LAB_PEERS`(쉼표로 이은 주소, id는 `p<포트>`, 이름은 포트)다. 둘 다 없으면 피어가 없다.
+
+```json
+{ "peers": [
+  { "id": "exp-B", "label": "실험 #1 B", "url": "http://127.0.0.1:8753" },
+  { "id": "run-1", "label": "실험실 #1", "url": "http://127.0.0.1:8771" }
+] }
+```
+
+- `url`은 `http://127.0.0.1:<포트>`나 `http://localhost:<포트>`만 받는다. 다른 호스트, https, 경로가 붙은 주소, 포트가 없는 주소의 줄은 건너뛴다. 허브가 이 기계 밖으로 요청을 넘기지 않게 한다
+- `id`는 영문, 숫자, `_`, `-`의 40자까지다. 틀리거나 앞 줄과 겹치는 줄은 건너뛴다. `label`이 비면 `id`다. 파일이 깨졌으면 피어가 없다
+
+`GET /api/lab/runs`
+
+```json
+{ "peers": [
+    { "id": "exp-B", "label": "실험 #1 B", "url": "http://127.0.0.1:8753", "port": 8753, "state": "꺼짐",
+      "message": "닿지 않는다: ..." },
+    { "id": "run-1", "label": "실험실 #1", "url": "http://127.0.0.1:8771", "port": 8771, "state": "켜짐", "message": null } ],
+  "runs": [
+    { "run_id": 1, "mode": "B", "model": "gpt-6-luna", "...": "...", "peer": "run-1", "peer_label": "실험실 #1", "port": 8771 } ] }
+```
+
+- `peers`는 피어 파일의 차례다. 닿지 않거나 200과 넣기 목록으로 답하지 않는 피어는 `state`가 `꺼짐`이고 넣기가 없다. 오류 페이지를 내지 않는다
+- `runs`는 피어의 차례대로 각 피어의 `GET /api/experiment/runs`(최근 것이 위)에 `peer`, `peer_label`, `port`를 붙인 것이다
+- 피어를 함께 부른다. 피어 하나는 5초까지 기다린다
+
+`GET /api/lab/{peer}/runs/{run_id}/sample`
+
+- 그 피어의 `GET /api/experiment/runs/{run_id}/sample`을 부르고 상태와 본문을 그대로 준다
+
+`POST /api/lab/{peer}/judgments`
+
+```json
+{ "run_id": 3, "target": "example", "target_id": 12, "verdict": "맞음" }
+```
+
+- 그 피어의 `POST /api/experiment/judgments`로 넘기고 상태와 본문을 그대로 준다. 본문의 검사는 피어가 한다. 본문이 JSON 객체가 아니면 허브가 400 `bad_request`다
+- 피어 파일에 없는 피어는 404 `not_found`, 닿지 않는 피어는 502 `peer_down`("실험 #1 A(8752)에 닿지 않는다. 꺼져 있다")이다. 표본과 판정은 15초까지 기다린다
+
 ## 에이전트가 부르는 것
 
 에이전트에게 맡기는 일은 모두 "작업"으로 큐에 쌓인다. 에이전트 쪽은 작업을 하나 받아 가서 처리하고 결과를 돌려준다. 작업의 종류와, 종류마다의 입력과 출력은 [yomori 에이전트 지시문](agent-prompts.md)에 있다.
@@ -1080,7 +1124,7 @@ Mac의 명령(`tools/yomori-sync`)이 부른다. 승인한 고침을 노트에 �
 
 ### 누가 부르는가
 
-작업꾼이 부른다. 서버와 따로 도는 작은 프로세스이고, 한 번에 작업 하나를 한다. 서버 하나에 하나만 띄운다. `claim`은 둘이 동시에 부르는 경우를 막지 않는다(고르고 고치는 사이에 잠금이 없어 둘이 같은 작업을 받을 수 있다). 실험실도 작업꾼 하나다. `python -m yomori.worker`로 띄우고 Ctrl-C나 SIGTERM으로 내린다. 하던 작업은 끝내고 내려간다. 실제 단어장의 작업꾼은 사용자 단위의 서비스 하나로 띄워 둔다(README의 "띄워 두기"). 죽으면 다시 뜨지만, Hermes가 잇달아 세 번 안 돼 스스로 내려간 것은 저절로 다시 뜨지 않는다.
+작업꾼이 부른다. 서버와 따로 도는 작은 프로세스이고, 한 번에 작업 하나를 한다. 서버 하나에 하나만 띄운다. `claim`은 둘이 동시에 부르는 경우를 막지 않는다(고르고 고치는 사이에 잠금이 없어 둘이 같은 작업을 받을 수 있다). 실험실은 넣기마다 서버와 작업꾼이 하나씩이다. `python -m yomori.worker`로 띄우고 Ctrl-C나 SIGTERM으로 내린다. 하던 작업은 끝내고 내려간다. 실제 단어장의 작업꾼은 사용자 단위의 서비스 하나로 띄워 둔다(README의 "띄워 두기"). 죽으면 다시 뜨지만, Hermes가 잇달아 세 번 안 돼 스스로 내려간 것은 저절로 다시 뜨지 않는다.
 
 1. `claim`으로 작업을 받는다. 없으면 `wait_seconds`만큼 쉬고 다시 부른다
 2. Hermes에 줄 글을 만든다. 순서는 공통 지시문, 그 종류의 지시문, "출력"과 출력의 예, "입력"과 작업의 `input`이다. 지시문과 예는 [yomori 에이전트 지시문](agent-prompts.md)의 것이다
@@ -1110,7 +1154,7 @@ hermes -z "<글>" -m <모델> --provider openai-api -t todo --ignore-rules --usa
 - 띄울 때 hermes를 찾지 못하면 작업을 받지 않고 끝난다
 - `--kinds check_words,merge_glosses`는 그 종류만 받고, `--max-tasks 10`은 열 개를 하고 내려가고, `--until-empty`는 받을 것이 없으면 내려간다. 서버의 주소는 `--server`(기본은 `YOMORI_HOST`, `YOMORI_PORT`), hermes의 자리는 `--hermes`(`YOMORI_HERMES_BIN`)로 준다
 - 작업 하나에 한 줄을 표준 출력에 적는다. 파일로 남기지 않는다
-- v3: MCP 서버의 도구를 쓰는 작업(방식 A의 도구 종류, 방식 B의 `card_agent`)은 프로필 `yomori`(`-p yomori`)로 부르고 `-t`에 그 방식의 MCP 서버(`yomori-a`, `yomori-b`)를 준다. `YOMORI_MCP_SERVER`를 주면 그 등록 이름을 대신 쓴다. 비교 실험(`tools/experiment`)의 작업꾼이 실험 서버(8752, 8753)를 가리키는 `yomori-exp-a`, `yomori-exp-b`를 쓸 때다. 작업꾼 하나는 서버 하나만 받고 MCP 서버는 방식과 상관없이 같은 도구를 내므로 이름 하나면 된다. 실험실(8761)의 작업꾼은 A와 B를 모두 `yomori-lab`으로 부른다
+- v3: MCP 서버의 도구를 쓰는 작업(방식 A의 도구 종류, 방식 B의 `card_agent`)은 프로필 `yomori`(`-p yomori`)로 부르고 `-t`에 그 방식의 MCP 서버(`yomori-a`, `yomori-b`)를 준다. `YOMORI_MCP_SERVER`를 주면 그 등록 이름을 대신 쓴다. 비교 실험(`tools/experiment`)의 작업꾼이 실험 서버(8752, 8753)를 가리키는 `yomori-exp-a`, `yomori-exp-b`를 쓸 때다. 작업꾼 하나는 서버 하나만 받고 MCP 서버는 방식과 상관없이 같은 도구를 내므로 이름 하나면 된다. 실험실의 넣기마다의 작업꾼은 그 서버의 포트를 가리키는 `yomori-lab-<포트>`(8771~8780)로 부른다
 
 Hermes가 세 주소를 직접 부르는 방식은 쓰지 않는다. 2026-11-29에 둘 다 돌려 보았다(`changes/archive/01-hermes-spike`). 직접 부르면 같은 `write_gloss` 하나에 토큰이 네 배쯤 들고, 쓴 토큰을 Hermes가 스스로 알 수 없어 `tokens`를 채우지 못하고, Hermes에 터미널을 열어 주거나 다른 프로젝트와 함께 쓰는 설정에 도구를 등록해야 한다.
 
