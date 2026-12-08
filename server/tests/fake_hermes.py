@@ -11,6 +11,9 @@ import time
 
 
 def answer(task_input):
+    if set(task_input) == {"task_id", "kanji"}:
+        # card_agent. 도구를 부르지 않고 보고만 한다.
+        return {"summary": f"{task_input['kanji']} 카드를 보았다", "words_checked": 0}
     if "original" in task_input:
         return {
             "kind": "설명", "words": [], "covers": {"kanji": [], "words": []},

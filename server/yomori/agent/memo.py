@@ -216,10 +216,10 @@ def create_words(
     created = [item.word for item in imported]
     # 옮긴 단어는 노트의 단어와 같은 단계를 거친다. 넣기는 노트의 단어만 올리므로 여기서 올린다.
     session.flush()
-    batches = {
-        "categorize": categorize_batches(session, created),
-        "relate": relate_batches(load_vocabulary(session), [word.id for word in created]),
-    }
+    batches = {"categorize": categorize_batches(session, created)}
+    # v3 방식 B의 넣기에서는 관련어를 올리지 않는다(`importer/run.py`의 `save_notes`와 같다).
+    if run is None or run.mode != "B":
+        batches["relate"] = relate_batches(load_vocabulary(session), [word.id for word in created])
     for kind, payloads in batches.items():
         for ids, payload in payloads:
             session.add(Task(kind=kind, input=payload, target={"word": ids}, status="대기", origin="넣기", run=run))

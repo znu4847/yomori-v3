@@ -48,9 +48,11 @@ def count(session, model):
 
 def test_write_tool_refused_for_non_card_agent_task(setup, session):
     client, agent, words = setup
-    other = session.scalars(select(Task).where(Task.kind == "check_words")).first()
-    other.status = "진행 중"
+    # 같은 B 넣기의 다른 종류의 작업(카드가 아닌 노트의 check_words 따위)
+    other = Task(kind="check_words", input={}, origin="넣기", status="진행 중", run=agent.run)
+    session.add(other)
     session.commit()
+    assert other.mode == "B"
     response = call(client, "propose_fix", task_id=other.id, word_id=words["勘案"].id, field="읽기",
                     suggestion="かんなん", reason="시험")
     assert response.status_code == 403 and response.json()["code"] == "not_allowed"

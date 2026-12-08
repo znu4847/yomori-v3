@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from yomori.agent.intake_prompts import VERIFY_WORD, VERIFY_WORD_EXAMPLE, WRITE_GLOSS, WRITE_GLOSS_EXAMPLE
+from yomori.agent import card_agent_prompt
 from yomori.agent import categorize_prompt
 from yomori.agent import example_prompt
 from yomori.agent import grammar_detail_prompt
@@ -124,6 +125,7 @@ words의 단어를 ref와 함께 하나도 빠짐없이 답한다. 고른 것이
     "grammar_detail": grammar_detail_prompt.INSTRUCTION,
     "grammar_example": grammar_example_prompt.INSTRUCTION,
     "check_grammar_example": grammar_example_prompt.CHECK_INSTRUCTION,
+    "card_agent": card_agent_prompt.INSTRUCTION,
 }
 
 EXAMPLES: dict[str, Any] = {
@@ -154,6 +156,7 @@ EXAMPLES: dict[str, Any] = {
     "grammar_detail": grammar_detail_prompt.EXAMPLE,
     "grammar_example": grammar_example_prompt.EXAMPLE,
     "check_grammar_example": grammar_example_prompt.CHECK_EXAMPLE,
+    "card_agent": card_agent_prompt.EXAMPLE,
     "relate": {
         "words": [
             {"ref": 1,
@@ -166,8 +169,9 @@ EXAMPLES: dict[str, Any] = {
     },
 }
 
-# 웹 검색을 쓰는 종류만 `web`을 싣는다. 나머지는 가장 작은 `todo`다.
-TOOLSETS = {"verify_word": "web"}
+# 웹 검색을 쓰는 종류만 `web`을 싣는다. v3 방식 B의 `card_agent`는 MCP 서버 `yomori-b`의 도구를 싣는다.
+# 나머지는 가장 작은 `todo`다.
+TOOLSETS = {"verify_word": "web", "card_agent": card_agent_prompt.TOOLSET}
 
 
 def toolset(kind: str) -> str:
