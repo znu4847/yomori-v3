@@ -33,6 +33,12 @@ def test_hermes_tools_for_mcp_kinds_use_the_profile():
     assert worker.hermes_tools("card_agent", "B") == (["-p", PROFILE], "yomori-b")
 
 
+def test_hermes_tools_profile_provider_uses_the_profile():
+    # 로컬 Gemma 공급자는 yomori 프로필에만 있다. 도구를 안 쓰는 v2 작업도 그 프로필로 부른다
+    assert worker.hermes_tools("relate", "v2", None, "yomori-gemma") == (["-p", PROFILE], "todo")
+    assert worker.hermes_tools("relate", "v2", None, "openai-api") == ([], "todo")
+
+
 def test_hermes_tools_mcp_server_override_only_for_mcp_kinds():
     # 실험 서버(8752, 8753)를 가리키는 등록을 쓰는 작업꾼
     assert worker.hermes_tools("relate", "A", "yomori-exp-a") == (["-p", PROFILE], "yomori-exp-a")

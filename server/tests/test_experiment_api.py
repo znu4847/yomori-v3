@@ -127,7 +127,7 @@ def test_runs_summary_counts(session, client):
         ToolCall(task_id=task.id, tool="check_example", arguments={}, ok=False, message="task_not_active"),
         ToolCall(task_id=other.id, tool="lookup_word", arguments={}, ok=True),
     ])
-    # 서버가 물린 예문: 한국어가 빈 답 하나, 맞는 답 하나
+    # 서버가 거절한 예문: 한국어가 빈 답 하나, 맞는 답 하나
     row = {"ref": 1, "surface": "勘案", "reading": "かんあん", "glosses": ["감안"], "pos": "명사, する동사",
            "count": 2, "existing": []}
     good = {"ref": 1, "sentence": "事情を勘案する。", "reading": "じじょうをかんあんする。", "korean": "사정을 감안한다.",

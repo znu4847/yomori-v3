@@ -91,12 +91,20 @@ MCP_TOOLSETS = frozenset(MCP_SERVERS.values()) | {mode_toolset(mode) for mode in
 MCP_SERVER_ENV = "YOMORI_MCP_SERVER"
 
 
-def hermes_tools(kind: str, mode: str, mcp_server: str | None = None) -> tuple[list[str], str]:
+# v3 실험실: `yomori` 프로필에만 적어 둔 공급자(예 로컬 Gemma). 이 공급자로 부르는 작업은 도구를 쓰지 않아도
+# 그 프로필로 부른다. 기본 프로필에는 이 공급자가 없다.
+PROFILE_PROVIDERS = frozenset({"yomori-gemma"})
+
+
+def hermes_tools(
+    kind: str, mode: str, mcp_server: str | None = None, provider_name: str | None = None,
+) -> tuple[list[str], str]:
     """(프로필 인자, `-t`의 도구 모음). MCP 서버의 도구를 쓰는 작업(A의 도구 종류, B의 `card_agent`)은
-    MCP 서버가 등록된 프로필(`yomori`)로 부른다. 그 밖은 v2처럼 기본 프로필이다."""
+    MCP 서버가 등록된 프로필(`yomori`)로 부른다. 그 밖은 v2처럼 기본 프로필이다. 다만 `PROFILE_PROVIDERS`의
+    공급자로 부르면 늘 `yomori` 프로필이다."""
     tools = toolset(kind, mode)
     if tools not in MCP_TOOLSETS:
-        return [], tools
+        return (["-p", PROFILE] if provider_name in PROFILE_PROVIDERS else []), tools
     return ["-p", PROFILE], mcp_server or tools
 
 
@@ -108,7 +116,7 @@ def run_hermes(
     # 빈 폴더에서 부른다. Hermes의 설정은 바꾸지 않고 필요한 것은 인자로 준다.
     with tempfile.TemporaryDirectory(prefix="yomori-worker-") as directory:
         usage_file = Path(directory) / "usage.json"
-        profile, tools = hermes_tools(kind, mode, os.environ.get(MCP_SERVER_ENV) or None)
+        profile, tools = hermes_tools(kind, mode, os.environ.get(MCP_SERVER_ENV) or None, provider_name)
         command = [
             hermes, *profile, "-z", prompt, "-m", model_name or model(kind), "--provider", provider_name or provider(),
             "-t", tools, "--ignore-rules", "--usage-file", str(usage_file),

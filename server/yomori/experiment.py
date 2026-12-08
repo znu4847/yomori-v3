@@ -101,7 +101,7 @@ def card_count(run: Run) -> int:
 
 
 def rejected_examples(session: Session, run: Run) -> int:
-    """서버가 물린 예문의 수. v2와 A는 끝난 예문 작업의 답 가운데 검사에 어긋난 문장, B는 거절된 `add_example`이다."""
+    """서버가 거절한 예문의 수. v2와 A는 끝난 예문 작업의 답 가운데 검사에 어긋난 문장, B는 거절된 `add_example`이다."""
     if run.mode == "B":
         return session.scalar(
             select(func.count()).select_from(ToolCall).join(Task, ToolCall.task_id == Task.id)

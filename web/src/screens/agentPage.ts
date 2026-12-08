@@ -100,7 +100,7 @@ export const COLUMNS: { key: string; label: string; title?: string }[] = [
   { key: "tool_refused", label: "거절된 호출" },
   { key: "fixes", label: "고칠 후보" },
   { key: "examples", label: "예문" },
-  { key: "examples_rejected", label: "물린 예문", title: "v2/A: 서버가 검사에서 물린 예문, B: 거절된 add_example" },
+  { key: "examples_rejected", label: "거절된 예문", title: "v2/A: 서버가 검사에서 거절한 예문, B: 거절된 add_example" },
   { key: "relations", label: "관련어" },
   { key: "judged_fix", label: "후보 판정" },
   { key: "judged_relation", label: "관련어 판정" },

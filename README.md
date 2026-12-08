@@ -102,7 +102,7 @@ cd server
 
 에이전트 페이지에서 하는 것
 - 가져오기: 카드 파일(`.md`나 `.txt`, UTF-8) 하나를 고르고 방식(v2, A, B)과 모델(비우면 기본값), 메모를 적어 넣는다. 파일에 `## 한자 뜻`으로 시작하는 카드가 하나는 있어야 한다. 파일은 노트 폴더에 놓이고 넣기가 시작된다(`POST /api/imports/upload`). 앞 넣기의 작업이 남아 있으면 새 넣기를 받지 않는다
-- 비교: 넣기마다 방식, 모델, 프롬프트 버전, 카드 수, 토큰, 걸린 시간, 도구 호출과 거절된 호출, 고칠 후보, 예문과 물린 예문, 관련어, 판정한 성공률, 메모를 한 표로 본다(`GET /api/experiment/runs`). 끝남은 예문 같은 뒤에서 도는 작업까지 모두 끝난 것이다
+- 비교: 넣기마다 방식, 모델, 프롬프트 버전, 카드 수, 토큰, 걸린 시간, 도구 호출과 거절된 호출, 고칠 후보, 예문과 거절된 예문, 관련어, 판정한 성공률, 메모를 한 표로 본다(`GET /api/experiment/runs`). 끝남은 예문 같은 뒤에서 도는 작업까지 모두 끝난 것이다
 - 판정: 넣기를 골라 표본을 보고 줄마다 "맞음", "애매", "틀림"을 누른다. 성공률은 맞음 / (맞음 + 틀림)이고 애매는 따로 센다. 고칠 후보는 전부, 관련어와 예문은 넣기마다 무작위 10개다(`GET /api/experiment/runs/{id}/sample`, `POST /api/experiment/judgments`)
 
 토큰은 단어장마다 하루치를 센다. `YOMORI_TOKEN_PAUSE_AT`에 닿으면 큐가 멈추고 `YOMORI_TOKEN_LIMIT`이 하루 한도다.
@@ -137,13 +137,14 @@ cd server
 | `tools/experiment lab mcp` | 넣기마다의 서버를 가리키는 MCP 등록 명령(`yomori-lab-8771`~`yomori-lab-8780`)을 보여 준다. 실행하지 않는다 |
 | `tools/experiment lab setup` | 허브의 폴더 `lab`(빈 단어장, 사전 사본)과 피어 파일을 만든다. 있으면 마이그레이션과 피어 파일만 한다 |
 | `tools/experiment lab start` | 허브(127.0.0.1:8761)만 띄운다. 작업꾼은 없다 |
-| `tools/experiment lab new --mode B [--model M] [--memo T] <노트...>` | `lab/run-<n>`에 새 단어장을 만들고 8771부터 빈 포트에 서버, 작업꾼, 넣기를 시작한다 |
+| `tools/experiment lab new --mode B [--model M] [--provider P] [--memo T] <노트...>` | `lab/run-<n>`에 새 단어장을 만들고 8771부터 빈 포트에 서버, 작업꾼, 넣기를 시작한다 |
 | `tools/experiment lab status` | 허브와 넣기마다 한 줄 |
 | `tools/experiment lab stop [--run n]` | 넣기 하나, 또는 허브까지 모두 내린다. 단어장은 남는다 |
 | `tools/experiment lab restart` | 재부팅 뒤에. 허브와 넣기마다의 서버를 다시 띄운다(작업꾼 없음) |
 
 - 페이지는 `http://127.0.0.1:8761/?view=lab`이다. 피어 파일(`lab/peers.json`)의 서버들(실험 #1의 8751~8753, 허브, 넣기마다의 서버)의 넣기를 한 표로 보이고, 고른 넣기를 판정한다. 꺼진 서버는 "꺼짐" 한 줄이다
 - 넣기마다 단어장이 따로라 같은 카드를 방식이나 모델을 바꿔 몇 번이고 다시 넣는다. 넣기끼리 결과가 섞이지 않는다
+- 로컬 모델: `--provider yomori-gemma`는 프로필 `yomori`의 `providers:`에 적어 둔 OpenAI 호환 주소(로컬 Ollama, `http://127.0.0.1:11500/v1`)다. 이 공급자로 부르면 도구를 쓰지 않는 v2 작업도 프로필 `yomori`로 부른다. 기본 프로필에는 이 공급자가 없다. 자세한 것은 [docs/experiment.md](docs/experiment.md)의 "로컬 모델"
 - 작업꾼은 할 것이 없으면 내려가고 서버는 판정을 위해 남는다. 토큰 멈춤 선은 넣기마다 3M이다
 - 포트는 8771~8780의 열 자리다. 떠 있는 서버가 열 자리를 다 쥐면 `lab new`가 멈춘다. 판정을 마친 넣기를 `lab stop --run n`으로 내리면 그 자리를 다시 쓴다. 새 넣기는 내려가 있는 넣기의 포트를 먼저 피하고, 다른 자리가 없을 때만 가져온다. 포트를 넘긴 넣기는 허브의 표에서 빠지고 `lab restart`가 새 포트를 준다
 - `tools/experiment report`가 허브의 표를 [docs/experiment.md](docs/experiment.md)에 모은다(메모는 옮기지 않는다)
