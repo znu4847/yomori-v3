@@ -5,7 +5,8 @@ import { fetchApi } from "./fetch";
 
 export type Mode = "v2" | "A" | "B";
 export type Target = "fix" | "relation" | "example";
-export type Verdict = "맞음" | "틀림";
+// 애매: 맞다 틀리다 가르기 어려운 것. 성공률에 들지 않고 따로 센다
+export type Verdict = "맞음" | "틀림" | "애매";
 
 export type ExperimentRun = {
   run_id: number;
@@ -32,7 +33,8 @@ export type ExperimentRun = {
   examples: number;
   examples_rejected: number;
   relations: number;
-  judged: Record<Target, [number, number]>;
+  // [맞음, 맞음과 틀림, 애매]. 예전 서버는 애매 없이 둘만 준다
+  judged: Record<Target, [number, number, number?]>;
 };
 
 export type FixRow = {

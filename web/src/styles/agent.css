@@ -380,6 +380,12 @@
   color: var(--paper);
 }
 
+.agent-verdict.unsure {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: var(--paper);
+}
+
 .agent-verdict.wrong {
   border-color: var(--red);
   background: var(--red);

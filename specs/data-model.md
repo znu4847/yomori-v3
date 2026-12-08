@@ -408,7 +408,7 @@ status: draft
 | --- | --- | --- |
 | 넣기 | `run_id` | 그 결과를 낸 넣기 |
 | 대상 | `target`, `target_id` | `fix`(고칠 후보), `relation`(단어-단어 관계), `example`(예문)과 그 id |
-| 판정 | `verdict` | 맞음 / 틀림 |
+| 판정 | `verdict` | 맞음 / 틀림 / 애매. 애매는 가르기 어려운 것이고 성공률(맞음 / 맞음+틀림)에 들지 않는다 |
 | 판정한 때 | `created_at` | |
 
 ### 작업

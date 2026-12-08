@@ -13,9 +13,11 @@ export const TARGETS: Target[] = ["fix", "relation", "example"];
 export const TARGET_NAMES: Record<Target, string> = { fix: "고칠 후보", relation: "관련어", example: "예문" };
 
 // 맞음/전체 (n%). 판정한 것이 없으면 "-"
-export function rate(right: number, total: number): string {
-  if (total <= 0) return "-";
-  return `${right}/${total} (${Math.round((right / total) * 100)}%)`;
+// 판정한 비율. 애매는 비율에 들지 않고 뒤에 따로 붙는다
+export function rate(right: number, total: number, unsure = 0): string {
+  const shown = total > 0 ? `${right}/${total} (${Math.round((right / total) * 100)}%)` : "-";
+  if (!unsure) return shown;
+  return total > 0 ? `${shown}, 애매 ${unsure}` : `애매 ${unsure}`;
 }
 
 // 걸린 시간. 59초, 3분 05초, 1시간 02분

@@ -1,5 +1,5 @@
 // 에이전트 페이지(v3, ?view=agent). 카드 파일을 방식(v2/A/B)을 골라 넣고, 넣기마다의 숫자를 견주고, 결과의 표본을
-// "맞음"/"틀림"으로 판정한다. 문법 페이지처럼 따로 여는 전체 화면 페이지다. specs/screens/agent.md
+// "맞음"/"애매"/"틀림"으로 판정한다. 문법 페이지처럼 따로 여는 전체 화면 페이지다. specs/screens/agent.md
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "../api/fetch";
@@ -13,7 +13,8 @@ import {
 } from "./agentPage";
 import "../styles/agent.css";
 
-const VERDICTS: Verdict[] = ["맞음", "틀림"];
+const VERDICTS: Verdict[] = ["맞음", "애매", "틀림"];
+const VERDICT_CLASS: Record<Verdict, string> = { 맞음: " right", 애매: " unsure", 틀림: " wrong" };
 
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : "하지 못했다";
@@ -119,7 +120,7 @@ function VerdictButtons({ target, id, verdict, pending, onJudge }: {
   const busy = pending?.target === target && pending.id === id;
   return <div className="agent-verdicts">
     {VERDICTS.map((option) => <button key={option} type="button" disabled={busy} aria-pressed={verdict === option}
-      className={"agent-verdict" + (verdict === option ? (option === "맞음" ? " right" : " wrong") : "")}
+      className={"agent-verdict" + (verdict === option ? VERDICT_CLASS[option] : "")}
       onClick={() => onJudge(target, id, option)}>{option}</button>)}
   </div>;
 }

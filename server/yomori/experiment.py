@@ -120,8 +120,9 @@ def rejected_examples(session: Session, run: Run) -> int:
 
 
 def judged(session: Session, run: Run, queries: dict[str, Any]) -> dict[str, list[int]]:
-    """대상마다 [맞음, 판정한 수]. 지금 그 넣기의 구간에 드는 대상의 판정만 센다."""
-    tally = {target: [0, 0] for target in TARGETS}
+    """대상마다 [맞음, 맞음과 틀림의 수, 애매]. 지금 그 넣기의 구간에 드는 대상의 판정만 센다.
+    성공률은 앞의 둘이다. 애매는 거기 들지 않고 따로 센다."""
+    tally = {target: [0, 0, 0] for target in TARGETS}
     for target, query in queries.items():
         ids = query.with_only_columns(TARGET_MODELS[target].id).subquery()
         rows = session.execute(
@@ -130,6 +131,9 @@ def judged(session: Session, run: Run, queries: dict[str, Any]) -> dict[str, lis
             .group_by(Judgment.verdict)
         )
         for verdict, number in rows:
+            if verdict == "애매":
+                tally[target][2] += number
+                continue
             tally[target][1] += number
             if verdict == "맞음":
                 tally[target][0] += number

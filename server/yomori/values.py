@@ -19,7 +19,8 @@ TASK_ORIGIN = ("넣기", "화면 입력")
 AGENT_MODES = ("v2", "A", "B")
 # v3: 판정의 대상과 답
 JUDGMENT_TARGET = ("fix", "relation", "example")
-JUDGMENT_VERDICT = ("맞음", "틀림")
+# 애매: 맞다 틀리다 가르기 어려운 것. 성공률(맞음 / 맞음+틀림)에는 들지 않고 따로 센다
+JUDGMENT_VERDICT = ("맞음", "틀림", "애매")
 INTAKE_STEP = ("뜻 쓰기", "한자 연결", "임시 한자", "카테고리", "메모", "관련 단어")
 INTAKE_STATUS = ("진행 중", "대기", "불가", "끝남")
 SUGGESTED_CATEGORY_STATUS = ("대기", "추가함", "버림")

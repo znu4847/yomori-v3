@@ -51,6 +51,29 @@ def test_migration_adds_and_drops_the_lab_columns(database):
     assert {"model", "provider", "memo"} <= columns("run")
 
 
+def test_migration_lets_judgments_be_unsure_and_downgrade_drops_them(database):
+    from sqlalchemy import text
+    config, engine = database
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO run (id, mode, started_at) VALUES (1, 'B', '2026-12-08 00:00:00')"))
+        for target_id, verdict in ((1, "맞음"), (2, "애매")):
+            connection.execute(text("INSERT INTO judgment (run_id, target, target_id, verdict, created_at) "
+                                    "VALUES (1, 'fix', :id, :verdict, '2026-12-08 00:00:00')"),
+                               {"id": target_id, "verdict": verdict})
+    with pytest.raises(Exception):
+        with engine.begin() as connection:
+            connection.execute(text("INSERT INTO judgment (run_id, target, target_id, verdict, created_at) "
+                                    "VALUES (1, 'fix', 3, '글쎄', '2026-12-08 00:00:00')"))
+    command.downgrade(config, "0021")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT verdict FROM judgment")).scalars().all() == ["맞음"]
+    with pytest.raises(Exception):
+        with engine.begin() as connection:
+            connection.execute(text("INSERT INTO judgment (run_id, target, target_id, verdict, created_at) "
+                                    "VALUES (1, 'fix', 2, '애매', '2026-12-08 00:00:00')"))
+    command.upgrade(config, "head")
+
+
 # 모델 고르기
 
 def test_override_beats_kind_and_environment(monkeypatch):
@@ -347,6 +370,14 @@ def test_hide_and_unhide_survive_rewriting_the_peers_file(tmp_path, capsys):
         tool.set_hidden(tmp_path, ["run-9"], hide=True)
     (tmp_path / "lab" / "hidden.json").write_text("{깨진", encoding="utf-8")
     assert tool.hidden_ids(tmp_path) == set()
+
+
+def test_rate_shows_unsure_apart_and_reads_old_pairs():
+    assert tool.rate([9, 13]) == "9/13 (69%)"
+    assert tool.rate([9, 13, 0]) == "9/13 (69%)"
+    assert tool.rate([9, 13, 2]) == "9/13 (69%), 애매 2"
+    assert tool.rate([0, 0, 3]) == "애매 3"
+    assert tool.rate([0, 0]) == "-"
 
 
 def test_lab_block_is_replaced_in_place():

@@ -150,7 +150,7 @@ def test_runs_summary_counts(session, client):
         "run_id": run.id, "mode": "A", "cards": 4, "tokens": 4321, "seconds": 125, "tool_calls": 3,
         "tool_refused": 1, "fixes": 2, "examples": 4, "examples_rejected": 1, "relations": 3,
     }
-    assert summary["judged"] == {"fix": [1, 1], "relation": [1, 2], "example": [0, 0]}
+    assert summary["judged"] == {"fix": [1, 1, 0], "relation": [1, 2, 0], "example": [0, 0, 0]}
     assert summary["started_at"] and summary["finished_at"]
 
 
@@ -240,7 +240,7 @@ def test_judgment_overwrites(session, client):
     sample = client.get(f"/api/experiment/runs/{run.id}/sample").json()
     assert [row["verdict"] for row in sample["example"]] == [None, "틀림"]
     summary, = client.get("/api/experiment/runs").json()["runs"]
-    assert summary["judged"]["example"] == [0, 1]
+    assert summary["judged"]["example"] == [0, 1, 0]
 
 
 def test_judgment_rejects_bad_body(session, client):
@@ -254,6 +254,19 @@ def test_judgment_rejects_bad_body(session, client):
     assert client.post("/api/experiment/judgments", json={**body, "run_id": 99}).status_code == 404
     assert client.post("/api/experiment/judgments", json={**body, "target_id": 999}).status_code == 404
     assert session.scalars(select(Judgment)).first() is None
+
+
+def test_unsure_is_kept_and_counted_apart_from_the_rate(session, client):
+    run = make_run(session)
+    made = results(session, run, fixes=3)
+    session.commit()
+    for target_id, verdict in zip(made["fix"], ("맞음", "애매", "틀림")):
+        body = {"run_id": run.id, "target": "fix", "target_id": target_id, "verdict": verdict}
+        assert client.post("/api/experiment/judgments", json=body).status_code == 200
+    summary = client.get("/api/experiment/runs").json()["runs"][0]
+    assert summary["judged"]["fix"] == [1, 2, 1]
+    sample = client.get(f"/api/experiment/runs/{run.id}/sample").json()
+    assert sorted(row["verdict"] for row in sample["fix"]) == ["맞음", "애매", "틀림"]
 
 
 # 리뷰에서 나온 것(07b)
@@ -315,7 +328,7 @@ def test_judged_counts_only_targets_in_the_runs_window(session, client):
     ])
     session.commit()
     runs = {run["run_id"]: run for run in client.get("/api/experiment/runs").json()["runs"]}
-    assert runs[first.id]["judged"]["relation"] == [1, 1]
+    assert runs[first.id]["judged"]["relation"] == [1, 1, 0]
 
 
 def test_upload_runs_the_import_off_the_event_loop(session, notes, client, monkeypatch):

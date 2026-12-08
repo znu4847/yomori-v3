@@ -43,6 +43,9 @@ describe("rate", () => {
   });
   it("판정한 것이 없으면 -", () => {
     expect(rate(0, 0)).toBe("-");
+    expect(rate(9, 13, 2)).toBe("9/13 (69%), 애매 2");
+    expect(rate(0, 0, 3)).toBe("애매 3");
+    expect(rate(9, 13, 0)).toBe("9/13 (69%)");
   });
 });
 
@@ -156,6 +159,13 @@ describe("AgentPage", () => {
     expect(html).toContain("고칠 후보 <span class=\"agent-count\">1/1</span>");
     expect(html.match(/>맞음</g)).toHaveLength(4);
     expect(html.match(/>틀림</g)).toHaveLength(4);
+    expect(html.match(/>애매</g)).toHaveLength(4);
+  });
+
+  it("애매를 누른 줄은 주황으로 채워진다", () => {
+    const unsure = { ...sample, relation: [{ ...sample.relation[0], verdict: "애매" as const }] };
+    const html = render(<SampleList sample={unsure} pending={null} error={null} onJudge={() => {}} />);
+    expect(html).toContain('aria-pressed="true" class="agent-verdict unsure">애매');
   });
 
   it("가져오기: 방식 단추와 파일이 없을 때의 단추", () => {

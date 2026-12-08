@@ -267,9 +267,14 @@ def duration(seconds: int) -> str:
     return f"{minutes}분 {rest:02d}초" if minutes else f"{rest}초"
 
 
-def rate(pair: list[int]) -> str:
-    right, total = pair
-    return f"{right}/{total} ({round(right / total * 100)}%)" if total else "-"
+def rate(counts: list[int]) -> str:
+    """[맞음, 맞음과 틀림, 애매]. 예전 서버는 애매 없이 둘만 준다."""
+    right, total, *rest = counts
+    unsure = rest[0] if rest else 0
+    shown = f"{right}/{total} ({round(right / total * 100)}%)" if total else "-"
+    if not unsure:
+        return shown
+    return f"애매 {unsure}" if not total else f"{shown}, 애매 {unsure}"
 
 
 COLUMNS = (
@@ -363,6 +368,11 @@ def port_open(port: int) -> bool:
         return sock.connect_ex((HOST, port)) == 0
 
 
+def migrate(env: dict[str, str]) -> None:
+    """서버를 띄우기 전에. 이미 최신이면 아무것도 하지 않는다. 코드가 바뀐 뒤 다시 띄울 때 단어장의 모양을 맞춘다."""
+    run([str(PYTHON), "-m", "alembic", "upgrade", "head"], cwd=SERVER, env=env, stdout=subprocess.DEVNULL)
+
+
 def spawn(command: list[str], env: dict[str, str], log: Path, cwd: Path) -> dict:
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as output:
@@ -416,6 +426,30 @@ def start(root: Path, base: dict[str, str]) -> None:
     except Exception:
         stop(root)
         raise
+
+
+def restart(root: Path, base: dict[str, str]) -> None:
+    """판정하려고 실험 서버만 다시 띄운다(작업꾼 없음). 내려가 있는 방식만이고, 띄우기 전에 마이그레이션한다."""
+    alive = [entry for entry in load_state(root) if same_process(entry)]
+    up = {entry["mode"] for entry in alive if entry["role"] == "server"}
+    started = list(alive)
+    for mode in MODES:
+        if mode in up:
+            print(f"{mode}: 이미 떠 있다")
+            continue
+        if not (mode_dir(root, mode) / "yomori.sqlite3").is_file():
+            raise Failure(f"{mode}의 단어장이 없다. tools/experiment setup <노트...>")
+        if port_open(PORTS[mode]):
+            raise Failure(f"포트 {PORTS[mode]}을 이미 누가 쓴다")
+        env = server_env(root, mode, base)
+        migrate(env)
+        logs = mode_dir(root, mode) / "logs"
+        server = spawn([str(PYTHON), "-m", "yomori"], env, logs / "server.log", SERVER)
+        started.append({"mode": mode, "role": "server", **server})
+        save_state(root, started)
+        if not wait_ready(mode):
+            raise Failure(f"{mode} 서버가 뜨지 않았다. {logs / 'server.log'}")
+        print(f"{mode}: {server_url(mode)}/?view=agent  서버 {server['pid']}")
 
 
 def stop(root: Path, wait: float = 30, name: str = STATE) -> None:
@@ -707,6 +741,7 @@ def start_run_server(folder: Path, port: int, base: dict[str, str]) -> dict:
     # 이미 누가 쓰는 포트면 띄우지 않는다. 그 서버가 대신 답해 다른 단어장에 넣게 되는 것을 막는다
     if port_open(port):
         raise Failure(f"포트 {port}을 이미 누가 쓴다")
+    migrate(run_server_env(folder, port, base))
     server = spawn([str(PYTHON), "-m", "yomori"], run_server_env(folder, port, base), folder / "logs" / "server.log",
                    SERVER)
     save_state(folder, [{"mode": folder.name, "role": "server", **server}], RUN_STATE)
@@ -799,6 +834,7 @@ def hub_start(root: Path, base: dict[str, str]) -> None:
     if port_open(LAB_PORT):
         raise Failure(f"포트 {LAB_PORT}을 이미 누가 쓴다")
     write_peers(root)
+    migrate(lab_server_env(root, base))
     logs = lab_dir(root) / "logs"
     server = spawn([str(PYTHON), "-m", "yomori"], lab_server_env(root, base), logs / "server.log", SERVER)
     save_state(root, [{"mode": "hub", "role": "server", **server}], LAB_STATE)
@@ -881,6 +917,7 @@ def main(argv: list[str] | None = None) -> int:
     made.add_argument("notes", nargs="+", help="카드 노트 파일(숫자로 시작하는 .md)")
     made.add_argument("--reset", action="store_true", help="이미 있는 exp-* 폴더를 옆으로 치우고 새로 만든다")
     commands.add_parser("start", help="서버와 작업꾼을 띄운다")
+    commands.add_parser("restart", help="내려간 실험 서버만 다시 띄운다(작업꾼 없음, 마이그레이션 먼저). 판정하려고")
     commands.add_parser("import", help="방식마다 넣기를 시작한다")
     commands.add_parser("status", help="방식마다 남은 작업")
     commands.add_parser("report", help="docs/experiment.md의 표를 새로 모은다")
@@ -913,6 +950,8 @@ def main(argv: list[str] | None = None) -> int:
             setup(args.notes, root, args.reset)
         elif args.command == "start":
             start(root, dict(os.environ))
+        elif args.command == "restart":
+            restart(root, dict(os.environ))
         elif args.command == "import":
             start_imports()
         elif args.command == "status":

@@ -91,7 +91,7 @@ def experiment_judgment(
         type(run_id) is not int or type(target_id) is not int
         or target not in values.JUDGMENT_TARGET or verdict not in values.JUDGMENT_VERDICT
     ):
-        return error(400, "bad_request", "target은 fix, relation, example이고 verdict는 맞음이나 틀림이다")
+        return error(400, "bad_request", "target은 fix, relation, example이고 verdict는 맞음, 틀림, 애매다")
     if experiment.save_judgment(session, run_id, target, target_id, verdict) is None:
         return error(404, "not_found", "그런 넣기나 대상이 없다")
     return {"run_id": run_id, "target": target, "target_id": target_id, "verdict": verdict}
