@@ -171,9 +171,9 @@ function record(value: unknown): value is Record<string, unknown> {
 function validNode(value: unknown): value is TrailNode {
   if (!record(value) || typeof value.label !== "string" || !Array.isArray(value.children)
     || !value.children.every((child) => typeof child === "string")) return false;
-  if (value.kind === "kanji" || value.kind === "memo") {
+  if (value.kind === "kanji") {
     if (typeof value.key !== "string" || !value.key) return false;
-  } else if ((value.kind !== "word" && value.kind !== "category")
+  } else if (value.kind !== "word"
     || typeof value.key !== "number" || !Number.isSafeInteger(value.key)) return false;
 
   return value.parent === null

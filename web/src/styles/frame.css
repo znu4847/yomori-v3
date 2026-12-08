@@ -54,23 +54,6 @@ button:focus-visible, a:focus-visible {
   display: none !important;
 }
 
-.app-frame {
-  height: 100dvh;
-  display: grid;
-  grid-template-columns: var(--rail-width) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-}
-
-.app-frame.browsing {
-  grid-template-columns: var(--rail-width) var(--picker-width) minmax(0, 1fr) var(--trail-width);
-}
-
-.menu-rail {
-  grid-column: 1;
-  grid-row: 1 / -1;
-  background: var(--gray);
-}
-
 .menu-toggle {
   display: grid;
   place-items: center;
@@ -92,64 +75,16 @@ button:focus-visible, a:focus-visible {
   background: var(--ink);
 }
 
-.picker-pane {
-  position: relative;
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.browsing .picker-pane::after {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: var(--stroke);
-  pointer-events: none;
-  background: var(--line);
-  content: "";
-}
-
 .picker-content {
   position: relative;
   min-height: 0;
   flex: 1;
 }
 
-.picker-view, .summary-scroll {
+.picker-view {
   height: 100%;
   min-height: 0;
   overflow: auto;
-}
-
-.picker-switch {
-  height: var(--s36);
-  margin: var(--s8);
-  padding: var(--s3);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  flex: none;
-  background: var(--switch-bg);
-  border-radius: var(--s8);
-}
-
-.picker-switch button {
-  border-radius: var(--s6);
-  font-size: var(--font-14);
-  color: var(--muted);
-  text-align: center;
-}
-
-.picker-switch button[aria-pressed="true"] {
-  background: var(--paper);
-  color: var(--ink);
-  font-weight: 700;
-  box-shadow: var(--switch-shadow);
-}
-
-.picker-switch button:disabled {
-  color: var(--inactive);
 }
 
 .detail-pane {
@@ -499,36 +434,12 @@ button:focus-visible, a:focus-visible {
   color: var(--red);
 }
 
-.toast {
-  position: fixed;
-  z-index: 40;
-  top: var(--s24);
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - var(--s32));
-  padding: var(--s10) var(--s18);
-  border-radius: var(--s20);
-  background: var(--ink);
-  color: var(--paper);
-  font-size: var(--font-14);
-  pointer-events: none;
-}
-
 @media (orientation: portrait) {
-  .app-frame.browsing {
-    grid-template-columns: var(--rail-width) minmax(0, 1fr);
-    grid-template-rows: var(--picker-portrait-height) minmax(0, 1fr) var(--trail-portrait-height);
-  }
+  
 
-  .browsing .picker-pane::after {
-    inset: auto 0 0;
-    width: auto;
-    height: var(--stroke);
-  }
+  
 
-  .picker-switch {
-    width: var(--switch-width);
-  }
+  
 
   .detail-pane {
     grid-column: 2;

@@ -104,7 +104,7 @@ export function SphereFrame() {
   const modalOpen = !graphOpen && (showingDetail || picker !== null);
   const mode: Mode = graphOpen ? "graph" : modalOpen ? "detail" : "home";
 
-  // 고른 한자. 단어면 그 단어의 첫 한자다. 카테고리와 메모로 가면 고른 한자를 그대로 둔다
+  // 고른 한자. 단어면 그 단어의 첫 한자다. 한자가 없는 단어면 고른 한자를 그대로 둔다
   const [wordKanji, setWordKanji] = useState<{ id: number; char: string | null } | null>(null);
   const wordId = current?.kind === "word" ? current.key : null;
   const reportWordKanji = useCallback((char: string | null) => {

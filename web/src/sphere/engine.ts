@@ -74,8 +74,6 @@ export class SphereEngine {
   private gestureFrom: number | null = null;
   private raf = 0;
   private perf = { ms: 0, fps: 0, frames: 0, t: performance.now(), last: 0, drawn: 0, painted: 0 };
-  // 구체를 다 가리는 화면(퀴즈, 관계 지도)이 떠 있는 동안은 프레임을 돌리지 않는다. 캔버스에는 마지막 그림이 남는다
-  private paused = false;
   // 그래프의 힘 계산을 한 번 더 할 만큼 쌓인 시간(밀리초)
   private graphClock = 0;
   private disposers: (() => void)[] = [];
@@ -109,16 +107,6 @@ export class SphereEngine {
     return this.gl !== null;
   }
 
-  // 쉬게 하면 다음 프레임을 부르지 않는다. 다시 깨우면 한 번은 꼭 그린다(그사이 크기가 바뀌었을 수 있다)
-  setPaused(paused: boolean) {
-    if (paused === this.paused || this.destroyed) return;
-    this.paused = paused;
-    cancelAnimationFrame(this.raf);
-    if (!paused) {
-      this.dirty = true;
-      this.raf = requestAnimationFrame(this.frame);
-    }
-  }
 
   destroy() {
     this.destroyed = true;
@@ -205,7 +193,7 @@ export class SphereEngine {
   get state() {
     return {
       mode: this.mode, zoom: this.zoom, sel: this.sel, gl: this.usingGL, fps: this.perf.fps, ms: this.perf.ms,
-      paused: this.paused, painted: this.perf.painted, place: { ...this.L }, drawn: this.perf.drawn, q: [...this.q], turning: !!this.turn, spinning: !!this.spin, related: this.related.size,
+      painted: this.perf.painted, place: { ...this.L }, drawn: this.perf.drawn, q: [...this.q], turning: !!this.turn, spinning: !!this.spin, related: this.related.size,
       graph: this.graph && { nodes: this.graph.nodes.length, edges: this.graph.edges.length, path: this.graph.path.length },
     };
   }
@@ -456,7 +444,6 @@ export class SphereEngine {
   // ---------- 그리기 ----------
 
   private frame = (now: number) => {
-    if (this.paused) return;
     this.raf = requestAnimationFrame(this.frame);
     const { L, T } = this;
     // 움직이는 것이 없으면 그리지 않는다(배터리와 열)
