@@ -1,4 +1,4 @@
-// 에이전트 페이지(?view=agent)의 순수 함수. 화면 글과 표의 칸을 여기서 만든다. specs/screens/agent.md
+// 에이전트 페이지(?view=agent)의 순수 함수. 화면 글과 표의 칸을 여기서 만든다. 명세 "에이전트 비교"
 import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
 
 export const MODES: Mode[] = ["v2", "A", "B"];

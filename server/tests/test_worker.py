@@ -169,15 +169,13 @@ def test_unknown_kind_and_unreachable_server(session, client, post, hermes):
 
 
 def test_fake_hermes_answers_every_kind(hermes, tmp_path):
-    # 가짜 hermes가 모든 종류에 모양이 맞는 답을 낸다. 입력은 스펙의 "입력" 예다.
-    from test_agent_prompts import SPEC, blocks, split_sections
+    # 가짜 hermes가 모든 종류에 모양이 맞는 답을 낸다. 입력은 명세 "에이전트 지시문"의 "입력" 예를 옮긴 agent_inputs.json이다.
     from yomori.agent.kinds import HANDLERS
     import subprocess
-    sections = split_sections(SPEC.read_text(encoding="utf-8"))
-    by_kind = {match[1]: body for title, body in sections.items() if (match := re.search(r"`([^`]+)`$", title))}
-    assert set(HANDLERS) == set(INSTRUCTIONS)
+    inputs = json.loads((Path(__file__).parent / "agent_inputs.json").read_text(encoding="utf-8"))
+    assert set(HANDLERS) == set(INSTRUCTIONS) == set(inputs)
     for kind in HANDLERS:
-        task_input = json.loads(blocks(by_kind[kind], "json")[0])
+        task_input = inputs[kind]
         usage = tmp_path / f"{kind}.json"
         done = subprocess.run(
             [hermes, "-z", build_prompt(kind, task_input), "--usage-file", str(usage)],

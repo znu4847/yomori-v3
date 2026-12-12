@@ -1,4 +1,4 @@
-/* 에이전트 페이지(v3, ?view=agent). 화면 전체를 쓰고 위 띠는 붙어 있고 아래가 스크롤된다. specs/screens/agent.md */
+/* 에이전트 페이지(v3, ?view=agent). 화면 전체를 쓰고 위 띠는 붙어 있고 아래가 스크롤된다. 명세 "에이전트 비교" */
 .agent-page {
   --agent-width: 960px;
 

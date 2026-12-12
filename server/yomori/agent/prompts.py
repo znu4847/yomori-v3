@@ -1,4 +1,4 @@
-"""Hermes에 주는 글. 정본은 `specs/agent-prompts.md`이고 여기는 그 사본이다.
+"""Hermes에 주는 글. 정본은 명세 "에이전트 지시문"이고 여기는 그 사본이다.
 
 둘이 같은지는 `tests/test_agent_prompts.py`가 본다. 지시문을 고칠 때는 스펙을 먼저 고친다.
 """

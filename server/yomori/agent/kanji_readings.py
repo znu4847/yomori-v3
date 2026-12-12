@@ -1,6 +1,6 @@
 """임시 한자의 음훈 `kanji_readings`의 모양 검사와 결과 넣기. 지시문은 `kanji_readings_prompt.py`에 있다.
 
-입력과 출력의 모양은 `specs/agent-prompts.md`의 `kanji_readings`에 있다.
+입력과 출력의 모양은 명세 "에이전트 지시문"의 `kanji_readings`에 있다.
 `kinds.py`가 이 파일을 불러오면 `HANDLERS`에 스스로 등록한다.
 """
 from typing import Any

@@ -1,6 +1,6 @@
 """예문 쓰기 `example`의 모양 검사와 결과 넣기. 지시문은 `example_prompt.py`에 있다.
 
-입력과 출력의 모양은 `specs/agent-prompts.md`의 `example`에 있다.
+입력과 출력의 모양은 명세 "에이전트 지시문"의 `example`에 있다.
 `kinds.py`가 이 파일을 불러오면 `HANDLERS`에 스스로 등록한다.
 
 틀린 예문은 학습자에게 해롭다. 코드로 볼 수 있는 것은 여기서 본다. 그 단어가 문장에 들어 있는가,

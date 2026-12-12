@@ -1,4 +1,4 @@
-"""`relate`의 모양 검사와 결과 넣기. 입력과 출력의 모양은 `specs/agent-prompts.md`의 `relate`에 있다.
+"""`relate`의 모양 검사와 결과 넣기. 입력과 출력의 모양은 명세 "에이전트 지시문"의 `relate`에 있다.
 
 `kinds.py`가 이 파일을 가져다 `HANDLERS`에 올린다. 그래서 이 파일은 `kinds.py`의 도우미를 함수 안에서 가져온다.
 """

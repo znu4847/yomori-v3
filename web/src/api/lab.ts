@@ -1,5 +1,5 @@
 // v3 실험실의 허브 API. 피어(실험 서버, 넣기마다의 서버)의 넣기를 한 표로 받고, 표본과 판정은 허브가 피어로 넘긴다.
-// specs/api.md의 "실험실 허브"
+// 명세 "API"의 "실험실 허브"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { withVerdict } from "../screens/agentPage";
 import { withDefaults } from "../screens/labPage";

@@ -73,7 +73,7 @@ class ExampleLine:
 
 @dataclass
 class Expression:
-    """표현 노트의 블록 하나. `specs/note-format.md`의 "표현 노트"."""
+    """표현 노트의 블록 하나. 명세 "노트 형식"의 "표현 노트"."""
     title: Spot
     reading: Spot | None = None
     glosses: list[Spot] = field(default_factory=list)

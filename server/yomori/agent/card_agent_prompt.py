@@ -1,4 +1,4 @@
-"""v3 방식 B의 카드당 에이전트 `card_agent`의 지시문과 출력의 예. `specs/agent-prompts.md`와 글자까지 같다.
+"""v3 방식 B의 카드당 에이전트 `card_agent`의 지시문과 출력의 예. 명세 "에이전트 지시문"과 글자까지 같다.
 
 작업꾼이 불러오는 파일이라 데이터베이스의 것을 불러오지 않는다. 검사와 넣기는 `card_agent.py`에 있다.
 도구는 MCP 서버 `yomori-b`의 것이다(`server/yomori/mcp`). 모든 도구에 입력의 task_id를 그대로 넘긴다.

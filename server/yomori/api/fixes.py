@@ -1,4 +1,4 @@
-"""고칠 후보의 주소. 모양은 `specs/api.md`의 "고칠 후보"에 있다."""
+"""고칠 후보의 주소. 모양은 명세 "API"의 "고칠 후보"에 있다."""
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends

@@ -1,4 +1,4 @@
-"""v3: 방식 A(작업별 도구)의 지시문. 정본은 `specs/agent-prompts.md`의 "방식 A" 절이고 여기는 그 사본이다.
+"""v3: 방식 A(작업별 도구)의 지시문. 정본은 명세 "에이전트 지시문"의 "방식 A" 절이고 여기는 그 사본이다.
 
 A는 v2의 작업 큐를 그대로 두고 `check_words`, `relate`, `example`에서만 Hermes가 MCP 도구를 부른다.
 글은 공통 지시문 → 도구 머리글(`task_id`가 든다) → 종류의 A 지시문 → 출력의 예(v2와 같다) → A의 입력이다(`prompts.build_prompt`).

@@ -1,4 +1,4 @@
-// 한자 카드. 단어의 표기에서 한자를 누르면 화면 아래에서 올라온다. specs/screens/kanji-peek.md를 따른다.
+// 한자 카드. 단어의 표기에서 한자를 누르면 화면 아래에서 올라온다. 명세 "한자 카드"를 따른다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent, RefObject } from "react";
 import { useKanjiDetail } from "../api/hooks";

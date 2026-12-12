@@ -1,4 +1,4 @@
-// v3 비교 실험의 API. 카드 파일 올리기, 넣기마다의 숫자, 판정 표본과 판정. specs/api.md의 "비교 실험"
+// v3 비교 실험의 API. 카드 파일 올리기, 넣기마다의 숫자, 판정 표본과 판정. 명세 "API"의 "비교 실험"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { withVerdict } from "../screens/agentPage";
 import { fetchApi } from "./fetch";

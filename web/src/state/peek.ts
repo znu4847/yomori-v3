@@ -1,4 +1,4 @@
-// 한자 카드(화면 아래에서 올라오는 것)에 지금 무엇이 떠 있는가. specs/screens/kanji-peek.md를 따른다.
+// 한자 카드(화면 아래에서 올라오는 것)에 지금 무엇이 떠 있는가. 명세 "한자 카드"를 따른다.
 import { useSyncExternalStore } from "react";
 
 export type Peek = {

@@ -4,7 +4,7 @@
 
 서버와 따로 돈다. 실제 단어장의 작업꾼은 사용자 서비스 `yomori-worker`로 떠 있다(`deploy/`, README의 "띄워 두기").
 시험할 때는 손으로 띄운다. Ctrl-C나 SIGTERM으로 내리면 하던 작업은 끝내고 내려간다.
-`specs/api.md`의 "누가 부르는가"를 따른다.
+명세 "API"의 "누가 부르는가"를 따른다.
 """
 import argparse
 import json

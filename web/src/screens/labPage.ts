@@ -1,4 +1,4 @@
-// 실험실 허브(?view=lab)의 순수 함수. 피어마다의 넣기를 한 표의 줄로 만든다. specs/screens/lab.md
+// 실험실 허브(?view=lab)의 순수 함수. 피어마다의 넣기를 한 표의 줄로 만든다. 명세 "실험실"
 import type { LabKey, LabPeer, LabRun, LabRuns } from "../api/lab";
 import { COLUMNS, compareCells } from "./agentPage";
 import type { Cell } from "./agentPage";

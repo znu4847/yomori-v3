@@ -1,4 +1,4 @@
-"""`example` 작업의 입력을 만들고 올리는 곳. 규칙은 `specs/workflow.md`의 "8. 예문 쓰기"에 있다.
+"""`example` 작업의 입력을 만들고 올리는 곳. 규칙은 명세 "워크플로"의 "8. 예문 쓰기"에 있다.
 
     python -m yomori.importer.example [--batch 30]
 

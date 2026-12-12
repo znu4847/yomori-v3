@@ -1,5 +1,5 @@
 // 에이전트 페이지(v3, ?view=agent). 카드 파일을 방식(v2/A/B)을 골라 넣고, 넣기마다의 숫자를 견주고, 결과의 표본을
-// "맞음"/"애매"/"틀림"으로 판정한다. 문법 페이지처럼 따로 여는 전체 화면 페이지다. specs/screens/agent.md
+// "맞음"/"애매"/"틀림"으로 판정한다. 문법 페이지처럼 따로 여는 전체 화면 페이지다. 명세 "에이전트 비교"
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "../api/fetch";

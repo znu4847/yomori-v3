@@ -1,6 +1,6 @@
 """작업의 종류마다 출력의 모양을 검사하고 결과를 데이터베이스에 넣는다.
 
-입력과 출력의 모양은 `specs/agent-prompts.md`에 있다. 종류를 더할 때는 `HANDLERS`에 더한다.
+입력과 출력의 모양은 명세 "에이전트 지시문"에 있다. 종류를 더할 때는 `HANDLERS`에 더한다.
 검사(`check`)는 아무것도 고치지 않는다. 틀리면 `OutputError`를 낸다. 넣기(`apply`)는 검사를 통과한 것만 받는다.
 """
 from collections.abc import Callable

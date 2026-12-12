@@ -1,6 +1,6 @@
 """관련 단어 다시 보기 `recheck_relations` 작업의 입력을 만들고 올린다.
 
-입력과 출력의 모양은 `specs/agent-prompts.md`의 `recheck_relations`에 있다.
+입력과 출력의 모양은 명세 "에이전트 지시문"의 `recheck_relations`에 있다.
 
     python -m yomori.importer.recheck [--batch 30]
     python -m yomori.importer.recheck --enqueue

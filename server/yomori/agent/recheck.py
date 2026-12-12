@@ -1,6 +1,6 @@
 """관련 단어 다시 보기 `recheck_relations`의 모양 검사와 결과 넣기. 지시문은 `recheck_prompt.py`에 있다.
 
-입력과 출력의 모양은 `specs/agent-prompts.md`의 `recheck_relations`에 있다.
+입력과 출력의 모양은 명세 "에이전트 지시문"의 `recheck_relations`에 있다.
 `kinds.py`가 이 파일을 불러오면 `HANDLERS`에 스스로 등록한다.
 
 지운 짝은 따로 적어 두지 않는다. 지운 관계의 입력과 판정은 이 작업의 줄(`input`, `output`)에 남는다.

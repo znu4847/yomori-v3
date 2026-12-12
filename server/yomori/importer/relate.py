@@ -1,6 +1,6 @@
-"""관련 단어의 후보 모으기와 `relate` 작업 올리기. `specs/workflow.md`의 7단계.
+"""관련 단어의 후보 모으기와 `relate` 작업 올리기. 명세 "워크플로"의 7단계.
 
-후보는 코드가 모으고 판단은 에이전트가 한다. 입력의 모양은 `specs/agent-prompts.md`의 `relate`에 있다.
+후보는 코드가 모으고 판단은 에이전트가 한다. 입력의 모양은 명세 "에이전트 지시문"의 `relate`에 있다.
 
     python -m yomori.importer.relate [--candidates 12] [--batch 20]
 

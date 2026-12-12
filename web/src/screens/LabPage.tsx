@@ -1,5 +1,5 @@
 // 실험실 허브(v3, ?view=lab). 피어 파일의 서버들(실험 서버, 넣기마다의 실험실 서버)의 넣기를 한 표로 견주고,
-// 고른 넣기의 표본을 판정한다. 판정은 허브가 그 서버로 넘긴다. specs/screens/lab.md
+// 고른 넣기의 표본을 판정한다. 판정은 허브가 그 서버로 넘긴다. 명세 "실험실"
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "../api/fetch";

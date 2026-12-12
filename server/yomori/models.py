@@ -120,7 +120,7 @@ class WordGloss(EditedFields, Base):
 
 
 class Example(EditedFields, Base):
-    """단어의 예문. 단어마다 셋까지이고(29), 표현 노트의 것은 적힌 만큼이다. `specs/data-model.md`의 "예문"."""
+    """단어의 예문. 단어마다 셋까지이고(29), 표현 노트의 것은 적힌 만큼이다. 명세 "데이터 모델"의 "예문"."""
     __tablename__ = "example"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -393,7 +393,7 @@ class SuggestedCategory(Base):
 
 
 class GrammarNote(EditedFields, ReviewFields, Base):
-    """문법 노트 하나. `언어지식/문법/`의 파일 하나다. `specs/data-model.md`의 "문법 노트"."""
+    """문법 노트 하나. `언어지식/문법/`의 파일 하나다. 명세 "데이터 모델"의 "문법 노트"."""
     __tablename__ = "grammar_note"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -439,7 +439,7 @@ class GrammarItem(EditedFields, ReviewFields, Base):
 
 
 class GrammarExample(EditedFields, Base):
-    """문형의 예문(40). 에이전트가 쓰고 따로 다시 본다. `specs/data-model.md`의 "문형의 예문"."""
+    """문형의 예문(40). 에이전트가 쓰고 따로 다시 본다. 명세 "데이터 모델"의 "문형의 예문"."""
     __tablename__ = "grammar_example"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -464,7 +464,7 @@ class GrammarExample(EditedFields, Base):
 
 
 class Fix(Base):
-    """고칠 후보. 검사가 틀려 보인다고 올린 것 하나다. `specs/data-model.md`의 "고칠 후보"."""
+    """고칠 후보. 검사가 틀려 보인다고 올린 것 하나다. 명세 "데이터 모델"의 "고칠 후보"."""
     __tablename__ = "fix"
     __table_args__ = (
         CheckConstraint(
@@ -517,7 +517,7 @@ class Fix(Base):
 
 
 class QuizMiss(Base):
-    """퀴즈에서 틀린 답 하나. 맞힌 것은 남기지 않는다. `specs/data-model.md`의 "퀴즈의 이력"."""
+    """퀴즈에서 틀린 답 하나. 맞힌 것은 남기지 않는다. 명세 "데이터 모델"의 "퀴즈의 이력"."""
     __tablename__ = "quiz_miss"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -535,7 +535,7 @@ class QuizMiss(Base):
 
 
 class QuizTally(Base):
-    """유형마다 단어마다 푼 수와 맞힌 수. `specs/data-model.md`의 "퀴즈의 기록"."""
+    """유형마다 단어마다 푼 수와 맞힌 수. 명세 "데이터 모델"의 "퀴즈의 기록"."""
     __tablename__ = "quiz_tally"
     __table_args__ = (UniqueConstraint("word_id", "type"),)
 
@@ -553,7 +553,7 @@ class QuizTally(Base):
 
 
 class ReviewState(Base):
-    """단어 하나의 복습 상태(간격 반복). 퀴즈에 한 번이라도 나온 단어만 줄이 있다. `specs/data-model.md`의 "복습 상태"."""
+    """단어 하나의 복습 상태(간격 반복). 퀴즈에 한 번이라도 나온 단어만 줄이 있다. 명세 "데이터 모델"의 "복습 상태"."""
     __tablename__ = "review_state"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -573,7 +573,7 @@ class ReviewState(Base):
 
 
 class ReviewSetting(Base):
-    """오늘의 복습의 설정. 한 줄뿐이다(id 1). `specs/data-model.md`의 "복습 설정"."""
+    """오늘의 복습의 설정. 한 줄뿐이다(id 1). 명세 "데이터 모델"의 "복습 설정"."""
     __tablename__ = "review_setting"
     __table_args__ = (
         CheckConstraint("new_per_day BETWEEN 0 AND 100", name="new_per_day"),
@@ -592,7 +592,7 @@ class ReviewSetting(Base):
 
 
 class ReviewNewWord(Base):
-    """그날 오늘의 복습에 들인 새 단어 하나. 같은 날 다시 열어도 더 들이지 않도록 남긴다. `specs/data-model.md`의 "복습 설정"."""
+    """그날 오늘의 복습에 들인 새 단어 하나. 같은 날 다시 열어도 더 들이지 않도록 남긴다. 명세 "데이터 모델"의 "복습 설정"."""
     __tablename__ = "review_new_word"
     __table_args__ = (UniqueConstraint("word_id", "day"),)
 
@@ -608,7 +608,7 @@ class ReviewNewWord(Base):
 
 
 class Recommendation(Base):
-    """추천을 한 번 받은 것. 씨앗과 그 작업이다. `specs/data-model.md`의 "추천의 기록"."""
+    """추천을 한 번 받은 것. 씨앗과 그 작업이다. 명세 "데이터 모델"의 "추천의 기록"."""
     __tablename__ = "recommendation"
 
     id: Mapped[int] = mapped_column(primary_key=True)

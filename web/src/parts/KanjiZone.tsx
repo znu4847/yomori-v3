@@ -1,6 +1,6 @@
 // 표기의 자리. 읽기까지 든 자리 전체가 한자의 것이고, 누르면 가장 가까운 한자의 카드가 뜬다.
 // 가나와 읽기, 빈 곳은 가장 가까운 한자의 자리에 든다.
-// 단어 칸과 단어 상세 맨 위의 표기가 함께 쓴다. specs/screens/kanji-peek.md의 "누르는 자리"를 따른다.
+// 단어 칸과 단어 상세 맨 위의 표기가 함께 쓴다. 명세 "한자 카드"의 "누르는 자리"를 따른다.
 import { useId } from "react";
 import type { MouseEvent } from "react";
 import { pressPeek, usePeek } from "../state/peek";

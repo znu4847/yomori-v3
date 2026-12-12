@@ -38,7 +38,7 @@ CARD_FILE = re.compile(r"^[0-9]{4}~[0-9]{4}\.md$")
 BOM = b"\xef\xbb\xbf"
 # iCloud가 내려받지 않은 파일은 `.이름.icloud`로 있다. 그대로 두면 없는 파일로 보여 서버의 것이 지워진다.
 ICLOUD_STUB = re.compile(r"^\.(.+)\.icloud$")
-# 카드 폴더 말고 옵시디언의 `Study/N1`에서 서버의 같은 자리로 보내는 폴더. 넣기가 읽는 곳이다(specs/note-format.md "폴더").
+# 카드 폴더 말고 옵시디언의 `Study/N1`에서 서버의 같은 자리로 보내는 폴더. 넣기가 읽는 곳이다(명세 "노트 형식" "폴더").
 SIDE_FOLDERS = ("notes", "언어지식/문법", "어휘", "표현")
 # 서버에서 이보다 많이 지우게 되면 `--allow-delete` 없이는 멈춘다.
 DELETE_LIMIT = 5

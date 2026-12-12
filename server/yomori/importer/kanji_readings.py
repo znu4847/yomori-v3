@@ -5,7 +5,7 @@
 
 상용한자표는 한자 관계의 원본 폴더에 받아 둔 Kanjium `kanjidict.txt`의 상용 음독과 상용 훈독이다(30에서 받은 것).
 그 표에 있는 한자는 코드가 바로 채운다(쓴 쪽은 사전). 표에 없는 한자(상용한자가 아닌 것)만 에이전트에게 묻는다.
-작업의 입력과 출력의 모양은 `specs/agent-prompts.md`의 `kanji_readings`에 있다.
+작업의 입력과 출력의 모양은 명세 "에이전트 지시문"의 `kanji_readings`에 있다.
 
     python -m yomori.importer.kanji_readings [--batch 20]
     python -m yomori.importer.kanji_readings --enqueue

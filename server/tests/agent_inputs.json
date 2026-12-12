@@ -1,0 +1,283 @@
+{
+  "card_agent": {
+    "task_id": 812,
+    "kanji": "明"
+  },
+  "check_words": {
+    "cards": [
+      {
+        "card": 1,
+        "kanji": {
+          "char": "工",
+          "meaning": "장인 공"
+        }
+      },
+      {
+        "card": 2,
+        "kanji": null,
+        "note": "시간"
+      }
+    ],
+    "words": [
+      {
+        "ref": 1,
+        "card": 1,
+        "surface": "工場",
+        "reading": "こうじょう",
+        "glosses": [
+          "공장"
+        ],
+        "in_dict": true,
+        "dict_en": [
+          "factory",
+          "plant"
+        ]
+      },
+      {
+        "ref": 2,
+        "card": 1,
+        "surface": "工面",
+        "reading": "くめん",
+        "glosses": [
+          "공면"
+        ],
+        "in_dict": true,
+        "dict_en": [
+          "contrivance",
+          "raising (money)"
+        ]
+      },
+      {
+        "ref": 3,
+        "card": 2,
+        "surface": "とっくに",
+        "reading": "とっくに",
+        "glosses": [
+          "벌써"
+        ],
+        "in_dict": true,
+        "dict_en": [
+          "long ago",
+          "already"
+        ]
+      }
+    ]
+  },
+  "example": {
+    "words": [
+      {
+        "ref": 1,
+        "surface": "勘案",
+        "reading": "かんあん",
+        "glosses": [
+          "감안",
+          "고려"
+        ],
+        "pos": "명사, する동사, 타동사",
+        "count": 2,
+        "existing": [
+          "地域の実情を勘案する必要がある。"
+        ]
+      }
+    ]
+  },
+  "kanji_meaning": {
+    "kanji": [
+      {
+        "char": "叩",
+        "korean": [
+          "고"
+        ],
+        "words": [
+          {
+            "surface": "叩く",
+            "reading": "たたく",
+            "glosses": [
+              "두드리다"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "kanji_readings": {
+    "kanji": [
+      {
+        "char": "叩",
+        "meaning": "두드릴 고",
+        "on": [
+          "こう"
+        ],
+        "kun": [
+          {
+            "surface": "叩く",
+            "reading": "たたく"
+          },
+          {
+            "surface": "叩く",
+            "reading": "はたく"
+          },
+          {
+            "surface": "叩",
+            "reading": "すぎ"
+          }
+        ],
+        "words": [
+          {
+            "surface": "叩く",
+            "reading": "たたく"
+          }
+        ]
+      }
+    ]
+  },
+  "merge_glosses": {
+    "word": {
+      "surface": "明朝",
+      "reading": "みょうちょう"
+    },
+    "sources": [
+      {
+        "card": "明",
+        "glosses": [
+          "내일 아침"
+        ]
+      },
+      {
+        "card": "朝",
+        "glosses": [
+          "내일 아침",
+          "명조"
+        ]
+      }
+    ]
+  },
+  "reading_type": {
+    "words": [
+      {
+        "ref": 1,
+        "surface": "袋叩き",
+        "reading": "ふくろだたき",
+        "kanji": [
+          {
+            "char": "袋",
+            "on": [
+              "たい"
+            ],
+            "kun": [
+              "ふくろ"
+            ]
+          },
+          {
+            "char": "叩",
+            "on": [],
+            "kun": []
+          }
+        ]
+      }
+    ]
+  },
+  "recheck_relations": {
+    "pairs": [
+      {
+        "ref": 1,
+        "kind": "유의",
+        "note": "解説는 전문가가 알기 쉽게 풀어 주는 것",
+        "a": {
+          "surface": "説明",
+          "reading": "せつめい",
+          "glosses": [
+            "설명",
+            "해명"
+          ],
+          "pos": "명사, する동사, 타동사"
+        },
+        "b": {
+          "surface": "解説",
+          "reading": "かいせつ",
+          "glosses": [
+            "해설"
+          ],
+          "pos": "명사, する동사, 타동사"
+        }
+      },
+      {
+        "ref": 2,
+        "kind": "유의",
+        "note": "",
+        "a": {
+          "surface": "食事",
+          "reading": "しょくじ",
+          "glosses": [
+            "식사"
+          ],
+          "pos": "명사, する동사, 자동사"
+        },
+        "b": {
+          "surface": "朝食",
+          "reading": "ちょうしょく",
+          "glosses": [
+            "아침 식사"
+          ],
+          "pos": "명사"
+        }
+      },
+      {
+        "ref": 3,
+        "kind": "동의",
+        "note": "",
+        "a": {
+          "surface": "説明",
+          "reading": "せつめい",
+          "glosses": [
+            "설명",
+            "해명"
+          ],
+          "pos": "명사, する동사, 타동사"
+        },
+        "b": {
+          "surface": "釈明",
+          "reading": "しゃくめい",
+          "glosses": [
+            "해명"
+          ],
+          "pos": "명사, する동사, 타동사"
+        }
+      }
+    ]
+  },
+  "relate": {
+    "words": [
+      {
+        "ref": 1,
+        "surface": "説明",
+        "reading": "せつめい",
+        "glosses": [
+          "설명",
+          "해명"
+        ],
+        "pos": "명사, する동사, 타동사",
+        "candidates": [
+          {
+            "id": 120,
+            "surface": "解説",
+            "reading": "かいせつ",
+            "glosses": [
+              "해설"
+            ],
+            "why": "한자"
+          },
+          {
+            "id": 305,
+            "surface": "釈明",
+            "reading": "しゃくめい",
+            "glosses": [
+              "해명"
+            ],
+            "why": "뜻"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-// 구체 화면의 틀. specs/screens/sphere.md를 따른다.
+// 구체 화면의 틀. 명세 "구체 화면"를 따른다.
 // 한자 전부를 3D 구체에 모아 굴리고, 상세는 지금의 상세 컴포넌트를 그대로 모달에 띄운다.
 // 구체는 sphere/engine.ts가 매 프레임 그린다. 여기서는 한자, 고른 한자, 모드, 그래프가 바뀔 때만 엔진에 알린다.
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";

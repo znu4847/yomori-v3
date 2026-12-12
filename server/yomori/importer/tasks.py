@@ -107,7 +107,7 @@ def number_words(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**row, "ref": ref} for ref, row in enumerate(rows, 1)]
 
 
-# check_words의 카드. 단어의 줄은 `card`로 자기 카드를 가리킨다. 모양은 specs/agent-prompts.md에 있다.
+# check_words의 카드. 단어의 줄은 `card`로 자기 카드를 가리킨다. 모양은 명세 "에이전트 지시문"에 있다.
 CardKey = tuple[str, str]
 CheckGroup = tuple[dict[str, Any], list[int], list[dict[str, Any]]]
 
