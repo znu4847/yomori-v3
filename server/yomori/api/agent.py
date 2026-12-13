@@ -5,12 +5,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from yomori.agent import prompts, queue
-from yomori.agent.tokens import RESET_AT, tokens_today
+from yomori.agent.tokens import KINDS, RESET_AT, tokens_today
 from yomori.config import get_settings
 from yomori.db import get_session, utc_now
 
 router = APIRouter(prefix="/api")
 AnyBody = Annotated[Any, Body()]
+MAX_COUNT = 1 << 53
+USAGE_SHAPE = "usage는 0 이상의 정수 input, output, cache_read, cache_write, reasoning과 문자열 model을 담은 객체다"
 
 
 def respond(outcome: queue.Outcome) -> JSONResponse:
@@ -33,6 +35,23 @@ def model_of(body: dict[str, Any]) -> str | None | bool:
     if not isinstance(value, str) or len(value) > 200:
         return False
     return value.strip() or None
+
+
+def usage_of(body: dict[str, Any]) -> dict[str, Any] | None | bool:
+    """작업꾼이 알린 토큰의 종류와 모델(`usage`). 없으면 None, 모양이 틀리면 False다.
+    종류(`tokens.KINDS`)는 모두 0 이상의 정수이고, 모델은 문자열이거나 없다."""
+    value = body.get("usage")
+    if value is None:
+        return None
+    # 위로도 막는다: SQLite의 정수(64비트)를 넘는 값은 넣다가 500이 된다
+    if not isinstance(value, dict) or not all(
+        is_count(count := value.get(name)) and count < MAX_COUNT for name in KINDS
+    ):
+        return False
+    model = model_of(value)
+    if model is False:
+        return False
+    return {**{name: value[name] for name in KINDS}, "model": model}
 
 
 @router.post("/agent/tasks/claim", response_model=None)
@@ -72,7 +91,9 @@ def task_result(id: int, session: Annotated[Session, Depends(get_session)], body
         return invalid("output과 0 이상의 정수 tokens가 있어야 한다")
     if (model := model_of(body)) is False:
         return invalid("model은 문자열이다")
-    return respond(queue.result(session, id, body["output"], body.get("tokens", 0), utc_now(), model))
+    if (usage := usage_of(body)) is False:
+        return invalid(USAGE_SHAPE)
+    return respond(queue.result(session, id, body["output"], body.get("tokens", 0), utc_now(), model, usage))
 
 
 @router.post("/agent/tasks/{id}/fail", response_model=None)
@@ -85,9 +106,11 @@ def task_fail(id: int, session: Annotated[Session, Depends(get_session)], body: 
         return invalid("reason과 0 이상의 정수 tokens, 참거짓 retry(와 estimated)가 있어야 한다")
     if (model := model_of(body)) is False:
         return invalid("model은 문자열이다")
+    if (usage := usage_of(body)) is False:
+        return invalid(USAGE_SHAPE)
     return respond(queue.fail(
         session, id, body["reason"], body.get("tokens", 0), body.get("retry", False), utc_now(), model,
-        body.get("estimated", False),
+        body.get("estimated", False), usage,
     ))
 
 

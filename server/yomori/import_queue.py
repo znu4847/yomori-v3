@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import func, null, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from yomori import routes, values
 from yomori.api.imports import import_lock
 from yomori.config import Settings, get_settings
 from yomori.db import utc_now
@@ -30,7 +31,9 @@ from yomori.importer.parse import UPLOADS
 from yomori.importer.report import ImportReport
 from yomori.importer.run import run_import
 from yomori.importer.tasks import ACTIVE_STATUSES
-from yomori.models import Run, Task
+from yomori import usage
+from yomori.models import Run, Task, ToolCall
+from yomori.trace import response_count
 from yomori.note_format import FOLDERS, read_as
 
 log = logging.getLogger(__name__)
@@ -43,14 +46,15 @@ INTERRUPTED = "넣는 도중 서버가 멈췄다"
 # 단계. 명세 "v3 워크플로": 형식과 상관없이 읽기 → 검사 → 합치기 → 한자 정보 → 관련어 → 예문.
 # "한자 정보"는 예전의 "임시 한자"다(2026-12-13 이름만 바꿨다). 키 `provisional`은 관리 화면과 맞춰 그대로 둔다.
 # 읽기는 작업이 없다(서버가 노트를 읽어 단어장에 넣는다). 나머지는 그 넣기의 작업을 종류로 나눠 센다.
-# 방식 B의 `card_agent`는 카드 한 장의 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에 모두 넣어 센다.
+# B(카드 에이전트)의 `card_agent`(카드 한 장)와 C(단어 에이전트)의 `word_agent`(단어 한 묶음)는 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에
+# 모두 넣어 센다. C의 한자 정보는 한자마다 `kanji_agent` 하나가 맡는다.
 STEPS = (
     ("read", "읽기", ()),
-    ("check", "검사", ("check_words", "reading_type", "card_agent")),
+    ("check", "검사", ("check_words", "reading_type", "card_agent", "word_agent")),
     ("merge", "합치기", ("merge_glosses",)),
-    ("provisional", "한자 정보", ("kanji_meaning", "kanji_readings")),
-    ("relate", "관련어", ("relate", "recheck_relations", "card_agent")),
-    ("example", "예문", ("example", "card_agent")),
+    ("provisional", "한자 정보", ("kanji_meaning", "kanji_readings", "kanji_agent")),
+    ("relate", "관련어", ("relate", "recheck_relations", "card_agent", "word_agent")),
+    ("example", "예문", ("example", "card_agent", "word_agent")),
 )
 
 
@@ -372,7 +376,10 @@ def steps(session: Session, run: Run, state: str) -> list[dict[str, Any]]:
         return [row(key, label, reading if key == "read" else "todo") for key, label, _ in STEPS]
     counts = task_counts(session, run)
     result = [row("read", "읽기", "done")]
+    # 방식 C는 한자 에이전트가 먼저 돈다(`agent/queue.py`). 그것이 남은 동안은 "한자 정보"가 지금의 단계이고,
+    # 단어를 보는 에이전트가 기다리는 검사는 아직 할 일이다.
     current_found = False
+    kanji_first = counts.get("kanji_agent", (0, 0, 0))[2] > 0
     for key, label, kinds in STEPS[1:]:
         total = sum(counts.get(kind, (0, 0, 0))[0] for kind in kinds)
         done = sum(counts.get(kind, (0, 0, 0))[1] for kind in kinds)
@@ -381,7 +388,7 @@ def steps(session: Session, run: Run, state: str) -> list[dict[str, Any]]:
             step_state = "none"
         elif not active:
             step_state = "done"
-        elif not current_found:
+        elif not current_found and (not kanji_first or key == "provisional"):
             step_state, current_found = "current", True
         else:
             step_state = "todo"
@@ -475,6 +482,69 @@ def result(session: Session, run: Run) -> dict[str, int | None]:
     }
 
 
+def route_of(session: Session, run: Run) -> dict[str, Any] | None:
+    """그 넣기가 간 길: 방식과 형식의 표(`yomori/routes.py`)가 고른 에이전트와, 그 넣기가 올린 작업의 수.
+
+    형식이 하나인 넣기(화면)는 그 형식의 줄, 형식이 섞인 넣기(노트 폴더, 실험실)는 그 방식의 모든 줄을 따른다.
+    섞인 넣기에서 표에 없는 형식(B의 어휘와 표현)은 `plain`에 적는다. v2의 작업으로 간다.
+    에이전트가 맡지 않는 방식(v2, A)은 None이다. 표를 읽을 뿐이고 여기서 정하는 것은 없다.
+    작업을 올리기 전(줄에서 기다림, 노트를 읽는 중)이거나 올리지 못하고 끝난 넣기(오류, 멈춤)는 수가 None이다.
+    """
+    formats = [run.format] if run.format else list(values.NOTE_FORMAT)
+    kinds = list(dict.fromkeys(kind for format in formats for kind in routes.agents_for(run.mode, format)))
+    if not kinds:
+        return None
+    report = run.report
+    counts: dict[str, int] | None = None
+    if report is not None and not report.get("error") and not report.get("ended"):
+        found = dict(session.execute(
+            select(Task.kind, func.count()).where(Task.run_id == run.id, Task.kind.in_(kinds)).group_by(Task.kind)
+        ).all())
+        counts = {kind: found.get(kind, 0) for kind in kinds}
+    return {
+        "agents": [{"kind": kind, "count": counts[kind] if counts is not None else None} for kind in kinds],
+        "plain": [format for format in formats if not routes.agents_for(run.mode, format)],
+    }
+
+
+def agent_work(session: Session, run: Run) -> dict[str, int | None]:
+    """에이전트가 한 일(명세 "워크플로 탭"). 단계가 나뉘지 않는 방식(B, C)의 화면이 단계 줄 대신 보인다. 도는 중에도 센다.
+    - words_checked: 끝난 작업의 마지막 답(`output.words_checked`)을 더한 것. 그런 답이 하나도 없으면 None.
+      카드 에이전트(B)와 단어 에이전트(C)가 답에 적는다. 한자 에이전트의 답에는 없다
+    - kanji_checked: 끝난 한자 에이전트 작업의 수(작업 하나가 한자 하나를 맡는다). 한자 에이전트의 작업이 없는
+      넣기(B, 표에 한자 에이전트가 없는 형식)는 None
+    - fixes, relations, examples: 결과 요약과 같다(`result_queries`, 넣기의 구간에 생긴 것)
+    - reading_types: 받아들여진 `set_reading_type` 호출(`tool_call.ok`)
+    - calls, refused: 그 넣기의 작업이 부른 도구 호출(`tool_call`)과 그 가운데 거절된 것(`ok`가 거짓)
+    - responses: 모델 응답 수(`trace.response_count`, 에이전트 흐름의 Hermes 메시지). 응답을 가를 수 있는 기록이
+      하나도 없으면(Hermes의 기록을 읽지 못했거나 아직 응답이 없다) None
+    """
+    task_ids = list(session.scalars(select(Task.id).where(Task.run_id == run.id)))
+    kanji_tasks = dict(session.execute(
+        select(Task.status, func.count()).where(Task.run_id == run.id, Task.kind == routes.KANJI_AGENT)
+        .group_by(Task.status)
+    ).all())
+    outputs = session.scalars(select(Task.output).where(
+        Task.run_id == run.id, Task.status == "끝남", Task.output.is_not(None),
+    ))
+    checked = [output["words_checked"] for output in outputs
+               if isinstance(output, dict) and type(output.get("words_checked")) is int]
+    calls = select(ToolCall).where(ToolCall.task_id.in_(task_ids))
+    responses = response_count(session, task_ids)
+    queries = result_queries(session, run)
+    return {
+        "words_checked": sum(checked) if checked else None,
+        "kanji_checked": kanji_tasks.get("끝남", 0) if kanji_tasks else None,
+        "fixes": count(session, queries["fix"]),
+        "reading_types": count(session, calls.where(ToolCall.tool == "set_reading_type", ToolCall.ok.is_(True))),
+        "relations": count(session, queries["relation"]),
+        "examples": count(session, queries["example"]),
+        "calls": count(session, calls),
+        "refused": count(session, calls.where(ToolCall.ok.is_(False))),
+        "responses": responses or None,
+    }
+
+
 def workflow(session: Session, run: Run) -> dict[str, Any]:
     item, rows = summary(session, run)
     state = item["status"]
@@ -483,8 +553,10 @@ def workflow(session: Session, run: Run) -> dict[str, Any]:
     )}
     report = run.report or {}
     return {
-        **head, "model": model_of(session, run), "probabilities": run.probabilities,
+        **head, "usage": usage.of_run(session, run.id), "model": model_of(session, run), "probabilities": run.probabilities,
         "format_decided_by": run.format_decided_by, "format_threshold": run.format_threshold,
         "excluded": excluded(run), "ended": report.get("ended") if not report.get("error") else None,
+        "route": route_of(session, run),
         "steps": rows, "result": result(session, run) if state == "done" else None,
+        "work": agent_work(session, run),
     }

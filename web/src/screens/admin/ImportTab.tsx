@@ -2,23 +2,25 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
-import { chooseFormat, importListKey, submitNote, useImportList } from "../../api/admin";
-import type { ImportItem, NoteFormat } from "../../api/admin";
+import { chooseFormat, importListKey, submitNote, useImportList, useModeNames } from "../../api/admin";
+import type { ImportItem, ImportMode, ModeNames, NoteFormat } from "../../api/admin";
 import { ApiError } from "../../api/fetch";
 import { QueryError } from "../../parts/Feedback";
 import { useNarrow } from "../../state/narrow";
+import { useAdmin } from "../../state/admin";
 import { useReadOnly } from "../../state/readOnly";
 import {
-  cellText, COLUMN_NAMES, NARROW_COLUMNS, newestFirst, statusText, statusTone, WIDE_COLUMNS,
+  cellText, COLUMN_NAMES, modeText, NARROW_COLUMNS, newestFirst, statusText, statusTone, WIDE_COLUMNS,
 } from "./importList";
 import type { ColumnKey } from "./importList";
 import {
-  B_ONLY, canRun, FILE_HINT, fileProblem, KANJI_ONLY, FORMATS, inputLocked, isRejection, MODES, modeBlocked, newRequestKey, noteInput, pasteProblem, unanswered,
+  AGENT_WAITING, canRun, DIRECT_MODES, FILE_HINT, fileProblem, KANJI_ONLY, FORMATS, inputLocked, isRejection, MODES, modeBlocked,
+  newRequestKey, noteInput, pasteProblem, unanswered, unfitText,
   probabilityText, REJECT_TAGS,
   willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
-import { FORMAT_NAMES } from "./importList";
+import { FORMAT_NAMES, WORKFLOWS } from "./importList";
 
 const messageOf = (error: unknown) => error instanceof ApiError ? error.message : "보내지 못했어요.";
 
@@ -29,11 +31,13 @@ export function StatusPill({ item }: { item: Pick<ImportItem, "status" | "positi
   </span>;
 }
 
-export function ImportTable({ items, narrow, now, onOpen }: {
+// modes: 방식의 화면 이름표(`useModeNames`). 없으면(받기 전) 코드 그대로다
+export function ImportTable({ items, narrow, now, onOpen, modes }: {
   items: ImportItem[];
   narrow: boolean;
   now: number;
   onOpen: (id: number) => void;
+  modes?: ModeNames;
 }) {
   const columns: ColumnKey[] = narrow ? NARROW_COLUMNS : WIDE_COLUMNS;
   return <div className="admin-table-scroll">
@@ -47,6 +51,11 @@ export function ImportTable({ items, narrow, now, onOpen }: {
             <button type="button" className="admin-note-button" onClick={(event) => { event.stopPropagation(); onOpen(item.id); }}>
               {cellText(item, key, now)}</button>
           </th>;
+          if (key === "mode") {
+            // 방식의 한 줄 설명은 마우스를 올리면 보인다(넣기를 열면 워크플로 머리에도 있다)
+            return <td key={key} className="col-mode" title={(item.mode && modes?.get(item.mode)?.about) || undefined}>
+              {cellText(item, key, now, modes)}</td>;
+          }
           return <td key={key} className={"col-" + key}>{cellText(item, key, now)}</td>;
         })}
       </tr>)}</tbody>
@@ -54,12 +63,17 @@ export function ImportTable({ items, narrow, now, onOpen }: {
   </div>;
 }
 
-function FormatAsk({ form, onChoose }: { form: Form; onChoose: (format: NoteFormat) => void }) {
+function FormatAsk({ form, onChoose, modes }: { form: Form; onChoose: (format: NoteFormat) => void; modes?: ModeNames }) {
   if (form.phase.kind !== "ask") return null;
   const { probabilities, choosing, error } = form.phase;
+  // 에이전트를 고른 넣기는 형식을 고를 때 워크플로가 함께 정해진다. 그때까지는 "에이전트(형식 대기)"다
+  const agent = form.mode === "agent";
+  const waiting = modes?.get(AGENT_WAITING);
   return <div className="admin-ask">
     <div className="admin-ask-text">
       <p className="admin-ask-title">이 노트를 무엇으로 읽을까요</p>
+      {/* 방식이 아닌 이름이라 이름표를 받은 뒤에만 보인다(코드 agent_waiting을 그대로 보이지 않는다) */}
+      {agent && waiting && <p className="admin-ask-mode"><span className="admin-ask-mode-tag">{waiting.name}</span>{waiting.about}</p>}
       <p className="admin-ask-note">{probabilities ? "jev가 예측한 확률입니다. " : ""}형식을 고르면 대기열에 넣어요.</p>
       {error && <p className="admin-error-text" role="alert">{error}</p>}
     </div>
@@ -70,23 +84,33 @@ function FormatAsk({ form, onChoose }: { form: Form; onChoose: (format: NoteForm
           aria-busy={choosing === format || undefined} onClick={() => onChoose(format)}>
           <span className="admin-choice-name">{FORMAT_NAMES[format]}</span>
           {chance && <span className="admin-choice-chance">{chance}</span>}
+          {agent && <span className="admin-choice-workflow">→ {modeText(WORKFLOWS[format], modes)}</span>}
         </button>;
       })}
     </div>
   </div>;
 }
 
-export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
+export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false, modes }: {
   form: Form;
   dispatch: Dispatch<FormAction>;
   onRun: () => void;
   onChoose: (format: NoteFormat) => void;
+  // 관리자에게만 워크플로를 직접 고르는 단추(카드 에이전트, 단어 에이전트)를 보인다
+  admin?: boolean;
+  modes?: ModeNames;
 }) {
   const { phase } = form;
   const locked = inputLocked(form);
   // 거절이나 오류 뒤에는 "다시 실행"이다
   const again = phase.kind === "reject" || phase.kind === "error";
   const pasteReason = form.path === "paste" ? pasteProblem(form.text) : null;
+  const unfit = unfitText(form, modes);
+  const about = modes?.get(form.mode)?.about;
+  const modeButton = (mode: ImportMode) => <button key={mode} type="button" aria-pressed={form.mode === mode}
+    disabled={locked || mode === form.unfit}
+    className={"admin-mode" + (form.mode === mode ? " on" : "") + (mode === form.unfit && modeBlocked(form) ? " blocked" : "")}
+    onClick={() => dispatch({ type: "mode", mode })}>{modeText(mode, modes)}</button>;
   return <div className="admin-new">
     <p className="admin-hint admin-kanji-only">{KANJI_ONLY}</p>
     <div className="admin-paths">
@@ -117,19 +141,22 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
     {pasteReason && <p className="admin-error-text" role="alert">{pasteReason}</p>}
     <div className="admin-mode-row">
       <span className="admin-mode-label" id="admin-mode-label">방식</span>
-      <div className="admin-modes" role="group" aria-labelledby="admin-mode-label">
-        {MODES.map((mode) => <button key={mode} type="button" aria-pressed={form.mode === mode}
-          disabled={locked || (mode === "B" && form.noB)}
-          className={"admin-mode" + (form.mode === mode ? " on" : "") + (mode === "B" && modeBlocked(form) ? " blocked" : "")}
-          onClick={() => dispatch({ type: "mode", mode })}>{mode}</button>)}
+      <div className="admin-modes" role="group" aria-labelledby="admin-mode-label"
+        aria-describedby={about ? "admin-mode-about" : undefined}>
+        {MODES.map(modeButton)}
       </div>
-      {form.noB && <span className={"admin-hint" + (modeBlocked(form) ? " admin-error-text" : "")}
-        role={modeBlocked(form) ? "alert" : undefined}>{B_ONLY}</span>}
+      {admin && <div className="admin-modes admin-modes-direct" role="group" aria-label="워크플로 직접 고르기(실험용)">
+        <span className="admin-mode-direct-label">실험용</span>
+        {DIRECT_MODES.map(modeButton)}
+      </div>}
+      {unfit && <span className={"admin-hint" + (modeBlocked(form) ? " admin-error-text" : "")}
+        role={modeBlocked(form) ? "alert" : undefined}>{unfit}</span>}
       {phase.kind !== "ask" && <button type="button" disabled={!canRun(form)} onClick={onRun}
         className={"admin-run" + (again ? " again" : "")}>
         {phase.kind === "sending" ? "보내는 중" : again ? "다시 실행" : "실행"}</button>}
     </div>
-    <FormatAsk form={form} onChoose={onChoose} />
+    {about && <p className="admin-hint admin-mode-about" id="admin-mode-about">{about}</p>}
+    <FormatAsk form={form} onChoose={onChoose} modes={modes} />
     {phase.kind === "reject" && <div className="admin-reject" role="alert">
       <span className="admin-reject-tag">{REJECT_TAGS[phase.code]}</span><span>넣지 않았다: {phase.message}</span>
     </div>}
@@ -181,7 +208,7 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
       await queued(result.id);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && error.code === "not_found") dispatch({ type: "draftGone" });
-      else dispatch({ type: "chooseFailed", message: messageOf(error), noB: error instanceof ApiError && error.code === "mode_not_allowed" });
+      else dispatch({ type: "chooseFailed", message: messageOf(error), unfit: error instanceof ApiError && error.code === "mode_not_allowed" });
     } finally {
       busy = false;
     }
@@ -224,6 +251,8 @@ export function ImportTab({ form, dispatch, onOpen }: {
   const now = useNow();
   const sender = useNoteSender(form, dispatch, onOpen);
   const readOnly = useReadOnly();
+  const admin = useAdmin();
+  const modes = useModeNames().data;
 
   // 파일을 고르면 확장자, 크기, UTF-8을 본다
   useEffect(() => {
@@ -239,7 +268,7 @@ export function ImportTab({ form, dispatch, onOpen }: {
   const body = list.error ? <QueryError error={list.error} retry={() => void list.refetch()} />
     : !list.data ? <p className="admin-empty" role="status">불러오는 중</p>
     : items.length === 0 ? <p className="admin-empty">아직 넣은 노트가 없어요.</p>
-    : <ImportTable items={items} narrow={narrow} now={now} onOpen={onOpen} />;
+    : <ImportTable items={items} narrow={narrow} now={now} onOpen={onOpen} modes={modes} />;
 
   return <div className="admin-import">
     {readOnly ? <div className="admin-heading"><h1>넣기 목록 {count}</h1></div>
@@ -248,7 +277,8 @@ export function ImportTab({ form, dispatch, onOpen }: {
         <h1>새로 넣기</h1>
         <button type="button" className="admin-button" onClick={() => dispatch({ type: "toggle", open: false })}>접기</button>
       </div>
-      <NewImportPanel form={form} dispatch={dispatch} onRun={() => void sender.run()} onChoose={(format) => void sender.choose(format)} />
+      <NewImportPanel form={form} dispatch={dispatch} onRun={() => void sender.run()} onChoose={(format) => void sender.choose(format)}
+        admin={admin} modes={modes} />
       <h2 className="admin-subheading">넣기 목록 {count}</h2>
     </> : <div className="admin-heading">
       <h1>넣기 목록 {count}</h1>

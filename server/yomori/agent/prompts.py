@@ -8,9 +8,11 @@ from typing import Any
 
 from yomori.agent import card_agent_prompt
 from yomori.agent import example_prompt
+from yomori.agent import kanji_agent_prompt
 from yomori.agent import kanji_readings_prompt
 from yomori.agent import recheck_prompt
 from yomori.agent import tool_prompts
+from yomori.agent import word_agent_prompt
 
 MODEL = "gpt-5.6-luna"
 PROVIDER = "openai-api"
@@ -111,6 +113,8 @@ words의 단어를 ref와 함께 하나도 빠짐없이 답한다. 고른 것이
     "recheck_relations": recheck_prompt.INSTRUCTION,
     "kanji_readings": kanji_readings_prompt.INSTRUCTION,
     "card_agent": card_agent_prompt.INSTRUCTION,
+    "kanji_agent": kanji_agent_prompt.INSTRUCTION,
+    "word_agent": word_agent_prompt.INSTRUCTION,
 }
 
 EXAMPLES: dict[str, Any] = {
@@ -133,6 +137,8 @@ EXAMPLES: dict[str, Any] = {
     "recheck_relations": recheck_prompt.EXAMPLE,
     "kanji_readings": kanji_readings_prompt.EXAMPLE,
     "card_agent": card_agent_prompt.EXAMPLE,
+    "kanji_agent": kanji_agent_prompt.EXAMPLE,
+    "word_agent": word_agent_prompt.EXAMPLE,
     "relate": {
         "words": [
             {"ref": 1,
@@ -145,9 +151,9 @@ EXAMPLES: dict[str, Any] = {
     },
 }
 
-# 웹 검색을 쓰는 종류만 `web`을 싣는다. v3 방식 B의 `card_agent`는 MCP 서버 `yomori-b`의 도구를 싣는다.
-# 나머지는 가장 작은 `todo`다.
-TOOLSETS = {"verify_word": "web", "card_agent": card_agent_prompt.TOOLSET}
+# 웹 검색을 쓰는 종류만 `web`을 싣는다. v3 방식 B와 C의 에이전트(`card_agent`, `kanji_agent`, `word_agent`)는
+# MCP 서버 `yomori-b`의 도구를 싣는다. 나머지는 가장 작은 `todo`다.
+TOOLSETS = {"verify_word": "web", **dict.fromkeys(tool_prompts.AGENT_VERSIONS, card_agent_prompt.TOOLSET)}
 
 
 def toolset(kind: str, mode: str = "v2") -> str:

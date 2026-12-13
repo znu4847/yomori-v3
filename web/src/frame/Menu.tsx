@@ -12,13 +12,6 @@ export function MenuLabel({ name, hint }: { name: string; hint?: string }) {
     {hint && <span className="menu-hint">{hint}</span>}</>;
 }
 
-// 노트 넣기(에이전트 페이지)로 가는 항목
-export function ImportEntry() {
-  return <a className="menu-entry" href={viewUrl(window.location.href, "agent")}>
-    <MenuLabel name="노트 넣기" hint="에이전트" />
-  </a>;
-}
-
 // 관리(노트 넣기의 워크플로와 대기열)로 가는 항목
 export function AdminEntry() {
   return <a className="menu-entry" href={viewUrl(window.location.href, "admin")}>

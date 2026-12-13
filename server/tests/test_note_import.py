@@ -172,7 +172,7 @@ def test_unknown_or_old_draft_is_404_and_bad_format_is_400(session, client, judg
     judged.answer = None
     draft = put_file(client, "0001.md", CARD).json()["draft"]
     assert choose(client, draft, "grammar").json()["code"] == "bad_format"
-    assert choose(client, draft, "kanji_card", mode="C").json()["code"] == "bad_mode"
+    assert choose(client, draft, "kanji_card", mode="D").json()["code"] == "bad_mode"
     import_queue.drafts[draft].created -= import_queue.DRAFT_SECONDS + 1
     assert choose(client, draft, "kanji_card").status_code == 404
     assert runs(session) == []
@@ -235,7 +235,7 @@ def test_text_and_mode_are_checked(session, client, judged):
     assert client.post("/api/imports/note", data={}).json()["code"] == "empty"
     both = client.post("/api/imports/note", data={"text": VOCAB}, files={"file": ("0001.md", CARD.encode())})
     assert both.json()["code"] == "bad_file"
-    assert client.post("/api/imports/note", data={"text": VOCAB, "mode": "C"}).json()["code"] == "bad_mode"
+    assert client.post("/api/imports/note", data={"text": VOCAB, "mode": "D"}).json()["code"] == "bad_mode"
     assert runs(session) == []
 
 
@@ -250,6 +250,61 @@ def test_mode_b_is_only_for_kanji_cards(session, client, judged, decided):
     judged.answer = probs(kanji_card=0.95)
     assert put_file(client, "0001.md", CARD, mode="B").status_code == 201
     assert [run.mode for run in runs(session)] == ["A", "B"]
+
+
+def test_mode_c_is_only_for_word_notes(session, client, judged, decided):
+    # C(단어 에이전트)는 어휘와 표현 노트 전용이다. 한자 카드를 C로 직접 넣으면 거절한다. card_agent로 넘기지 않는다
+    judged.answer = probs(kanji_card=0.95)
+    response = put_file(client, "0001.md", CARD, mode="C")
+    assert response.status_code == 400 and response.json()["code"] == "mode_not_allowed"
+    judged.answer = None
+    draft = client.post("/api/imports/note", data={"text": VOCAB, "mode": "C"}).json()["draft"]
+    assert choose(client, draft, "kanji_card").json()["code"] == "mode_not_allowed"
+    assert choose(client, draft, "vocab").status_code == 201
+    judged.answer = probs(expression=0.95)
+    assert client.post("/api/imports/note", data={"text": EXPRESSION, "mode": "C"}).status_code == 201
+    assert [(run.mode, run.format) for run in runs(session)] == [("C", "vocab"), ("C", "expression")]
+
+
+def test_agent_becomes_the_workflow_of_the_format(session, client, judged, decided):
+    # 넣는 사람은 "에이전트"만 고른다(요청의 agent). 형식이 정해지면 서버의 표가 워크플로를 정하고,
+    # 넣기에는 정해진 워크플로(B나 C)를 적는다. agent로 남는 넣기는 없다
+    judged.answer = probs(vocab=0.95)
+    response = client.post("/api/imports/note", data={"text": VOCAB, "mode": "agent"})
+    assert response.status_code == 201 and response.json()["format"] == "vocab"
+    # 선을 넘지 못해 사람이 형식을 고른 넣기는 형식을 고를 때 함께 정해진다. 그때까지 초안이 agent를 들고 있다
+    judged.answer = None
+    draft = client.post("/api/imports/note", data={"text": EXPRESSION, "mode": "agent"}).json()["draft"]
+    assert import_queue.drafts[draft].mode == "agent"
+    assert choose(client, draft, "expression").status_code == 201
+    # 에이전트로 만든 초안이라도 형식을 고르며 맞지 않는 워크플로를 직접 보내면 거절한다(카드에 C)
+    draft = client.post("/api/imports/note", data={"text": CARD, "mode": "agent"}).json()["draft"]
+    assert choose(client, draft, "kanji_card", mode="C").json()["code"] == "mode_not_allowed"
+    assert choose(client, draft, "vocab", mode="B").json()["code"] == "mode_not_allowed"
+    # 형식을 고르면서 방식을 함께 보내도 같다
+    draft = client.post("/api/imports/note", data={"text": CARD, "mode": "v2"}).json()["draft"]
+    assert choose(client, draft, "kanji_card", mode="agent").status_code == 201
+    judged.answer = probs(kanji_card=0.95)
+    assert put_file(client, "0002.md", CARD.replace("明", "暗"), mode="agent").status_code == 201
+    assert [(run.mode, run.format, run.format_decided_by) for run in runs(session)] == [
+        ("C", "vocab", "auto"), ("C", "expression", "person"), ("B", "kanji_card", "person"), ("B", "kanji_card", "auto"),
+    ]
+    listed = [client.get(f"/api/imports/{run.id}/workflow").json() for run in runs(session)]
+    assert [item["mode"] for item in listed] == ["C", "C", "B", "B"]
+    assert [[agent["kind"] for agent in item["route"]["agents"]] for item in listed] == [
+        ["kanji_agent", "word_agent"], ["kanji_agent", "word_agent"], ["card_agent"], ["card_agent"],
+    ]
+    # 줄에서 기다리는 넣기는 아직 올린 작업이 없다. 수를 주지 않는다
+    assert {agent["count"] for item in listed for agent in item["route"]["agents"]} == {None}
+    # 줄의 차례가 오면 그 형식의 길로 작업을 올린다
+    started = import_queue.start_next(session)
+    kinds = set(session.scalars(select(Task.kind).where(Task.run_id == started.id)))
+    assert (started.mode, started.format) == ("C", "vocab")
+    assert {"kanji_agent", "word_agent"} <= kinds
+    assert kinds.isdisjoint({"check_words", "reading_type", "relate", "example", "kanji_meaning", "card_agent"})
+    route = client.get(f"/api/imports/{started.id}/workflow").json()["route"]
+    assert [agent["count"] for agent in route["agents"]] == [3, 1]
+    assert {task.mode for task in session.scalars(select(Task).where(Task.run_id == started.id))} == {"C"}
 
 
 # 줄

@@ -174,7 +174,7 @@ def test_card_agent_may_call_past_sixty_and_stops_at_its_own_limit(setup, sessio
     from yomori.tools import TOOL_CALL_LIMIT, call_limit
 
     client, agent, _ = setup
-    assert (call_limit("card_agent"), call_limit("check_words")) == (150, TOOL_CALL_LIMIT)
+    assert (call_limit(agent), call_limit(Task(kind="check_words"))) == (150, TOOL_CALL_LIMIT)
     session.add_all([ToolCall(task_id=agent.id, tool="read_card", arguments={}, ok=True) for _ in range(TOOL_CALL_LIMIT)])
     session.commit()
     assert call(client, "read_card", task_id=agent.id).status_code == 200

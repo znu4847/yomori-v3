@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportItem } from "../../../api/admin";
 import { cellText } from "../importList";
 import { KANJI_ONLY } from "../newImport";
-import { FAKE_RUN, FakeServer } from "./fake";
-import { chipText, decidedText, excludedText } from "./FormatHead";
+import { FAKE_RUN, FakeServer, SERVER_MODES, serverModes } from "./fake";
+import { chipText, decidedText, excludedText, routeText } from "./FormatHead";
 import { forgetWorkflowMemory, WorkflowTab } from "./WorkflowTab";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,6 +22,16 @@ describe("글", () => {
     expect(chipText({ format: "kanji_card", probabilities: { ...PROBS, kanji_card: 0.98 } })).toBe("jev · 한자 카드 0.98");
     expect(chipText({ format: "vocab", probabilities: PROBS })).toBe("jev · 어휘 0.97");
     expect(chipText({ format: "vocab", probabilities: null })).toBe("jev 답 없음 · 사람이 고름");
+    // 에이전트로 넣은 것은 칩 옆에 정해진 워크플로를 보인다. jev가 한 일은 형식 판별이고 워크플로는 그 형식에 정해진 것이다
+    expect(chipText({ format: "vocab", probabilities: PROBS, mode: "C" }, serverModes())).toBe("jev · 어휘 0.97 → 단어 에이전트");
+    // 이름표를 받기 전에는 코드 그대로다
+    expect(chipText({ format: "vocab", probabilities: PROBS, mode: "C" })).toBe("jev · 어휘 0.97 → C");
+    expect(chipText({ format: "kanji_card", probabilities: { ...PROBS, kanji_card: 0.98 }, mode: "B" }, serverModes()))
+      .toBe("jev · 한자 카드 0.98 → 카드 에이전트");
+    expect(chipText({ format: "expression", probabilities: null, mode: "C" }, serverModes())).toBe("jev 답 없음 · 사람이 고름 → 단어 에이전트");
+    // 단계별 방식에는 워크플로가 붙지 않는다
+    expect(chipText({ format: "vocab", probabilities: PROBS, mode: "v2" })).toBe("jev · 어휘 0.97");
+    expect(chipText({ format: "vocab", probabilities: PROBS, mode: "A" })).toBe("jev · 어휘 0.97");
     // 노트 폴더의 넣기는 형식이 없어 칩이 없다
     expect(chipText({ format: null, probabilities: null })).toBeNull();
   });
@@ -39,6 +49,35 @@ describe("글", () => {
       .toBe("2개 중 1개 처리 대상 · 가나 표현 1개 제외");
     expect(excludedText({ format: "vocab", excluded: { count: 0, surfaces: [], items: 3, kept: 3 } })).toBeNull();
     expect(excludedText({ format: "vocab", excluded: null })).toBeNull();
+  });
+
+  it("간 길 한 줄: 형식을 누가 정했나와, 표가 고른 에이전트의 작업 수", () => {
+    const words = { agents: [{ kind: "kanji_agent", count: 24 }, { kind: "word_agent", count: 4 }] };
+    const run = { format: "vocab", format_decided_by: "auto", route: words } as const;
+    expect(routeText(run)).toBe("jev가 어휘로 판별 → 한자 에이전트 24, 단어 에이전트 4");
+    // 선을 넘지 못해 사람이 형식을 골라도 같은 표를 따른다
+    expect(routeText({ ...run, format: "expression", format_decided_by: "person" }))
+      .toBe("사람이 표현으로 고름 → 한자 에이전트 24, 단어 에이전트 4");
+    const cards = { agents: [{ kind: "kanji_agent", count: 2 }, { kind: "card_agent", count: 7 }] };
+    expect(routeText({ ...run, format: "kanji_card", route: cards })).toBe("jev가 한자 카드로 판별 → 한자 에이전트 2, 카드 에이전트 7");
+    // 작업을 올리기 전(줄에서 기다림)이거나 올리지 못하고 끝난 넣기는 수가 없다. 0으로 적지 않는다
+    const waiting = { agents: [{ kind: "kanji_agent", count: null }, { kind: "word_agent", count: null }] };
+    expect(routeText({ ...run, route: waiting })).toBe("jev가 어휘로 판별 → 한자 에이전트, 단어 에이전트");
+    // 노트 폴더의 넣기는 형식이 섞여 있다. 항목마다 같은 표를 따른다
+    const mixed = { agents: [{ kind: "kanji_agent", count: 3 }, { kind: "card_agent", count: 2 }, { kind: "word_agent", count: 1 }] };
+    expect(routeText({ format: null, format_decided_by: null, route: { ...mixed, plain: [] } }))
+      .toBe("형식이 섞인 넣기는 항목마다 → 한자 에이전트 3, 카드 에이전트 2, 단어 에이전트 1");
+    // B는 한자 카드 전용이다. 섞여 온 어휘와 표현은 v2의 작업으로 간다고 적는다
+    const onlyCards = { agents: [{ kind: "card_agent", count: 2 }], plain: ["vocab", "expression"] as const };
+    expect(routeText({ format: null, format_decided_by: null, route: { ...onlyCards, plain: [...onlyCards.plain] } }))
+      .toBe("형식이 섞인 넣기는 항목마다 → 카드 에이전트 2 · 어휘, 표현은 단계별 작업");
+    // 단어 에이전트(C)는 단어 노트 전용이다. 섞여 온 한자 카드는 단계별 작업으로 간다
+    const onlyWords = { agents: [{ kind: "kanji_agent", count: 3 }, { kind: "word_agent", count: 1 }], plain: ["kanji_card" as const] };
+    expect(routeText({ format: null, format_decided_by: null, route: onlyWords }))
+      .toBe("형식이 섞인 넣기는 항목마다 → 한자 에이전트 3, 단어 에이전트 1 · 한자 카드는 단계별 작업");
+    // 에이전트가 맡지 않는 방식(v2, A)에는 줄이 없다
+    expect(routeText({ ...run, route: null })).toBeNull();
+    expect(routeText({ ...run, route: undefined })).toBeNull();
   });
 
   it("넣기 목록의 단어 수에 제외 수를 짧게 붙인다", () => {
@@ -88,6 +127,28 @@ describe("워크플로 탭 머리", () => {
     vi.unstubAllGlobals();
   });
 
+  it("간 길을 머리 아래에 한 줄로 보인다. 길이 없는 방식에는 없다", async () => {
+    media("desktop");
+    const server = new FakeServer("running");
+    server.modes = SERVER_MODES;
+    Object.assign(server.workflow, {
+      format: "vocab", mode: "C", probabilities: PROBS, format_decided_by: "auto", format_threshold: 0.8,
+      route: { agents: [{ kind: "kanji_agent", count: 24 }, { kind: "word_agent", count: 4 }] },
+    });
+    await mount(server);
+    expect(host.querySelector(".wf-route")?.textContent).toBe("jev가 어휘로 판별 → 한자 에이전트 24, 단어 에이전트 4");
+    // 칩 옆에는 정해진 워크플로가 있다
+    expect(host.querySelector(".wf-format-chip")?.textContent).toContain("jev · 어휘 0.97 → 단어 에이전트");
+    await act(async () => root!.unmount());
+    root = null;
+    host.remove();
+    forgetWorkflowMemory();
+    const plain = new FakeServer("running");
+    Object.assign(plain.workflow, { mode: "v2", route: null });
+    await mount(plain);
+    expect(host.querySelector(".wf-route")).toBeNull();
+  });
+
   for (const layout of ["desktop", "phone"] as const) {
     it(`칩을 누르면 네 확률과 정한 방식을 펼친다(${layout})`, async () => {
       media(layout);
@@ -117,7 +178,7 @@ describe("워크플로 탭 머리", () => {
   it("jev가 답하지 않았으면 누를 것 없이 사람이 고른 것을 적는다", async () => {
     media("desktop");
     const server = new FakeServer("done");
-    Object.assign(server.workflow, { format: "vocab", probabilities: null, format_decided_by: "person", excluded: null });
+    Object.assign(server.workflow, { format: "vocab", mode: "v2", probabilities: null, format_decided_by: "person", excluded: null });
     await mount(server);
     const chip = host.querySelector(".wf-format-chip")!;
     expect(chip.tagName).toBe("SPAN");

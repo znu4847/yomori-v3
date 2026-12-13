@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from yomori.agent.kinds import HANDLERS, OutputError
@@ -14,6 +14,9 @@ from yomori.importer.tasks import ACTIVE_STATUSES, BACKGROUND_KINDS, HOLDING_TAS
 from yomori.models import Task, Word
 from yomori.trace import end_attempt, note_tokens, open_attempt
 
+# v3 방식 B와 C의 에이전트. 한 넣기 안에서 한자 에이전트가 먼저, 단어를 보는 에이전트가 그다음이다.
+KANJI_AGENT = "kanji_agent"
+WORD_AGENTS = ("card_agent", "word_agent")
 CLAIM_TIMEOUT = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
 # 할 일이 없을 때 작업꾼이 쉬는 시간. 한도에 닿았을 때는 길게 쉬되 09:00을 넘겨 쉬지 않는다.
@@ -95,14 +98,25 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
     # 임시 한자의 음훈은 설정이 꺼져 있으면 내주지 않는다. 큐에 남겨 두었다가 다시 켜면 준다(35).
     if not settings.provisional_readings:
         wanted = [kind for kind in wanted if kind != "kanji_readings"]
-    # v3 방식 B: 그 넣기의 카드당 에이전트(`card_agent`)가 다 끝나야 그 넣기의 다른 작업을 준다.
+    # v3 방식 B와 C: 한자 에이전트(`kanji_agent`, C에만 있다)가 다 끝나야 단어를 보는 에이전트(`card_agent`, `word_agent`)를
+    # 주고, 에이전트가 다 끝나야 그 넣기의 다른 작업을 준다. 단어를 볼 때 한자의 뜻과 음훈이 이미 차 있게 하려는 것이다.
+    # 한자 에이전트는 넣기를 가리지 않고 본다. 앞선 넣기가 묻고 있는 한자는 다음 넣기가 다시 올리지 않으므로,
+    # 그 한자가 든 단어를 다음 넣기의 에이전트가 먼저 보지 않게 한다.
     agent = aliased(Task)
-    card_agents_left = select(agent.id).where(
-        agent.run_id == Task.run_id, agent.kind == "card_agent", agent.status.in_(ACTIVE_STATUSES),
-    ).exists()
+    kanji_agents_left = select(agent.id).where(agent.kind == KANJI_AGENT, agent.status.in_(ACTIVE_STATUSES)).exists()
+
+    def left(kinds: tuple[str, ...]):
+        return select(agent.id).where(
+            agent.run_id == Task.run_id, agent.kind.in_(kinds), agent.status.in_(ACTIVE_STATUSES),
+        ).exists()
+
     task = session.scalar(
         select(Task).where(Task.status == "대기", Task.kind.in_(wanted))
-        .where((Task.kind == "card_agent") | ~card_agents_left)
+        .where(or_(
+            Task.kind == KANJI_AGENT,
+            and_(Task.kind.in_(WORD_AGENTS), ~kanji_agents_left),
+            ~left((KANJI_AGENT, *WORD_AGENTS)),
+        ))
         # 뒤에서 도는 종류(예문, 관련 단어 다시 보기)는 다른 작업이 남지 않았을 때 준다.
         # 화면 입력이 먼저다. 그 안에서는 먼저 등록한 단어의 작업부터 준다.
         .order_by(
@@ -135,6 +149,7 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
 
 def result(
     session: Session, task_id: int, output: Any, tokens: int, now: datetime, model: str | None = None,
+    usage: dict[str, Any] | None = None,
 ) -> Outcome:
     task = session.get(Task, task_id)
     if task is None:
@@ -145,7 +160,7 @@ def result(
     if task.status != "진행 중":
         return error(409, "conflict", f"받아 간 작업이 아니다. 지금 상태는 {task.status}")
 
-    record_tokens(session, task, tokens, now)
+    record_tokens(session, task, tokens, now, usage, model)
     note_tokens(session, task, tokens)
     task.output = output
     if model:
@@ -174,7 +189,7 @@ def result(
         # 넣다가 오류가 났다. 넣던 것은 되돌리되 이 시도가 쓴 토큰과 시도한 수는 남긴다.
         session.rollback()
         task = session.get(Task, task_id)
-        record_tokens(session, task, tokens, now)
+        record_tokens(session, task, tokens, now, usage, model)
         note_tokens(session, task, tokens)
         task.output = output
         if model:
@@ -187,7 +202,7 @@ def result(
 
 def fail(
     session: Session, task_id: int, reason: str, tokens: int, retry: bool, now: datetime, model: str | None = None,
-    estimated: bool = False,
+    estimated: bool = False, usage: dict[str, Any] | None = None,
 ) -> Outcome:
     """`estimated`: 작업꾼이 토큰을 어림했다(죽인 Hermes). 하루 토큰에는 세되 작업 목록에는 내지 않는다."""
     task = session.get(Task, task_id)
@@ -195,7 +210,7 @@ def fail(
         return error(404, "not_found", "그런 작업이 없다")
     if task.status != "진행 중":
         return error(409, "conflict", f"받아 간 작업이 아니다. 지금 상태는 {task.status}")
-    record_tokens(session, task, tokens, now)
+    record_tokens(session, task, tokens, now, None if estimated else usage, model)
     note_tokens(session, task, None if estimated else tokens)
     if model:
         task.model = model

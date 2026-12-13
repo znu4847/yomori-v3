@@ -3,6 +3,18 @@
     "task_id": 812,
     "kanji": "明"
   },
+  "kanji_agent": {
+    "task_id": 813,
+    "kanji": "叩",
+    "fill": [
+      "뜻",
+      "음훈"
+    ]
+  },
+  "word_agent": {
+    "task_id": 814,
+    "note": "시간"
+  },
   "check_words": {
     "cards": [
       {

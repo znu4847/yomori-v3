@@ -3,7 +3,7 @@
 // 화면의 이동에는 state/app의 useNav를 쓴다.
 // 늘 떠 있는 컴포넌트는 mounted에 넣는다.
 // 메뉴에서 고르는 화면을 눌렀을 때 할 일은 pickerEntered에 넣는다. 화면이 바뀐 뒤에 불린다.
-// v3 공개판: 구체, 한자와 단어의 상세, 되돌아보기, 확인(고칠 후보)만 남겼다. 노트 넣기는 따로 여는 페이지(?view=agent)다.
+// v3 공개판: 구체, 한자와 단어의 상세, 되돌아보기, 확인(고칠 후보)만 남겼다. 노트 넣기는 관리(?view=admin)에서 한다.
 import type { QueryClient } from "@tanstack/react-query";
 import type { ComponentType } from "react";
 import { fixListKey } from "./api/fixes";

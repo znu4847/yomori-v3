@@ -23,6 +23,8 @@ NO_TITLE_MEANING = "제목에 뜻이 없다"
 NO_GLOSS = "뜻이 없다"
 DICTIONARY_READING = "사전의 읽기: "
 OTHER_MEANING = "카드의 뜻이 지금 뜻과 다르다: "
+AGENT_MEANING = "한자 에이전트가 본 뜻이 지금 뜻과 다르다: "
+SOUND_NOT_LISTED = "에이전트가 넣은 뜻의 음이 한자 사전의 한국어 음에 없다: "
 
 Target = Word | Kanji | GrammarItem | GrammarNote
 TARGET_COLUMNS = {
@@ -107,7 +109,7 @@ def sync_review(session: Session, target: Target, *, keep_note: bool = True) -> 
 def suspect(
     session: Session, target: Target, field: str, reason: str, *, found_by: str,
     suggestion: str | None = None, note: str | None = None, current: str | None = None,
-    glosses: str | None = None,
+    glosses: str | None = None, same_suggestion: bool = False,
 ) -> Fix | None:
     """후보를 하나 올린다. 올리지 않았으면 None이다.
 
@@ -115,6 +117,8 @@ def suspect(
     - 같은 칸에 같은 이유의 열린 후보가 있으면 다시 올리지 않는다.
     - 내가 "맞음"으로 닫은 값, 내가 고쳐 넣은 값이 지금 값과 같으면 다시 의심하지 않는다.
     `glosses`는 방금 넣은 뜻이다. 아직 데이터베이스에서 읽을 수 없을 때 준다.
+    `same_suggestion`을 켜면 같은 쪽(`found_by`)이 같은 칸에 같은 제안으로 올린 열린 후보도 같은 것으로 본다.
+    에이전트는 다시 시킬 때마다 이유의 글을 다르게 적으므로 이유로는 같은 후보를 가리지 못한다.
     """
     if target.edited:
         return None
@@ -126,6 +130,8 @@ def suspect(
         if fix.field != field or (field == EXAMPLE and fix.current != current and fix.fixed != current):
             continue
         if fix.status == OPEN and fix.reason == reason:
+            return None
+        if same_suggestion and fix.status == OPEN and fix.found_by == found_by and fix.suggestion == suggestion:
             return None
         if fix.status == "맞음" and (fix.current == current if field in VALUE_FIELDS else fix.reason == reason):
             return None
@@ -148,13 +154,20 @@ def suspect(
     return fix
 
 
-def propose_meaning(session: Session, kanji: Kanji, meaning: str, korean: list[str] | None) -> Fix | None:
+def propose_meaning(
+    session: Session, kanji: Kanji, meaning: str, korean: list[str] | None, *,
+    found_by: str = "코드", why: str | None = None,
+) -> Fix | None:
     """한자의 뜻이 지금 뜻과 다르게 들어왔다. 지금 뜻은 두고 고칠 후보로 올린다. 올리지 않았으면 None이다.
 
     명세 "v3 워크플로" 4(2026-12-13): 바꿔야 하거나 불확실하면 지금 값을 두고 지금 뜻, 새 뜻, 근거, 제안을 올려
     내가 정한다. 근거는 한자 사전의 한국어 음(`korean`, 사전에 없으면 None)이다. 새 뜻이 적절한지는 아직 가리지 않는다.
     - 내가 고친 한자(`edited`)에는 올리지 않는다. 넣는 쪽이 "남겼다"로 알린다.
     - 같은 (한자, 새 뜻) 후보가 이미 있으면 닫힌 것이라도 다시 올리지 않는다. 같은 자료를 다시 넣어도 그대로다.
+      다만 카드의 뜻은 내가 적은 자료라서, 에이전트가 올렸다가 닫힌 후보와 같다는 까닭으로 묻히지 않는다.
+      카드에서 온 후보와 견주고, 에이전트의 후보는 열려 있을 때만 같은 것으로 본다.
+    `found_by`와 `why`는 한자 에이전트(`set_kanji_meaning`)가 올릴 때의 것이다. `why`는 에이전트가 적은 까닭이다.
+    - 에이전트의 후보는 내가 지금 뜻을 "맞음"으로 닫았거나 고쳐 넣었으면 올리지 않는다(`suspect`와 같다).
     """
     if kanji.edited:
         return None
@@ -162,18 +175,30 @@ def propose_meaning(session: Session, kanji: Kanji, meaning: str, korean: list[s
     current = kanji.meaning or ""
     if not meaning or meaning == " ".join(current.split()):
         return None
-    if any(fix.field == "뜻" and fix.suggestion == meaning for fix in fixes_of(session, kanji)):
-        return None
+    for fix in fixes_of(session, kanji):
+        if fix.field != "뜻":
+            continue
+        if fix.suggestion == meaning and (why or fix.status == OPEN or fix.reason.startswith(OTHER_MEANING)):
+            return None
+        # 에이전트의 후보만: 내가 지금 뜻을 맞다고 닫았거나 고쳐 넣었으면 다시 의심하지 않는다.
+        # 카드의 뜻은 내가 적은 자료라서 새 뜻이면 다시 올린다.
+        if why and fix.status == "맞음" and " ".join((fix.current or "").split()) == " ".join(current.split()):
+            return None
+        if why and fix.status == "고침" and " ".join((fix.fixed or "").split()) == " ".join(current.split()):
+            return None
     if korean is None:
         basis = "한자 사전에 없는 글자다"
     elif korean:
         basis = f"한자 사전의 한국어 음: {', '.join(korean)}"
     else:
         basis = "한자 사전에 한국어 음이 없다"
+    if why:
+        reason, note = f"{AGENT_MEANING}{meaning}. {why}. {basis}", f"{AGENT_MEANING}{meaning}"
+    else:
+        reason, note = f"{OTHER_MEANING}{meaning}. {basis}", f"{OTHER_MEANING}{meaning}"
     fix = Fix(
-        kanji=kanji, field="뜻", current=current, suggestion=meaning,
-        reason=f"{OTHER_MEANING}{meaning}. {basis}", note=f"{OTHER_MEANING}{meaning}",
-        found_by="코드", status=OPEN,
+        kanji=kanji, field="뜻", current=current, suggestion=meaning, reason=reason, note=note,
+        found_by=found_by, status=OPEN,
     )
     session.add(fix)
     sync_review(session, kanji)

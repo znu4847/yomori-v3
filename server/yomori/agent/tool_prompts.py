@@ -4,13 +4,19 @@ A는 v2의 작업 큐를 그대로 두고 `check_words`, `relate`, `example`에�
 글은 공통 지시문 → 도구 머리글(`task_id`가 든다) → 종류의 A 지시문 → 출력의 예(v2와 같다) → A의 입력이다(`prompts.build_prompt`).
 출력의 모양과 서버의 넣는 코드는 v2와 같다. 입력은 큐가 내줄 때 바꾼다(`importer/tasks.py`의 `mode_a_input`).
 """
-from yomori.agent import card_agent_prompt, example_prompt, recheck_prompt
+from yomori.agent import card_agent_prompt, example_prompt, kanji_agent_prompt, recheck_prompt, word_agent_prompt
 
 # 도구를 쓰는 호출은 이 Hermes 프로필로 부른다. MCP 서버는 이 프로필에만 등록되어 있다.
 PROFILE = "yomori"
 # 방식마다의 MCP 서버. Hermes는 서버 `yomori-a`의 도구를 도구 모음 `mcp-yomori-a`로 싣는다.
-MCP_SERVERS = {"A": "yomori-a", "B": "yomori-b"}
+# C의 에이전트는 B의 도구 모음을 쓴다.
+MCP_SERVERS = {"A": "yomori-a", "B": "yomori-b", "C": "yomori-b"}
 PROMPT_VERSIONS = {"v2": "v2", "A": "A-1"}
+# 방식 B와 C의 에이전트. 쓰기 도구로 결과를 직접 올리는 종류이고, 종류마다 지시문의 판이 따로 있다.
+AGENT_VERSIONS = {
+    "card_agent": card_agent_prompt.VERSION, "kanji_agent": kanji_agent_prompt.VERSION,
+    "word_agent": word_agent_prompt.VERSION,
+}
 
 TOOL_HEADER = """\
 이 작업은 도구를 쓸 수 있다. 이 작업의 task_id는 {task_id}이다. 도구를 부를 때마다 task_id에 이 수를 넣는다.
@@ -103,8 +109,8 @@ def mode_toolset(mode: str) -> str:
 
 
 def prompt_version(kind: str, mode: str) -> str:
-    """작업에 적는 지시문의 판. B의 `card_agent`는 그 지시문의 판이고, 도구를 쓰지 않는 종류는 방식이 무엇이든
-    v2의 글로 돈다."""
-    if kind == "card_agent":
-        return card_agent_prompt.VERSION
+    """작업에 적는 지시문의 판. B와 C의 에이전트(`card_agent`, `kanji_agent`, `word_agent`)는 그 지시문의 판이고,
+    도구를 쓰지 않는 종류는 방식이 무엇이든 v2의 글로 돈다."""
+    if kind in AGENT_VERSIONS:
+        return AGENT_VERSIONS[kind]
     return PROMPT_VERSIONS[mode] if uses_tools(kind, mode) else "v2"

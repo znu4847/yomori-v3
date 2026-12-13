@@ -4,8 +4,12 @@
 // 값이 null이면 화면은 `–`로 적는다. 어림값을 만들지 않는다.
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, fetchApi } from "./fetch";
+import type { TokenUsage } from "./usage";
 
-export type ImportMode = "v2" | "A" | "B";
+// 넣기에 적힌 방식. 에이전트로 넣은 것은 정해진 워크플로(B: 카드 에이전트, C: 단어 에이전트)가 적힌다
+export type RunMode = "v2" | "A" | "B" | "C";
+// 넣을 때 고르는 방식. agent(에이전트)는 형식이 정해지면 서버가 B나 C로 적는다. B와 C를 직접 고르는 것은 관리자의 실험용이다
+export type ImportMode = RunMode | "agent";
 export type NoteFormat = "kanji_card" | "vocab" | "expression";
 export type ImportStatus = "queued" | "running" | "done" | "error" | "canceled";
 export type ImportSource = "file" | "paste" | "folder";
@@ -19,7 +23,7 @@ export type ImportItem = {
   note: string | null;
   source: ImportSource;
   format: NoteFormat | null;
-  mode: ImportMode | null;
+  mode: RunMode | null;
   words: number | null;
   status: ImportStatus;
   // 대기 순서. 1이면 바로 다음에 시작한다
@@ -47,8 +51,15 @@ export type WorkflowResult = {
 export type Excluded = { count: number; surfaces: string[]; items: number; kept: number };
 // 형식을 누가 정했나. 판별기의 확률이 선을 넘어 서버가 정했으면 auto, 사람이 골랐으면 person. 노트 폴더의 넣기는 null
 export type FormatDecidedBy = "auto" | "person";
+// 그 넣기가 간 길. 방식과 형식으로 정해진 표가 고른 에이전트와 올린 작업의 수다. 에이전트가 맡지 않는 방식(v2, A)은 null
+// 작업을 올리기 전이거나 올리지 못하고 끝난 넣기는 수가 null이다.
+// plain은 형식이 섞인 넣기에서 표에 없어 v2의 작업으로 가는 형식(B의 어휘와 표현)
+export type RouteAgent = { kind: string; count: number | null };
+export type Route = { agents: RouteAgent[]; plain?: NoteFormat[] };
 export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   model: string | null;
+  // 그 넣기의 작업들이 쓴 토큰의 종류와 정가(api/usage.ts). 이것을 주기 전의 서버면 없다
+  usage?: TokenUsage | null;
   probabilities: Probabilities | null;
   format_decided_by?: FormatDecidedBy | null;
   // 형식을 정할 때의 선(YOMORI_FORMAT_THRESHOLD). 선이 없었거나 이 기록을 두기 전의 넣기는 null
@@ -56,8 +67,27 @@ export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   excluded?: Excluded | null;
   // 후속 작업 없이 끝낸 까닭(모든 항목이 표기에 한자가 없을 때)
   ended?: string | null;
+  route?: Route | null;
   steps: WorkflowStep[];
   result: WorkflowResult | null;
+  // 에이전트가 한 일(서버 `import_queue.agent_work`). 단계가 나뉘지 않는 방식(B, C)이 단계 줄 대신 보인다.
+  // 도는 중에도 오른다. 이것을 주기 전의 서버면 없다
+  work?: AgentWork | null;
+};
+
+// words_checked는 끝난 작업의 마지막 답이 적은 수를 더한 것이고, 그런 답이 아직 없으면 null.
+// 카드 에이전트(B)와 단어 에이전트(C)가 적는다. kanji_checked는 끝난 한자 에이전트 작업의 수(한자 하나에 작업 하나)이고,
+// 한자 에이전트가 없는 넣기(B)는 null이다
+export type AgentWork = {
+  words_checked: number | null;
+  kanji_checked?: number | null;
+  fixes: number;
+  reading_types: number;
+  relations: number;
+  examples: number;
+  calls: number;
+  refused: number;
+  responses: number;
 };
 
 export type Queued = { id: number; status: ImportStatus; position: number | null; format: NoteFormat };
@@ -138,6 +168,8 @@ export type WorkflowTask = {
   tokens: number | null;
   started_at: string | null;
   elapsed_s: number | null;
+  // 이 작업이 쓴 토큰의 종류와 정가. 쓴 기록이 없으면 null
+  usage?: TokenUsage | null;
 };
 export type TaskList = { items: WorkflowTask[] };
 
@@ -155,6 +187,9 @@ export type TaskEvent = {
   // 보통 객체다. Hermes가 넘긴 인자가 JSON이 아니면 그 글이고, 객체가 아닌 JSON(목록, 수)일 수도 있다.
   arguments?: Record<string, unknown> | unknown[] | string | number | boolean | null;
   message?: string | null;
+  // 이 줄이 든 모델 응답의 차례(작업 안에서 1부터). 서버가 Hermes의 메시지로 가른다. 가를 수 없는 줄(지시문,
+  // 서버만의 호출, 예전 기록)과 이것을 주기 전의 서버면 null이거나 없다
+  response?: number | null;
 };
 // waiting: 작업이 도는 중이고 작업꾼이 최근(20초 안)에 알렸다. attempt: 마지막 시도의 번호(없으면 null)
 export type EventPage = {
@@ -253,5 +288,31 @@ export function useTaskTrace(taskId: number | null, running = false) {
     // 다른 작업을 보다 돌아와도 쥔 기록에서 이어 받는다.
     staleTime: 0,
     gcTime: 30 * 60 * 1000,
+  });
+}
+
+// 에이전트의 도구마다 갈래(보기, 쓰기)와 한 줄 설명(`GET /api/tools`, 서버 `yomori/tools.py`). 표에 없는 도구는 이름만 보인다.
+export type ToolInfo = { name: string; use: string | null; about: string | null };
+
+export function useToolCatalog() {
+  return useQuery({
+    queryKey: ["tools"],
+    queryFn: ({ signal }) => fetchApi<{ items: ToolInfo[] }>("/tools", { signal }),
+    select: (body) => new Map(body.items.map((item) => [item.name, item])),
+    staleTime: Infinity,
+  });
+}
+
+// 방식의 화면 이름과 한 줄 설명(`GET /api/modes`, 서버 `yomori/values.py`의 MODE_NAMES). API와 데이터는 코드(v2, A, B …)이고,
+// 화면은 이 이름을 쓴다. 여기에 없는 코드는 코드 그대로 보인다.
+export type ModeInfo = { code: string; name: string; about: string | null };
+export type ModeNames = Map<string, ModeInfo>;
+
+export function useModeNames() {
+  return useQuery({
+    queryKey: ["modes"],
+    queryFn: ({ signal }) => fetchApi<{ items: ModeInfo[] }>("/modes", { signal }),
+    select: (body): ModeNames => new Map(body.items.map((item) => [item.code, item])),
+    staleTime: Infinity,
   });
 }

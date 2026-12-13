@@ -1,0 +1,110 @@
+/* 토큰의 종류와 가격(TokenBreakdown), 맨 위 띠(UsageBar). 관리 화면의 값(admin-tokens.css)을 쓴다.
+   누르는 자리는 44px, 마우스를 올려야만 보이는 것은 없다. 600px 밑에서는 줄을 접는다. */
+.token-breakdown dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--s4) var(--s16);
+  margin: 0;
+}
+
+.token-breakdown-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s8);
+  font-size: var(--font-14);
+  line-height: var(--admin-line-20);
+}
+
+.token-breakdown-row dt {
+  color: var(--admin-secondary);
+}
+
+.token-breakdown-row dd {
+  margin: 0;
+  color: var(--admin-ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--admin-weight-medium);
+}
+
+.token-breakdown-note {
+  margin: var(--s8) 0 0;
+  color: var(--admin-secondary);
+  font-size: var(--font-13);
+  line-height: var(--admin-line-20);
+}
+
+.usage-bar {
+  flex: none;
+  padding: var(--s4) var(--s20);
+  border-bottom: var(--stroke) solid var(--admin-border);
+  background: var(--admin-surface-muted);
+  color: var(--admin-text);
+  font-size: var(--font-14);
+}
+
+.usage-bar-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s4) var(--s16);
+  min-height: 44px;
+  margin: 0;
+}
+
+.usage-bar-tokens strong {
+  color: var(--admin-ink);
+  font-weight: var(--admin-weight-bold);
+}
+
+.usage-bar-toggle,
+.token-toggle {
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 var(--s12);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: #fff;
+  color: var(--admin-ink);
+  font: inherit;
+  font-size: var(--font-14);
+  cursor: pointer;
+}
+
+.usage-bar-panel {
+  padding: var(--s8) 0 var(--s12);
+}
+
+.usage-bar-models {
+  display: grid;
+  gap: var(--s4);
+  margin: var(--s12) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usage-bar-models li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 1fr 1fr 1fr;
+  gap: var(--s8);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-bar-model {
+  overflow-wrap: anywhere;
+  color: var(--admin-ink);
+}
+
+@media (max-width: 599px) {
+  .usage-bar {
+    padding: var(--s4) var(--s16);
+  }
+
+  .usage-bar-line {
+    gap: 0 var(--s12);
+  }
+
+  .usage-bar-models li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

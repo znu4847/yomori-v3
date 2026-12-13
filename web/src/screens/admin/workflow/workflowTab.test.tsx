@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FAKE_RUN, FakeServer, SNOW_FINAL, SNOW_TASK } from "./fake";
 import type { FakeScene } from "./fake";
+import { FoldParts } from "./Flow";
 import { forgetWorkflowMemory, WorkflowTab } from "./WorkflowTab";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -384,7 +386,7 @@ describe("서버의 상태", () => {
     media("tablet");
     const errored = new FakeServer("running");
     Object.assign(errored.workflow, {
-      status: "error", error: "넣기가 끝나지 않고 멈췄다", elapsed_s: null, tokens: null,
+      mode: "v2", status: "error", error: "넣기가 끝나지 않고 멈췄다", elapsed_s: null, tokens: null,
       steps: errored.workflow.steps.map((step) => ({
         ...step, state: step.key === "read" ? "current" : "todo", done: null, total: null,
       })),
@@ -405,6 +407,27 @@ describe("서버의 상태", () => {
     expect($(".wf-task .wf-kanji")?.className).toContain("is-text");
     expect($(".wf-tasks-group")).toBeNull();
   });
+
+  it("방식 C의 어휘 노트: 한자 에이전트는 한자 한 글자, 단어 에이전트는 묶음의 첫 단어 外 n으로 한 줄씩 보인다", async () => {
+    const words = new FakeServer("running");
+    const [first, second, third] = words.tasks;
+    words.tasks = [
+      { ...first, kind: "kanji_agent", target: "乾" },
+      { ...second, kind: "kanji_agent", target: "停" },
+      { ...third, kind: "word_agent", target: "快晴 外 4" },
+    ];
+    await mount(words);
+    const rows = [...document.querySelectorAll(".wf-task")];
+    expect(rows.map((row) => row.querySelector(".wf-task-kind")?.textContent)).toEqual(["kanji_agent", "kanji_agent", "word_agent"]);
+    expect(rows.map((row) => row.querySelector(".wf-kanji")?.textContent)).toEqual(["乾", "停", "快晴 外 4"]);
+    // 한자 한 글자는 한자 상자, 묶음의 이름은 글 폭의 상자다
+    expect(rows.map((row) => row.querySelector(".wf-kanji")?.className.includes("is-text"))).toEqual([false, false, true]);
+    // 종류가 섞인 목록에는 머리의 묶음 이름을 적지 않는다
+    expect($(".wf-tasks-group")).toBeNull();
+    words.tasks = words.tasks.slice(0, 2);
+    await mount(words);
+    expect($(".wf-tasks-group")?.textContent).toBe("한자별");
+  });
 });
 
 describe("완료 로그", () => {
@@ -417,11 +440,16 @@ describe("완료 로그", () => {
     expect($(".wf-ev-final")?.textContent).toContain("마지막 답");
     expect($(".wf-thinking")).toBeNull();
     expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
-    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드방식 Bgpt-5.6-luna19분 전 시작19분38만 토큰");
-    // 데스크톱은 요약이 단계 줄의 자리에 들고, 확대하면 단계 줄이 돌아온다
-    expect($(".wf-steps")).toBeNull();
+    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드카드 에이전트gpt-5.6-luna19분 전 시작19분38만 토큰");
+    // 방식은 서버의 이름표로 적고, 한 줄 설명은 머리 아래와 마우스를 올린 때에 있다
+    expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다");
+    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "카드 에이전트")?.title).toContain("에이전트 하나가 맡는다");
+    // 데스크톱은 요약이 단계 줄(B는 에이전트가 한 일)의 자리에 들고, 확대하면 돌아온다. 토큰 줄은 늘 있다
+    expect($(".wf-work")).toBeNull();
+    expect($(".wf-tokens")).not.toBeNull();
     await click(button("흐름 확대"));
-    expect($(".wf-steps")).not.toBeNull();
+    expect($(".wf-work")).not.toBeNull();
+    expect($(".wf-steps")).toBeNull();
     expect($(".wf-band-final")?.textContent).toContain(SNOW_FINAL.text!);
   });
 
@@ -475,5 +503,167 @@ describe("좁은 화면", () => {
     await settle();
     await click(button("닫기"));
     expect(document.activeElement?.classList.contains("wf-flow-phone")).toBe(true);
+  });
+});
+
+// 지금 서버의 모양: 줄마다 모델 응답의 차례(response)가 있고 토큰은 그 응답의 첫 줄에만 있다
+function groupedServer(scene: FakeScene = "running") {
+  const grouped = new FakeServer(scene);
+  grouped.events.set(SNOW_TASK, []);
+  grouped.push(SNOW_TASK,
+    { type: "prompt", at: null, tokens: null, text: "카드 한 장을 맡는다" },
+    { type: "call", at: null, tokens: 5215, call_id: "c1", tool: "read_card", arguments: {}, response: 1 },
+    { type: "result", at: null, tokens: null, call_id: "c1", text: "雪", response: 1 },
+    { type: "speech", at: null, tokens: 5798, text: "예문을 검사한다", response: 2 },
+    { type: "call", at: null, tokens: null, call_id: "c2", tool: "check_example", arguments: { word_id: 1 }, response: 2 },
+    { type: "call", at: null, tokens: null, call_id: "c3", tool: "check_example", arguments: { word_id: 2 }, response: 2 },
+    { type: "call", at: null, tokens: null, call_id: "c4", tool: "check_examples", arguments: {}, response: 2 },
+    { type: "result", at: null, tokens: null, call_id: "c2", text: '{"passes": true, "reasons": []}', response: 2 },
+    { type: "result", at: null, tokens: null, call_id: "c3", text: '{"passes": false, "reasons": ["읽기가 다르다"]}', response: 2 },
+    { type: "refused", at: null, tokens: null, call_id: "c4", message: "그런 도구가 없다", response: 2 },
+  );
+  return grouped;
+}
+
+const STEP_STATES = ["끝남", "지금 단계", "남음", "없음"];
+
+function stepText(step: HTMLElement) {
+  const text = step.textContent ?? "";
+  const state = STEP_STATES.find((word) => text.endsWith(word));
+  return state ? text.slice(0, text.length - state.length) : text;
+}
+
+describe("에이전트가 한 일과 토큰", () => {
+  it("B는 단계 줄 대신 에이전트가 한 일을, 방식을 가리지 않고 토큰 줄을 보인다", async () => {
+    const b = new FakeServer("running");
+    b.workflow.tokens = 76239;
+    b.workflow.usage = {
+      tokens: 76239, input: 1239, output: 5000, cache_read: 60000, cache_write: 10000, reasoning: 2000,
+      estimated: false, cost_usd: null, unpriced_tokens: null,
+    };
+    await mount(b);
+    expect($(".wf-steps")).toBeNull();
+    expect($(".wf-work")?.textContent).toBe(
+      "에이전트가 한 일확인한 단어18개고칠 후보1개읽기 종류1개관련어0개예문9개도구 호출30회 (거절 1)모델 응답11회");
+    expect($(".wf-tokens")?.textContent).toBe("토큰총76,239입력1,239출력5,000캐시70,000읽기 60,000 · 쓰기 10,000");
+    // 도는 중에 서버의 수가 오르면 따라 오른다
+    b.workflow.work = { ...b.workflow.work!, examples: 12, calls: 34 };
+    await poll();
+    expect($(".wf-work")?.textContent).toContain("예문12개도구 호출34회");
+  });
+
+  it("C(단어 에이전트)는 한자 에이전트가 끝낸 한자 수도 보인다", async () => {
+    const c = new FakeServer("running");
+    Object.assign(c.workflow, { mode: "C", format: "vocab" });
+    c.workflow.work = { ...c.workflow.work!, words_checked: 20, kanji_checked: 24 };
+    await mount(c);
+    expect($(".wf-steps")).toBeNull();
+    expect($(".wf-work")?.textContent).toContain("확인한 단어20개확인한 한자24자고칠 후보");
+  });
+
+  it("종류별 기록이 없는 예전 넣기는 총만 보이고, v2는 누를 수 없는 진행 표시로 단계를 보인다", async () => {
+    const v2 = new FakeServer("running");
+    Object.assign(v2.workflow, { mode: "v2", work: null, usage: null });
+    await mount(v2);
+    expect($(".wf-work")).toBeNull();
+    expect($$(".wf-step").map(stepText)).toEqual(["✓읽기", "2검사3/7", "3합치기", "–한자 정보없음", "5관련어", "6예문"]);
+    expect($(".wf-steps button, .wf-steps a, .wf-steps [role=tab]")).toBeNull();
+    expect($(".wf-tokens")?.textContent).toBe("토큰총380,000입력–출력–캐시–읽기 – · 쓰기 –");
+    // 어림이 섞인 기록도 종류는 –. 총은 머리의 토큰과 같다
+    v2.workflow.usage = {
+      tokens: 380000, input: 100, output: 100, cache_read: 0, cache_write: 0, reasoning: 0,
+      estimated: true, cost_usd: null, unpriced_tokens: null,
+    };
+    await poll();
+    expect($(".wf-tokens")?.textContent).toBe("토큰총380,000입력–출력–캐시–읽기 – · 쓰기 –");
+    // 아직 모르면 머리처럼 –
+    v2.workflow.tokens = null;
+    await poll();
+    expect($(".wf-tokens .is-total dd")?.textContent).toBe("–");
+  });
+});
+
+describe("모델 응답별 묶음", () => {
+  it("묶음 머리에 응답 · 시각 · 도구 수 · 토큰을 적고, 줄마다 토큰을 적지 않는다", async () => {
+    media("tablet");
+    await mount(groupedServer());
+    expect($$(".wf-flow .wf-resp-head").map((head) => head.textContent)).toEqual([
+      "응답 1 · –:–:– · 도구 1개 · 5,215 토큰", "응답 2 · –:–:– · 도구 3개 · 5,798 토큰"]);
+    // 가를 수 없는 지시문은 묶지 않고 지금처럼 시각과 토큰을 적는다
+    expect($(".wf-flow .wf-ev-prompt:not(.is-grouped) .wf-tt")).not.toBeNull();
+    expect($$(".wf-resp .wf-tt")).toHaveLength(0);
+    // 보기/쓰기 표와 한 줄 설명. 표에 없는 도구는 이름만
+    const read = $('.wf-resp[data-response="1"] .wf-ev-call');
+    expect(read?.querySelector(".wf-use-read")?.textContent).toBe("보기");
+    expect(read?.querySelector(".wf-tool-about")?.textContent).toBe("맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다");
+    const unknown = $$(".wf-resp .wf-ev-call").find((line) => line.querySelector(".wf-tool")?.textContent === "check_examples");
+    expect(unknown?.querySelector(".wf-use")).toBeNull();
+    expect(unknown?.querySelector(".wf-tool-about")).toBeNull();
+  });
+
+  it("한 응답에서 같은 도구를 여러 번 부르면 한 줄로 접고 누르면 편다", async () => {
+    media("tablet");
+    await mount(groupedServer());
+    const fold = $<HTMLButtonElement>(".wf-fold-calls");
+    expect(fold?.textContent).toContain("check_example× 2 · 통과 1 · 불통과 1");
+    expect(fold?.getAttribute("aria-expanded")).toBe("false");
+    expect($('.wf-ev-open[data-call-seq="5"]')).toBeNull();
+    await click(fold);
+    expect($(".wf-fold-calls")?.getAttribute("aria-expanded")).toBe("true");
+    expect($$(".wf-fold-list .wf-ev-call")).toHaveLength(2);
+    expect($$(".wf-fold-list .wf-ev-result")).toHaveLength(2);
+    // 편 호출을 누르면 상세 창. 토큰은 그 호출의 것이 아니라 응답의 것이다
+    await click($('.wf-ev-open[data-call-seq="5"]'));
+    expect($('[role="dialog"] .wf-tt-inline')?.textContent).toBe("시각 –:–:– · 응답 2의 5,798 토큰");
+    expect($('[role="dialog"] .wf-use-read')?.textContent).toBe("보기");
+  });
+
+  it("흐름 확대 표도 응답별로 묶고 같은 도구를 접는다", async () => {
+    await mount(groupedServer());
+    await click(button("흐름 확대"));
+    expect($$(".wf-table .wf-resp-head").map((head) => head.textContent)).toEqual([
+      "응답 1 · –:–:– · 도구 1개 · 5,215 토큰", "응답 2 · –:–:– · 도구 3개 · 5,798 토큰"]);
+    expect($$(".wf-tgroup .wf-tt")).toHaveLength(0);
+    const fold = $<HTMLButtonElement>(".wf-trow-fold .wf-trow-button");
+    expect(fold?.textContent).toContain("통과 1 · 불통과 1");
+    await click(fold);
+    expect($$(".wf-trow.is-nested").map((row) => row.querySelector(".wf-num")?.textContent)).toEqual(["04.1", "04.2"]);
+    expect($(".wf-trow-fold .wf-trow-button")?.getAttribute("aria-label")).toBe("check_example 2번 호출, 통과 1 · 불통과 1, 접기");
+    // 작업 목록으로 돌아갔다 다시 확대해도 편 것이 남는다
+    await click(button("작업 목록 보기"));
+    await click(button("흐름 확대"));
+    expect($$(".wf-trow.is-nested")).toHaveLength(2);
+  });
+
+  it("다시 시도한 작업은 응답 머리에 몇 번째 시도인지 적는다", async () => {
+    media("tablet");
+    const retried = groupedServer();
+    retried.attempts.set(SNOW_TASK, 2);
+    retried.push(SNOW_TASK, { type: "call", at: null, tokens: 900, call_id: "c1", tool: "read_card", arguments: {}, response: 3 });
+    await mount(retried);
+    expect($$(".wf-flow .wf-resp-head").map((head) => head.textContent)).toEqual([
+      "응답 1 · –:–:– · 도구 1개 · 5,215 토큰", "응답 2 · –:–:– · 도구 3개 · 5,798 토큰",
+      "시도 2 · 응답 3 · –:–:– · 도구 1개 · 900 토큰"]);
+  });
+
+  it("좁은 화면은 최근 항목(줄이나 응답 하나) 셋을 보이고 그 위를 접는다", async () => {
+    media("phone");
+    const grouped = groupedServer();
+    grouped.push(SNOW_TASK, { type: "final", at: null, tokens: 300, text: "끝", response: 3 });
+    await mount(grouped);
+    expect($$(".wf-flow-phone .wf-resp-head").map((head) => head.textContent?.split(" · ")[0])).toEqual(["응답 1", "응답 2", "응답 3"]);
+    expect(button("이전 기록 1개 보기 ›")).not.toBeNull();
+  });
+});
+
+describe("접은 호출의 거절", () => {
+  it("거절만 빨갛게 적고, 사이의 점은 빨갛지 않다", () => {
+    const base = { at: null, tokens: null, attempt: 1 };
+    const call = (seq: number) => ({ ...base, seq, type: "call" as const, call_id: `c${seq}`, tool: "add_example" });
+    const html = renderToStaticMarkup(<FoldParts tool="add_example" views={[
+      { call: call(1), reply: { ...base, seq: 11, type: "result", call_id: "c1", text: '{"example_id": 3, "count": 1}' }, state: "received" },
+      { call: call(2), reply: { ...base, seq: 12, type: "refused", call_id: "c2", message: "이미 셋이다" }, state: "refused" },
+    ]} />);
+    expect(html).toBe('<span>넣음 1</span><span aria-hidden="true"> · </span><span class="wf-fold-refused">거절 1</span>');
   });
 });

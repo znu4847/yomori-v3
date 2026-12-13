@@ -303,12 +303,26 @@ def test_a_new_run_avoids_ports_of_stopped_runs_then_takes_one_over(tmp_path, mo
 
 def test_lab_new_checks_fields_before_making_anything(tmp_path):
     with pytest.raises(tool.Failure, match="방식"):
-        tool.check_fields("C", None, None)
+        tool.check_fields("D", None, None)
     with pytest.raises(tool.Failure, match="모델 이름"):
         tool.check_fields("B", "gpt 5", None)
     with pytest.raises(tool.Failure, match="200자"):
         tool.check_fields("B", None, "가" * 201)
     tool.check_fields("A", "gpt-6-luna", "메모")
+    tool.check_fields("C", None, None)
+    # B는 카드만, C는 단어 노트만 받는다. v2와 A는 가리지 않는다
+    tool.check_lab_notes("B", ["카드"])
+    tool.check_lab_notes("C", ["어휘", "표현"])
+    tool.check_lab_notes("v2", ["카드", "어휘"])
+    for mode, kinds in (("B", ["카드", "어휘"]), ("C", ["카드"])):
+        with pytest.raises(tool.Failure):
+            tool.check_lab_notes(mode, kinds)
+    # 단어 노트는 `어휘/`, `표현/` 폴더에 든 .md다. 그 폴더 이름까지 붙여 옮긴다
+    assert tool.lab_note(tmp_path / "어휘" / "JLPT N2 01.md") == ("어휘/JLPT N2 01.md", "어휘")
+    assert tool.lab_note(tmp_path / "표현" / "문형.md") == ("표현/문형.md", "표현")
+    assert tool.lab_note(tmp_path / "0001.md") == ("0001.md", "카드")
+    with pytest.raises(tool.Failure):
+        tool.lab_note(tmp_path / "메모.md")
 
 
 LAB_RUN = {"run_id": 2, "mode": "B", "model": None, "provider": None, "models_used": ["gpt-5.6-luna"],

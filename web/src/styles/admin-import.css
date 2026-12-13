@@ -534,12 +534,16 @@
 
 .admin-modes {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s10);
 }
 
+/* 방식의 이름(단계별 · 도구 없음 …)은 한 줄로 두고, 줄이 모자라면 단추째로 다음 줄로 간다 */
 .admin-mode {
   min-width: 60px;
   min-height: var(--admin-touch);
+  padding: 0 var(--s16);
+  white-space: nowrap;
   border: var(--stroke) solid var(--admin-border);
   border-radius: 22px;
   background: var(--paper);
@@ -573,6 +577,11 @@
   margin-left: auto;
 }
 
+/* 고른 방식의 한 줄 설명 */
+.admin-mode-about {
+  margin-top: calc(-1 * var(--s4));
+}
+
 .admin-ask {
   display: flex;
   flex-wrap: wrap;
@@ -595,6 +604,33 @@
   color: var(--admin-ink);
   font-size: var(--font-18);
   font-weight: var(--admin-weight-bold);
+}
+
+/* 관리자의 실험용: 워크플로를 직접 고르는 단추. 앞의 세 방식과 떨어뜨려 둔다 */
+.admin-modes-direct {
+  align-items: center;
+  padding-left: var(--s10);
+  border-left: var(--stroke) solid var(--admin-border);
+}
+
+.admin-mode-direct-label {
+  color: var(--admin-secondary);
+  font-size: var(--font-13);
+}
+
+.admin-ask-mode {
+  color: var(--admin-ink);
+  font-size: var(--font-13);
+}
+
+.admin-ask-mode-tag {
+  margin-right: var(--s10);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-choice-workflow {
+  color: var(--admin-secondary);
+  font-size: var(--font-13);
 }
 
 .admin-ask-note {

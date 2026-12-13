@@ -17,7 +17,7 @@ CARD = "## 明 밝을 명\n0001\n### 음독\n説明 せつめい 설명\n### 훈
 
 
 def test_agent_modes():
-    assert values.AGENT_MODES == ("v2", "A", "B")
+    assert values.AGENT_MODES == ("v2", "A", "B", "C")
 
 
 def test_import_mode_defaults_to_v2(session, notes):
@@ -45,10 +45,29 @@ def test_import_mode_A_is_stored_on_run_and_tasks(session, notes):
     assert all(task.prompt_version is None for task in tasks)
 
 
+def test_import_mode_C_is_stored_and_routes_by_item_kind(session, notes):
+    # 노트 폴더 넣기는 형식이 섞여 있다. C는 항목의 종류마다 표를 따른다
+    write(notes, "0001.md", CARD)
+    write(notes, "어휘/시간.md", "勘案 かんあん 감안\n")
+    with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
+        response = client.post("/api/imports", json={"mode": "C"})
+        assert response.status_code == 200
+    run = session.get(Run, response.json()["id"])
+    tasks = session.scalars(select(Task)).all()
+    assert run.mode == "C" and {task.mode for task in tasks} == {"C"}
+    # C는 단어 노트 전용이다. 어휘는 에이전트가, 섞여 온 카드는 v2의 작업이 맡는다
+    assert {"word_agent", "kanji_agent", "check_words"} <= {task.kind for task in tasks}
+    assert "card_agent" not in {task.kind for task in tasks}
+    # 노트 폴더는 형식이 섞여 있어 형식 하나로 정해지는 agent는 받지 않는다
+    with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
+        response = client.post("/api/imports", json={"mode": "agent"})
+        assert response.status_code == 400 and response.json()["code"] == "bad_mode"
+
+
 def test_import_bad_mode_is_400(session, notes):
     write(notes, "0001.md", CARD)
     with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
-        response = client.post("/api/imports", json={"mode": "C"})
+        response = client.post("/api/imports", json={"mode": "D"})
         assert response.status_code == 400 and response.json()["code"] == "bad_mode"
         assert client.post("/api/imports", json={"mode": 1}).status_code == 400
     assert session.scalars(select(Run)).first() is None

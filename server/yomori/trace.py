@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from yomori import usage
 from yomori.models import AgentEvent, Task, TaskAttempt, ToolCall, Word
 
 # 작업꾼이 이만큼 아무것도 올리지 않으면 답을 기다리는 중으로 보지 않는다(작업꾼은 5초마다 올린다).
@@ -30,6 +31,13 @@ NO_SERVER_RECORD = "서버에 이 호출의 기록이 없다"
 NO_HERMES_RECORD = "시도가 닫힐 때까지 Hermes의 기록에서 이 호출을 찾지 못했다"
 # 서버만의 호출(`server-<id>`)에 붙인 call_id의 머리
 SERVER_CALL = "server-"
+# 모델 응답 하나: Hermes의 어시스턴트 메시지 하나다. 작업꾼은 그 메시지의 말을 `m<id>`, 도구 호출을 `m<id>.<i>`,
+# 말이 없고 호출도 없으면 마지막 답을 `m<id>`로 올리고(`yomori/hermes_trace.py`), 서버는 key 앞에 시도의 번호를
+# 붙인다(`1.m8583.0`). 그 메시지의 토큰은 첫 줄에만 있다. 도구 결과(`m<도구 메시지 id>`)는 다른 메시지라 key로
+# 묶지 않고 call_id로 그 호출의 응답에 붙인다. 이 모양이 아닌 줄(지시문, 서버만의 호출, 예전 기록)은 응답이 없다.
+RESPONSE_KEY = re.compile(r"(\d+)\.m(\d+)(?:\.\d+)?")
+RESPONSE_TYPES = ("speech", "call", "final")
+ANSWER_TYPES = ("result", "refused", "error")
 
 
 def iso(value: datetime | None) -> str | None:
@@ -326,9 +334,50 @@ def waiting(task: Task, attempts: list[TaskAttempt], now: datetime) -> bool:
     return last.ended_at is None and last.seen_at is not None and now - last.seen_at <= WAITING_WINDOW
 
 
-def event_body(event: AgentEvent) -> dict[str, Any]:
+def response_of(key: str, type: str) -> tuple[int, int] | None:
+    """그 줄이 든 모델 응답(시도의 번호, Hermes 메시지 id). 모르면 None."""
+    if type not in RESPONSE_TYPES or (match := RESPONSE_KEY.fullmatch(key)) is None:
+        return None
+    return int(match[1]), int(match[2])
+
+
+def response_count(session: Session, task_ids: list[int]) -> int:
+    """작업들의 모델 응답 수. 응답을 가를 수 있는 줄(`response_of`)의 응답만 센다."""
+    if not task_ids:
+        return 0
+    rows = session.execute(select(AgentEvent.task_id, AgentEvent.key, AgentEvent.type).where(
+        AgentEvent.task_id.in_(task_ids), AgentEvent.type.in_(RESPONSE_TYPES),
+    )).all()
+    return len({(task_id, response) for task_id, key, type in rows if (response := response_of(key, type)) is not None})
+
+
+def response_numbers(session: Session, task_id: int) -> dict[int, int]:
+    """줄(seq)마다 그 줄이 든 모델 응답의 차례(작업 안에서 1부터, 처음 나온 차례). 도구 결과는 call_id로 그 호출의
+    응답에 붙는다. 응답을 가를 수 없는 줄은 없다. 쪽으로 나눠 내주어도 번호가 같도록 작업의 줄을 다 본다."""
+    rows = session.execute(select(
+        AgentEvent.seq, AgentEvent.attempt, AgentEvent.key, AgentEvent.type, AgentEvent.call_id,
+    ).where(
+        AgentEvent.task_id == task_id,
+    ).order_by(AgentEvent.seq)).all()
+    order: dict[tuple[int, int], int] = {}
+    calls: dict[tuple[int, str], int] = {}
+    numbers: dict[int, int] = {}
+    for seq, attempt, key, type, call_id in rows:
+        if (response := response_of(key, type)) is not None:
+            number = order.setdefault(response, len(order) + 1)
+            numbers[seq] = number
+            if type == "call" and call_id:
+                calls[(attempt, call_id)] = number
+        elif type in ANSWER_TYPES and call_id and (number := calls.get((attempt, call_id))) is not None:
+            numbers[seq] = number
+    return numbers
+
+
+def event_body(event: AgentEvent, response: int | None = None) -> dict[str, Any]:
     body: dict[str, Any] = {
         "seq": event.seq, "type": event.type, "at": iso(event.at), "tokens": event.tokens, "attempt": event.attempt,
+        # 모델 응답의 차례(`response_numbers`). 가를 수 없으면 null
+        "response": response,
     }
     for name in ("text", "call_id", "tool", "arguments", "message"):
         if (value := getattr(event, name)) is not None:
@@ -344,12 +393,13 @@ def events_page(session: Session, task_id: int, after: int, now: datetime) -> tu
     events = list(session.scalars(select(AgentEvent).where(
         AgentEvent.task_id == task_id, AgentEvent.seq > after,
     ).order_by(AgentEvent.seq).limit(PAGE)))
+    responses = response_numbers(session, task_id) if events else {}
     return 200, {
         "task": {
             "id": task.id, "status": STATUS[task.status], "waiting": waiting(task, attempts, now),
             "attempt": attempts[-1].number if attempts else None,
         },
-        "events": [event_body(event) for event in events],
+        "events": [event_body(event, responses.get(event.seq)) for event in events],
         "next": events[-1].seq if events else after,
     }
 
@@ -403,6 +453,7 @@ def run_tasks(session: Session, run_id: int, now: datetime) -> list[dict[str, An
     attempts: dict[int, list[TaskAttempt]] = {task_id: [] for task_id in ids}
     for row in session.scalars(select(TaskAttempt).where(TaskAttempt.task_id.in_(ids)).order_by(TaskAttempt.number)):
         attempts[row.task_id].append(row)
+    used = usage.by_task(session, ids)
     items = []
     for task in tasks:
         rows = attempts[task.id]
@@ -411,6 +462,8 @@ def run_tasks(session: Session, run_id: int, now: datetime) -> list[dict[str, An
             "id": task.id, "kind": task.kind, "target": target_text(session, task), "status": STATUS[task.status],
             "calls": calls.get(task.id, 0),
             "tokens": task_tokens(task, rows),
+            # 토큰의 종류와 가격(`yomori/usage.py`). 쓴 토큰의 기록이 없으면 None
+            "usage": used.get(task.id),
             "started_at": iso(started), "elapsed_s": elapsed(task, rows, now),
         })
     return items

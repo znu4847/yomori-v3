@@ -1,7 +1,12 @@
 // 에이전트 페이지(?view=agent)의 순수 함수. 화면 글과 표의 칸을 여기서 만든다. 명세 "에이전트 비교"
-import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
+import type { ExperimentRun, Mode, RunMode, Sample, Target, Verdict } from "../api/experiment";
+import type { ModeNames } from "../api/admin";
+import { modeText } from "./admin/importList";
 
 export const MODES: Mode[] = ["v2", "A", "B"];
+// 화면에는 방식의 이름(서버 이름표, `GET /api/modes`)을 쓴다. 코드(v2, A, B, C)는 API와 데이터에만 쓴다.
+// 이름표를 받기 전에는 코드 그대로다
+export const modeLabel = (mode: RunMode, modes?: ModeNames) => modeText(mode, modes);
 export const MODE_NOTES: Record<Mode, string> = {
   v2: "코드가 미리 찾아 주고 에이전트는 판단만",
   A: "작업 안에서 에이전트가 도구를 부른다",
@@ -37,8 +42,8 @@ export function tokens(value: number): string {
   return value.toLocaleString("en-US");
 }
 
-export function runLabel(run: { run_id: number; mode: Mode; model?: string | null }): string {
-  return `#${run.run_id} ${run.mode}` + (run.model ? ` ${run.model}` : "");
+export function runLabel(run: { run_id: number; mode: RunMode; model?: string | null }, modes?: ModeNames): string {
+  return `#${run.run_id} ${modeLabel(run.mode, modes)}` + (run.model ? ` · ${run.model}` : "");
 }
 
 // 모델 칸. 정한 모델(공급자), 정하지 않았으면 "기본값"과 실제로 부른 모델
@@ -78,10 +83,10 @@ export function progressText(run: ExperimentRun): string {
 }
 
 // 새 넣기를 막는 까닭. 넣기의 결과를 시각 구간으로 가르므로 앞 넣기가 남아 있으면 넣지 않는다(서버도 409)
-export function blockedBy(runs: ExperimentRun[]): string | null {
+export function blockedBy(runs: ExperimentRun[], modes?: ModeNames): string | null {
   const running = runs.find((run) => run.finished_at === null);
   return running
-    ? `넣기 ${runLabel(running)}가 돌고 있다(남은 작업 ${running.active_tasks}개). 끝난 뒤에 넣는다`
+    ? `넣기 ${runLabel(running, modes)}가 돌고 있다(남은 작업 ${running.active_tasks}개). 끝난 뒤에 넣는다`
     : null;
 }
 
@@ -108,10 +113,10 @@ export const COLUMNS: { key: string; label: string; title?: string }[] = [
   { key: "memo", label: "메모" },
 ];
 
-export function compareCells(run: ExperimentRun): Cell[] {
+export function compareCells(run: ExperimentRun, modes?: ModeNames): Cell[] {
   const values: Record<string, string> = {
     run: `#${run.run_id}` + (run.error ? " (오류)" : run.finished_at ? "" : " (진행 중)"),
-    mode: run.mode,
+    mode: modeLabel(run.mode, modes),
     model: modelLabel(run),
     prompt_version: run.prompt_version ?? "-",
     cards: String(run.cards),

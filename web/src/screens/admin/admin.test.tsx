@@ -10,9 +10,10 @@ import { AdminLayout, RunTabView, TabBar } from "./AdminPage";
 import { ImportTable, makeSender, NewImportPanel } from "./ImportTab";
 import { cellText, elapsedText, startedText, statusText, tokenText } from "./importList";
 import {
-  B_ONLY, canRun, fileSizeProblem, newRequestKey, NOTE_MAX_BYTES, noteSize, pasteProblem, TOO_LARGE, unanswered, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
+  bOnly, canRun, cOnly, fileSizeProblem, newRequestKey, NOTE_MAX_BYTES, noteSize, pasteProblem, TOO_LARGE, unanswered, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
+import { serverModes } from "./workflow/fake";
 import { cancelMessage, RunTab, WaitingView } from "./RunTab";
 import {
   adminPlace, adminUrl, closeTab, initialTabs, NO_TABS, openTab, readTabs, selectTab, sphereUrl, tabLabel,
@@ -185,6 +186,32 @@ describe("넣기 목록", () => {
     expect(head).toEqual(["id", "note", "format", "mode", "words", "status", "started", "elapsed", "tokens"]);
   });
 
+  it("방식은 서버의 이름표로 적고 설명은 마우스를 올리면 보인다. 이름표에 없는 코드는 코드 그대로", () => {
+    const modes = new Map([
+      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" }],
+      ["B", { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다" }],
+    ]);
+    expect(cellText(item({ mode: "B" }), "mode", now, modes)).toBe("카드 에이전트");
+    expect(cellText(item({ mode: "C" as ImportItem["mode"] }), "mode", now, modes)).toBe("C");
+    expect(cellText(item({ mode: "B" }), "mode", now)).toBe("B");
+    const html = render(<ImportTable now={now} narrow={false} onOpen={() => {}} modes={modes} items={[item({ mode: "v2" })]} />);
+    expect(html).toContain('<td class="col-mode" title="코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다">단계별 · 도구 없음</td>');
+  });
+
+  it("새로 넣기의 방식 단추는 이름표로 적고, 고른 방식의 한 줄 설명을 그 아래에 보인다", () => {
+    const modes = new Map([
+      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" }],
+      ["A", { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" }],
+    ]);
+    const form = { ...pasted("雪"), mode: "A" as const };
+    const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} modes={modes} />);
+    const buttons = [...html.matchAll(/<button[^>]*class="admin-mode[^"]*"[^>]*>([^<]+)</g)].map((match) => match[1]);
+    // 이름표에 없는 코드(여기서는 agent)는 코드 그대로다
+    expect(buttons).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "agent"]);
+    expect(html).toContain('<p class="admin-hint admin-mode-about" id="admin-mode-about">단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다</p>');
+    expect(html).toContain('aria-describedby="admin-mode-about"');
+  });
+
   it("좁은 화면은 번호, 노트 다음에 상태를 먼저 보인다", () => {
     const html = render(<ImportTable now={now} narrow onOpen={() => {}} items={[item()]} />);
     const head = [...html.matchAll(/<th scope="col" class="col-(\w+)"/g)].map((match) => match[1]);
@@ -309,40 +336,107 @@ describe("새로 넣기: 입력", () => {
   it("처음 방식은 v2, 첫 화면은 접혀 있다", () => {
     expect(INITIAL_FORM.mode).toBe("v2");
     expect(INITIAL_FORM.open).toBe(false);
-    const html = render(<NewImportPanel form={pasted()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    const html = render(<NewImportPanel form={pasted()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} modes={serverModes()} />);
     expect(html).toContain("파일은 .md, .txt만 가능해요.");
-    expect(html).toMatch(/aria-pressed="true"[^>]*>v2</);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>단계별 · 도구 없음</);
+    // 넣는 사람이 고르는 방식은 셋이다. 화면에는 이름을 쓰고 코드(v2, A, B, C)는 보이지 않는다
+    const names = [...html.matchAll(/class="admin-mode(?: [^"]*)?">([^<]+)</g)].map((match) => match[1]);
+    expect(names).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "에이전트"]);
     expect(html).toContain('lang="ja"');
     expect(html).toMatch(/<button type="button" class="admin-run">실행<\/button>/);
   });
 });
 
-describe("새로 넣기: 방식 B", () => {
+describe("새로 넣기: 에이전트와 워크플로 직접 고르기", () => {
+  const panel = (form: Form, admin = false) => render(<NewImportPanel form={form} dispatch={() => {}}
+    onRun={() => {}} onChoose={() => {}} admin={admin} modes={serverModes()} />);
+  const AGENT_NOTE = serverModes().get("agent")!.about;
+  const AGENT_WAITING = "에이전트(형식 대기)";
+
+  it("에이전트를 고르면 형식이 워크플로를 정한다고 알리고, 어느 형식이든 등록한다", () => {
+    const chosen = apply(pasted(), { type: "mode", mode: "agent" });
+    expect(panel(chosen)).toContain(AGENT_NOTE);
+    expect(panel(pasted())).not.toContain(AGENT_NOTE);
+    const asked = apply(chosen, { type: "ask", draft: "d1", probabilities: null });
+    expect(willRegister(asked, "vocab")).toBe(true);
+    expect(willRegister(asked, "expression")).toBe(true);
+    expect(willRegister(asked, "kanji_card")).toBe(true);
+    expect(apply(asked, { type: "choose", format: "vocab" }).unfit).toBeNull();
+  });
+
+  it("사람이 형식을 고르기를 기다리는 동안은 에이전트(형식 대기)이고, 형식마다 갈 워크플로를 보인다", () => {
+    const asked = apply(pasted(), { type: "mode", mode: "agent" }, { type: "ask", draft: "d1", probabilities: null });
+    const html = panel(asked);
+    expect(html).toContain(AGENT_WAITING);
+    const flows = [...html.matchAll(/class="admin-choice-name">([^<]+)<\/span>.*?class="admin-choice-workflow">([^<]+)</g)]
+      .map((match) => [match[1], match[2]]);
+    expect(flows).toEqual([["어휘", "→ 단어 에이전트"], ["표현", "→ 단어 에이전트"], ["한자 카드", "→ 카드 에이전트"]]);
+    // 다른 방식의 물음에는 없다
+    // 이름표를 받기 전에는 대기의 이름을 코드로 보이지 않는다
+    expect(render(<NewImportPanel form={asked} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />))
+      .not.toContain("agent_waiting");
+    const plain = panel(apply(pasted(), { type: "ask", draft: "d1", probabilities: null }));
+    expect(plain).not.toContain(AGENT_WAITING);
+    expect(plain).not.toContain("admin-choice-workflow");
+  });
+
+  it("워크플로를 직접 고르는 단추(카드 에이전트, 단어 에이전트)는 관리자에게만 보인다", () => {
+    const names = (html: string) => [...html.matchAll(/class="admin-mode(?: [^"]*)?">([^<]+)</g)].map((match) => match[1]);
+    expect(names(panel(pasted()))).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "에이전트"]);
+    expect(names(panel(pasted(), true))).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "에이전트", "카드 에이전트", "단어 에이전트"]);
+    expect(panel(pasted(), true)).toContain("실험용");
+  });
+
   it("판별이 한자 카드가 아니면(mode_not_allowed) 방식을 바꾸지 않고 다시 고르게 한다", () => {
     const form = apply(pasted(), { type: "mode", mode: "B" }, { type: "send", key: "k1" },
       { type: "failed", code: "mode_not_allowed", message: "B는 한자 카드에만" });
     expect(form.mode).toBe("B");
-    expect(form.noB).toBe(true);
+    expect(form.unfit).toBe("B");
     expect(canRun(form)).toBe(false);
-    const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
-    expect(html).toContain(B_ONLY);
-    expect(html).toMatch(/<button type="button" aria-pressed="true" disabled="" class="admin-mode on blocked">B</);
-    // 다시 고른다. B는 다시 고를 수 없다
-    const again = apply(form, { type: "mode", mode: "A" });
-    expect(again.mode).toBe("A");
+    const html = panel(form, true);
+    expect(html).toContain(bOnly("카드 에이전트"));
+    expect(html).toMatch(/<button type="button" aria-pressed="true" disabled="" class="admin-mode on blocked">카드 에이전트</);
+    // 다시 고른다. 카드 에이전트는 다시 고를 수 없다
+    const again = apply(form, { type: "mode", mode: "agent" });
+    expect(again.mode).toBe("agent");
     expect(canRun(again)).toBe(true);
-    expect(apply(again, { type: "mode", mode: "B" }).mode).toBe("A");
-    // 넣을 글이 바뀌면 판별을 다시 하므로 B를 다시 쓸 수 있다
-    expect(apply(again, { type: "text", text: "急きょ" }).noB).toBe(false);
+    expect(apply(again, { type: "mode", mode: "B" }).mode).toBe("agent");
+    // 넣을 글이 바뀌면 판별을 다시 하므로 다시 쓸 수 있다
+    expect(apply(again, { type: "text", text: "急きょ" }).unfit).toBeNull();
   });
 
-  it("형식을 물을 때 B로 어휘나 표현을 고르면 등록하지 않고 다시 고르게 한다", () => {
+  it("단어 에이전트(C)는 어휘와 표현에만 쓴다. 한자 카드로 판별되면 같은 식으로 막는다", () => {
+    const form = apply(pasted(), { type: "mode", mode: "C" }, { type: "send", key: "k1" },
+      { type: "failed", code: "mode_not_allowed", message: "C는 어휘와 표현에만" });
+    expect([form.mode, form.unfit, canRun(form)]).toEqual(["C", "C", false]);
+    const html = panel(form, true);
+    expect(html).toContain(cOnly("단어 에이전트"));
+    expect(html).toMatch(/class="admin-mode on blocked">단어 에이전트</);
+    const asked = apply(pasted(), { type: "mode", mode: "C" }, { type: "ask", draft: "d1", probabilities: null });
+    expect([willRegister(asked, "vocab"), willRegister(asked, "expression"), willRegister(asked, "kanji_card")])
+      .toEqual([true, true, false]);
+    expect(apply(asked, { type: "choose", format: "kanji_card" }).unfit).toBe("C");
+  });
+
+  it("직접 고른 워크플로가 아닌 방식을 거절하면(관문의 실습 제한 등) 막지 않고 까닭을 보인다", () => {
+    const refused = apply(pasted(), { type: "mode", mode: "agent" }, { type: "send", key: "k1" },
+      { type: "failed", code: "mode_not_allowed", message: "실습에서 고를 수 있는 방식은 A다" });
+    expect(refused.unfit).toBeNull();
+    expect(refused.phase).toEqual({ kind: "error", message: "실습에서 고를 수 있는 방식은 A다" });
+    expect(canRun(refused)).toBe(true);
+    const asked = apply(pasted(), { type: "mode", mode: "agent" }, { type: "ask", draft: "d1", probabilities: null },
+      { type: "choose", format: "vocab" }, { type: "chooseFailed", message: "실습에서 고를 수 있는 방식은 A다", unfit: true });
+    expect(asked.unfit).toBeNull();
+    expect(asked.phase).toMatchObject({ kind: "ask", choosing: null, error: "실습에서 고를 수 있는 방식은 A다" });
+  });
+
+  it("형식을 물을 때 카드 에이전트(B)로 어휘나 표현을 고르면 등록하지 않고 다시 고르게 한다", () => {
     const asked = apply(pasted(), { type: "mode", mode: "B" },
       { type: "ask", draft: "d1", probabilities: null });
     expect(willRegister(asked, "vocab")).toBe(false);
     expect(willRegister(asked, "kanji_card")).toBe(true);
     const refused = apply(asked, { type: "choose", format: "vocab" });
-    expect(refused.noB).toBe(true);
+    expect(refused.unfit).toBe("B");
     expect(refused.phase).toMatchObject({ kind: "ask", choosing: null });
     const moved = apply(refused, { type: "mode", mode: "A" });
     expect(willRegister(moved, "vocab")).toBe(true);
@@ -447,7 +541,7 @@ describe("새로 넣기: 서버의 판별", () => {
     const it = sender(apply(pasted(), { type: "mode", mode: "B" }, { type: "ask", draft: "d9", probabilities: null }));
     await it.run.choose("kanji_card");
     expect(it.opened).toEqual([]);
-    expect(it.form().noB).toBe(true);
+    expect(it.form().unfit).toBe("B");
     expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d9", choosing: null });
   });
 

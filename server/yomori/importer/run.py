@@ -5,7 +5,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from yomori import values
+from yomori import routes, values
 from yomori.config import Settings
 from yomori.db import utc_now
 from yomori.importer.cards import (
@@ -60,11 +60,24 @@ def save_notes(session: Session, run: Run, notes: Notes, connection: Connection)
             session, run, imported_words, changed_words, unknown, reading_changed, kanji, readings,
             dictionary, report, blank,
         )
-    # v3 방식 B의 넣기는 관련어와 예문을 카드의 에이전트(`card_agent`)가 쓴다. 뒤따르는 파이프라인은 올리지 않는다.
-    if run.mode == "B":
+    # v3 방식 B와 C: 에이전트(`card_agent`, `word_agent`)가 맡은 단어는 관련어와 예문도 에이전트가 쓴다.
+    # 그 단어에는 뒤따르는 파이프라인을 올리지 않는다.
+    if run.mode in routes.AGENT_ROUTE_MODES:
         # 앞의 넣기가 올려 둔 대기 중인 `relate`는 지금의 노트에 맞춘다. 바뀐 단어는 빼고 후보의 뜻은 새로 적는다.
         if changed_words:
             refresh_pending(session, {item.word.id for item in changed_words})
+        # B는 한자 카드 전용이다. 어휘나 표현이 섞여 온 넣기(노트 폴더, 실험실)에서 그 단어는 표에 없어 v2의 길로 간다.
+        # 검사와 읽기 종류는 `enqueue_tasks`가 올렸다. 관련어와 예문이 빠지지 않게 여기서 올린다.
+        # 이번에 새로 넣거나 바뀐 단어만이다. 전부터 있던 어휘는 건드리지 않아, 카드만 바뀐 넣기는 전과 같다.
+        # 단어의 묶음은 처음 적힌 곳이 정한다(`enqueue_tasks`와 같다).
+        rest = [
+            item for item in changed_words
+            if not routes.agents_for(run.mode, next(iter(item.sources.values())).format)
+        ]
+        if rest:
+            rest_words = [item.word for item in rest]
+            enqueue_relate(session, run, rest_words, rest, report)
+            enqueue_examples(session, rest_words, run=run, report=report)
         return report
     enqueue_relate(session, run, [words[key] for key in groups], changed_words, report)
     # 예문은 노트의 단어만이 아니라 단어장 전체를 본다.

@@ -30,6 +30,11 @@ class Source:
     expression: bool = False
 
     @property
+    def format(self) -> str:
+        """항목의 종류. 방식과 함께 길을 정한다(`yomori/routes.py`)."""
+        return "kanji_card" if self.card else "expression" if self.expression else "vocab"
+
+    @property
     def filename(self) -> str:
         return self.name.rsplit("/", 1)[-1]
 
