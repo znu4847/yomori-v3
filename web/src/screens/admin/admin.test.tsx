@@ -1,0 +1,447 @@
+import { environmentManager, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cancelImport, importListKey, importListOptions, listInterval, workflowKey } from "../../api/admin";
+import type { ImportItem, Workflow } from "../../api/admin";
+import { ApiError } from "../../api/fetch";
+import { viewOf } from "../../state/view";
+import { AdminLayout, RunTabView, TabBar } from "./AdminPage";
+import { ImportTable, makeSender, NewImportPanel } from "./ImportTab";
+import { cellText, elapsedText, startedText, statusText, tokenText } from "./importList";
+import {
+  B_ONLY, canRun, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
+} from "./newImport";
+import type { Form, FormAction } from "./newImport";
+import { cancelMessage, RunTab, WaitingView } from "./RunTab";
+import {
+  adminPlace, adminUrl, closeTab, initialTabs, NO_TABS, openTab, readTabs, selectTab, sphereUrl, tabLabel,
+} from "./tabs";
+
+function render(node: ReactNode, fill: (client: QueryClient) => void = () => undefined) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  fill(client);
+  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+const item = (fields: Partial<ImportItem> = {}): ImportItem => ({
+  id: 15, note: "0364~0370.md", source: "file", format: "kanji_card", mode: "B", words: null, status: "running",
+  position: null, step: { key: "check", label: "검사", done: 3, total: 7 }, started_at: "2026-12-13T10:00:00+09:00",
+  elapsed_s: 1140, tokens: 380_000, error: null, ...fields,
+});
+
+const workflow = (fields: Partial<Workflow> = {}): Workflow => ({
+  note: "1121~1127.md", source: "file", format: "kanji_card", mode: "B", model: null, status: "queued", position: 2,
+  started_at: null, elapsed_s: null, tokens: null, error: null, ...fields,
+});
+
+function json(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+const apply = (form: Form, ...actions: FormAction[]) => actions.reduce(formReducer, form);
+const pasted = (text = "とっくに 벌써, 진작에") => apply({ ...INITIAL_FORM, open: true }, { type: "text", text });
+
+afterEach(() => {
+  environmentManager.setIsServer(() => typeof window === "undefined");
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("관리 주소와 탭", () => {
+  it("?view=admin은 관리를 연다. 항목이 없거나 모르면 import", () => {
+    expect(viewOf("?view=admin")).toBe("admin");
+    expect(adminPlace("?view=admin")).toEqual({ item: "import", run: null });
+    expect(adminPlace("?view=admin&item=zzz&run=14")).toEqual({ item: "import", run: 14 });
+    expect(adminPlace("?view=admin&run=abc")).toEqual({ item: "import", run: null });
+  });
+
+  it("실행하거나 줄을 누르면 탭이 생기고 그 탭으로 간다. 이미 열렸으면 그 탭으로 간다", () => {
+    const one = openTab(NO_TABS, 14);
+    expect(one).toEqual({ open: [14], selected: 14 });
+    const two = openTab(one, 15);
+    expect(two).toEqual({ open: [14, 15], selected: 15 });
+    expect(openTab(two, 14)).toEqual({ open: [14, 15], selected: 14 });
+    expect(selectTab(two, null)).toEqual({ open: [14, 15], selected: null });
+    expect(selectTab(two, 99)).toBe(two);
+  });
+
+  it("닫으면 탭만 없어진다. 고른 탭을 닫으면 왼쪽 탭, 없으면 넣기로 간다", () => {
+    const tabs = { open: [13, 14, 15], selected: 14 };
+    expect(closeTab(tabs, 14)).toEqual({ open: [13, 15], selected: 13 });
+    expect(closeTab(tabs, 15)).toEqual({ open: [13, 14], selected: 14 });
+    expect(closeTab({ open: [13, 14], selected: 13 }, 13)).toEqual({ open: [14], selected: null });
+    expect(closeTab(tabs, 99)).toBe(tabs);
+  });
+
+  it("닫아도 워크플로는 멈추지 않는다(서버를 부르지 않는다)", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    closeTab({ open: [17], selected: 17 }, 17);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("저장한 탭을 복원하고, 망가진 값은 버린다", () => {
+    const saved = JSON.stringify({ open: [14, 15], selected: 15 });
+    expect(readTabs(saved)).toEqual({ open: [14, 15], selected: 15 });
+    expect(readTabs(JSON.stringify({ open: [14, "x", -1, 14], selected: 99 }))).toEqual({ open: [14], selected: null });
+    expect(readTabs("{")).toEqual(NO_TABS);
+    expect(readTabs(null)).toEqual(NO_TABS);
+  });
+
+  it("주소의 run으로 바로 열면 그 탭이 열린다", () => {
+    const saved = JSON.stringify({ open: [13], selected: null });
+    expect(initialTabs(saved, "?view=admin&item=import&run=14")).toEqual({ open: [13, 14], selected: 14 });
+    expect(initialTabs(saved, "?view=admin")).toEqual({ open: [13], selected: null });
+    expect(initialTabs(JSON.stringify({ open: [13, 14], selected: null }), "?view=admin&run=13"))
+      .toEqual({ open: [13, 14], selected: 13 });
+  });
+
+  it("고른 탭을 주소에 적고, 돌아가기는 구체로 간다", () => {
+    expect(adminUrl("http://h/?view=admin", 14)).toBe("/?view=admin&item=import&run=14");
+    expect(adminUrl("http://h/?view=admin&item=import&run=14", null)).toBe("/?view=admin&item=import");
+    expect(sphereUrl("http://h/?view=admin&item=import&run=14")).toBe("/");
+  });
+
+  it("탭 이름: 파일 이름, 붙여넣은 글, 모르면 번호만", () => {
+    expect(tabLabel(14, "0364~0370.md", "file")).toBe("#14 0364~0370.md");
+    expect(tabLabel(15, null, "paste")).toBe("#15 붙여넣은 글");
+    expect(tabLabel(16, undefined, undefined)).toBe("#16");
+  });
+
+  it("탭 줄: 넣기는 닫는 단추가 없고, 워크플로 탭은 상태와 닫기가 있다", () => {
+    const html = render(<TabBar tabs={{ open: [15, 17], selected: 17 }} onSelect={() => {}} onClose={() => {}}
+      renderTab={(id, selected) => <RunTabView key={id} id={id} selected={selected}
+        note={id === 15 ? "0364~0370.md" : "1121~1127.md"} source="file"
+        status={id === 15 ? "running" : "queued"} onSelect={() => {}} onClose={() => {}} />} />);
+    expect(html).toContain(">넣기</button>");
+    expect(html.match(/탭 닫기/g)).toHaveLength(2);
+    expect(html).not.toContain("넣기 탭 닫기");
+    expect(html).toContain('tone-running"><span class="admin-dot" aria-hidden="true"></span>진행 중');
+    expect(html).toContain('tone-waiting"><span class="admin-dot" aria-hidden="true"></span>대기');
+    expect(html).toMatch(/class="admin-tab on"><button[^>]*aria-current="true"[^>]*title="#17 1121~1127.md"/);
+  });
+
+  it("관리의 틀: 돌아가기, 관리, yomori 표지, 노트 넣기 항목", () => {
+    const html = render(<AdminLayout back="/">내용</AdminLayout>);
+    expect(html).toContain("돌아가기");
+    expect(html).toContain(">관리</span>");
+    expect(html).toContain("yomori");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("노트 넣기");
+  });
+});
+
+describe("넣기 목록", () => {
+  const now = Date.parse("2026-12-13T10:19:30+09:00");
+
+  it("상태: 대기 n번째, 단계 중 끝난/전체, 끝남, 오류: 까닭, 취소", () => {
+    expect(statusText(item({ status: "queued", position: 2, step: null }))).toBe("대기 2번째");
+    expect(statusText(item({ step: { key: "check", label: "검사", done: 12, total: 30 } }))).toBe("검사 중 12/30");
+    expect(statusText(item({ status: "done" }))).toBe("끝남");
+    expect(statusText(item({ status: "error", error: "읽기 불일치" }))).toBe("오류: 읽기 불일치");
+    expect(statusText(item({ status: "canceled" }))).toBe("취소");
+  });
+
+  it("시작한 때, 걸린 시간, 토큰. 모르면 –", () => {
+    expect(startedText("2026-12-13T10:00:00+09:00", now)).toBe("19분 전");
+    expect(startedText(null, now)).toBe("–");
+    expect(startedText("2026-12-13T10:19:10+09:00", now)).toBe("방금");
+    expect(startedText("2026-12-13T07:00:00+09:00", now)).toBe("3시간 전");
+    expect(elapsedText(1140)).toBe("19분");
+    expect(elapsedText(42)).toBe("42초");
+    expect(elapsedText(3900)).toBe("1시간 5분");
+    expect(elapsedText(null)).toBe("–");
+    expect(tokenText(380_000)).toBe("38만");
+    expect(tokenText(12_345)).toBe("1.2만");
+    expect(tokenText(9_876)).toBe("9,876");
+    expect(tokenText(123_000_000)).toBe("1.2억");
+    expect(tokenText(null)).toBe("–");
+    const unknown = item({ format: null, mode: null, words: null, started_at: null, elapsed_s: null, tokens: null });
+    for (const key of ["format", "mode", "words", "started", "elapsed", "tokens"] as const) expect(cellText(unknown, key, now)).toBe("–");
+    expect(cellText(item({ source: "paste", note: null, format: "vocab" }), "note", now)).toBe("붙여넣은 글");
+    expect(cellText(item({ format: "vocab" }), "format", now)).toBe("어휘");
+    expect(cellText(item({ format: "expression" }), "format", now)).toBe("표현");
+  });
+
+  it("최근 것이 위, 진행 중인 줄은 따로 표시, 상태 색", () => {
+    const html = render(<ImportTable now={now} narrow={false} onOpen={() => {}} items={[
+      item({ id: 14, status: "done", source: "paste", note: null, step: null }),
+      item({ id: 15 }),
+      item({ id: 17, status: "queued", position: 2, step: null }),
+      item({ id: 13, status: "error", error: "읽기 불일치", step: null }),
+    ]} />);
+    const order = [...html.matchAll(/>#(\d+)</g)].map((match) => match[1]);
+    expect(order).toEqual(["17", "15", "14", "13"]);
+    expect(html).toContain('class="is-running"');
+    expect(html).toContain("tone-waiting");
+    expect(html).toContain("대기 2번째");
+    expect(html).toContain("검사 중 3/7");
+    expect(html).toContain("tone-error");
+    expect(html).toContain("19분 전");
+    expect(html).toContain("38만");
+    const head = [...html.matchAll(/<th scope="col" class="col-(\w+)"/g)].map((match) => match[1]);
+    expect(head).toEqual(["id", "note", "format", "mode", "words", "status", "started", "elapsed", "tokens"]);
+  });
+
+  it("좁은 화면은 번호, 노트 다음에 상태를 먼저 보인다", () => {
+    const html = render(<ImportTable now={now} narrow onOpen={() => {}} items={[item()]} />);
+    const head = [...html.matchAll(/<th scope="col" class="col-(\w+)"/g)].map((match) => match[1]);
+    expect(head.slice(0, 3)).toEqual(["id", "note", "status"]);
+  });
+
+  it("대기나 진행이 하나라도 있으면 5초마다 다시 받고, 없으면 멈춘다", async () => {
+    expect(listInterval([item({ status: "done" }), item({ status: "queued" })])).toBe(5000);
+    expect(listInterval([item({ status: "running" })])).toBe(5000);
+    expect(listInterval([item({ status: "done" }), item({ status: "error" }), item({ status: "canceled" })])).toBe(false);
+    expect(listInterval(undefined)).toBe(false);
+
+    // 시험(node)은 서버로 여겨 다시 받기를 걸지 않는다. 이 시험에서만 브라우저처럼 돌린다
+    environmentManager.setIsServer(() => false);
+    vi.useFakeTimers();
+    let items = [item({ status: "running" })];
+    const fetch = vi.fn(async () => json(200, { items }));
+    vi.stubGlobal("fetch", fetch);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const observer = new QueryObserver(client, importListOptions);
+    const stop = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    items = [item({ status: "done" })];
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(client.getQueryData(importListKey)).toEqual({ items });
+    stop();
+  });
+});
+
+describe("새로 넣기: 입력", () => {
+  it("파일은 .md, .txt만", () => {
+    expect(extensionProblem("0364~0370.md")).toBeNull();
+    expect(extensionProblem("어휘 메모.TXT")).toBeNull();
+    expect(extensionProblem("노트.pdf")).toBe("파일은 .md, .txt만 가능해요.");
+    expect(extensionProblem("노트.md.docx")).not.toBeNull();
+  });
+
+  it("UTF-8이 아니면 막는다", async () => {
+    expect(utf8Problem(new TextEncoder().encode("とっくに 벌써"))).toBeNull();
+    // Shift_JIS로 적은 "とっくに"
+    expect(utf8Problem(new Uint8Array([0x82, 0xc6, 0x82, 0xc1, 0x82, 0xad, 0x82, 0xc9]))).toBe(NOT_UTF8);
+    expect(await fileProblem(new File(["とっくに 벌써, 진작에"], "어휘 메모.md"))).toBeNull();
+    expect(await fileProblem(new File([new Uint8Array([0x82, 0xc6])], "1121~1127.md"))).toBe(NOT_UTF8);
+    expect(await fileProblem(new File(["x"], "notes.csv"))).toBe("파일은 .md, .txt만 가능해요.");
+  });
+
+  it("파일을 고르면 읽어 보는 동안과 문제가 있으면 실행을 끈다", () => {
+    const file = new File(["x"], "1121~1127.md");
+    const checking = apply(INITIAL_FORM, { type: "file", file });
+    expect(checking.path).toBe("file");
+    expect(canRun(checking)).toBe(false);
+    expect(canRun(apply(checking, { type: "fileChecked", file, problem: NOT_UTF8 }))).toBe(false);
+    const ok = apply(checking, { type: "fileChecked", file, problem: null });
+    expect(canRun(ok)).toBe(true);
+    expect(noteInput(ok)).toEqual({ kind: "file", file });
+    // 다른 파일의 검사 결과는 버린다
+    expect(apply(checking, { type: "fileChecked", file: new File(["y"], "b.md"), problem: null }).checking).toBe(true);
+  });
+
+  it("붙여넣은 글이 비었거나 공백만 있으면 실행을 끈다", () => {
+    expect(canRun(pasted(""))).toBe(false);
+    expect(canRun(pasted("  \n\t "))).toBe(false);
+    expect(canRun(pasted())).toBe(true);
+  });
+
+  it("처음 방식은 v2, 첫 화면은 접혀 있다", () => {
+    expect(INITIAL_FORM.mode).toBe("v2");
+    expect(INITIAL_FORM.open).toBe(false);
+    const html = render(<NewImportPanel form={pasted()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html).toContain("파일은 .md, .txt만 가능해요.");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>v2</);
+    expect(html).toContain('lang="ja"');
+    expect(html).toMatch(/<button type="button" class="admin-run">실행<\/button>/);
+  });
+});
+
+describe("새로 넣기: 방식 B", () => {
+  it("판별이 한자 카드가 아니면(mode_not_allowed) 방식을 바꾸지 않고 다시 고르게 한다", () => {
+    const form = apply(pasted(), { type: "mode", mode: "B" }, { type: "send" },
+      { type: "failed", code: "mode_not_allowed", message: "B는 한자 카드에만" });
+    expect(form.mode).toBe("B");
+    expect(form.noB).toBe(true);
+    expect(canRun(form)).toBe(false);
+    const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html).toContain(B_ONLY);
+    expect(html).toMatch(/<button type="button" aria-pressed="true" disabled="" class="admin-mode on blocked">B</);
+    // 다시 고른다. B는 다시 고를 수 없다
+    const again = apply(form, { type: "mode", mode: "A" });
+    expect(again.mode).toBe("A");
+    expect(canRun(again)).toBe(true);
+    expect(apply(again, { type: "mode", mode: "B" }).mode).toBe("A");
+    // 넣을 글이 바뀌면 판별을 다시 하므로 B를 다시 쓸 수 있다
+    expect(apply(again, { type: "text", text: "急きょ" }).noB).toBe(false);
+  });
+
+  it("형식을 물을 때 B로 어휘나 표현을 고르면 등록하지 않고 다시 고르게 한다", () => {
+    const asked = apply(pasted(), { type: "mode", mode: "B" },
+      { type: "ask", draft: "d1", probabilities: null });
+    expect(willRegister(asked, "vocab")).toBe(false);
+    expect(willRegister(asked, "kanji_card")).toBe(true);
+    const refused = apply(asked, { type: "choose", format: "vocab" });
+    expect(refused.noB).toBe(true);
+    expect(refused.phase).toMatchObject({ kind: "ask", choosing: null });
+    const moved = apply(refused, { type: "mode", mode: "A" });
+    expect(willRegister(moved, "vocab")).toBe(true);
+  });
+});
+
+describe("새로 넣기: 서버의 판별", () => {
+  function sender(form: Form) {
+    let current = form;
+    const opened: number[] = [];
+    const run = makeSender(() => current, (action) => { current = formReducer(current, action); }, async (id) => { opened.push(id); });
+    return { run, opened, form: () => current };
+  }
+
+  it("줄에 들어가면 그 탭이 열리고 입력을 비운다", async () => {
+    const fetch = vi.fn(async () => json(201, { id: 18, status: "queued", position: 3, format: "vocab" }));
+    vi.stubGlobal("fetch", fetch);
+    const it = sender(apply(pasted(), { type: "mode", mode: "A" }));
+    await it.run.run();
+    expect(it.opened).toEqual([18]);
+    expect(it.form().text).toBe("");
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/imports/note");
+    const body = init.body as FormData;
+    expect(body.get("text")).toBe("とっくに 벌써, 진작에");
+    expect(body.get("mode")).toBe("A");
+    expect(body.get("file")).toBeNull();
+  });
+
+  it("불확실하면 형식을 묻고 확률을 보인다(없으면 확률 없이)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(200, {
+      status: "ask", draft: "d7", probabilities: { vocab: 0.58, expression: 0.31, kanji_card: 0.07, not_study: 0.04 },
+    })));
+    const it = sender(pasted());
+    await it.run.run();
+    expect(it.opened).toEqual([]);
+    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d7" });
+    const html = render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html).toContain("이 노트를 무엇으로 읽을까요");
+    expect(html).toContain("jev가 예측한 확률");
+    expect(html).toMatch(/어휘<\/span><span class="admin-choice-chance">0.58/);
+    expect(html).toMatch(/한자 카드<\/span><span class="admin-choice-chance">0.07/);
+    expect(html).not.toContain("admin-run");
+    const plain = render(<NewImportPanel form={apply(pasted(), { type: "ask", draft: "d8", probabilities: null })}
+      dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(plain).not.toContain("admin-choice-chance");
+    expect(plain).not.toContain("jev가 예측한");
+  });
+
+  it("형식을 고르면 한 번만 등록하고, 누르는 동안 단추를 막는다", async () => {
+    let finish: (response: Response) => void = () => {};
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", fetch);
+    const it = sender(apply(pasted(), { type: "mode", mode: "A" }, { type: "ask", draft: "d7", probabilities: null }));
+    const first = it.run.choose("vocab");
+    const second = it.run.choose("vocab");
+    const third = it.run.choose("expression");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(it.form().phase).toMatchObject({ kind: "ask", choosing: "vocab" });
+    const html = render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html.match(/class="admin-choice" disabled=""/g)).toHaveLength(3);
+    finish(json(201, { id: 19, status: "queued", position: 1, format: "vocab" }));
+    await Promise.all([first, second, third]);
+    expect(it.opened).toEqual([19]);
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/imports/note/d7/format");
+    expect(JSON.parse(init.body as string)).toEqual({ format: "vocab", mode: "A" });
+  });
+
+  it("거절(422)이면 넣지 않고 까닭을 보인다. 글상자의 글은 남긴다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(422, {
+      code: "not_study_note", message: "일본어 학습 노트가 아니다(장보기 목록으로 보인다).",
+    })));
+    const it = sender(pasted("우유\n달걀"));
+    await it.run.run();
+    expect(it.opened).toEqual([]);
+    expect(it.form().phase).toEqual({ kind: "reject", message: "일본어 학습 노트가 아니다(장보기 목록으로 보인다)." });
+    expect(it.form().text).toBe("우유\n달걀");
+    const html = render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html).toContain("jev · 거절");
+    expect(html).toContain("넣지 않았다: 일본어 학습 노트가 아니다(장보기 목록으로 보인다).");
+    expect(html).toContain("다시 실행");
+    expect(html).toContain("우유\n달걀");
+  });
+
+  it("보내거나 등록하는 동안에는 넣을 것을 바꾸지 못한다(앞의 답이 새 입력에 붙지 않게)", () => {
+    const sending = apply(pasted("とっくに"), { type: "send" });
+    expect(apply(sending, { type: "text", text: "急きょ" }).text).toBe("とっくに");
+    expect(apply(sending, { type: "file", file: new File(["x"], "a.md") }).file).toBeNull();
+    expect(apply(sending, { type: "path", path: "file" }).path).toBe("paste");
+    const html = render(<NewImportPanel form={sending} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html).toContain("readOnly");
+    const choosing = apply(pasted("とっくに"), { type: "ask", draft: "d1", probabilities: null }, { type: "choose", format: "vocab" });
+    expect(apply(choosing, { type: "text", text: "急きょ" }).text).toBe("とっくに");
+    // 묻기만 하는 동안에는 바꿀 수 있고, 바꾸면 물음은 버린다
+    const asking = apply(pasted("とっくに"), { type: "ask", draft: "d1", probabilities: null });
+    expect(apply(asking, { type: "text", text: "急きょ" }).phase).toEqual({ kind: "idle" });
+  });
+
+  it("형식을 등록할 때 서버가 B를 거절하면 물음을 두고 방식을 다시 고르게 한다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(400, { code: "mode_not_allowed", message: "B는 한자 카드에만" })));
+    const it = sender(apply(pasted(), { type: "mode", mode: "B" }, { type: "ask", draft: "d9", probabilities: null }));
+    await it.run.choose("kanji_card");
+    expect(it.opened).toEqual([]);
+    expect(it.form().noB).toBe(true);
+    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d9", choosing: null });
+  });
+
+  it("no_items도 거절이고, 다른 오류는 서버의 글을 보인다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(422, { code: "no_items", message: "넣을 항목이 없다." })));
+    const it = sender(pasted());
+    await it.run.run();
+    expect(it.form().phase).toEqual({ kind: "reject", message: "넣을 항목이 없다." });
+    vi.stubGlobal("fetch", vi.fn(async () => json(400, { code: "bad_file", message: "UTF-8 파일이 아니다." })));
+    const other = sender(pasted());
+    await other.run.run();
+    expect(other.form().phase).toEqual({ kind: "error", message: "UTF-8 파일이 아니다." });
+  });
+});
+
+describe("대기 중인 워크플로 탭", () => {
+  it("대기 순서와 취소만 보인다", () => {
+    const html = render(<RunTab runId={17} />, (client) => client.setQueryData(workflowKey(17), workflow()));
+    expect(html).toContain("대기 2번째");
+    expect(html).toContain("앞의 워크플로가 끝나면 시작한다.");
+    expect(html).toContain(">취소</button>");
+    expect(html).not.toContain("워크플로 #17");
+  });
+
+  it("진행이 되면 워크플로 본문으로 넘어간다", () => {
+    const html = render(<RunTab runId={15} />, (client) => client.setQueryData(workflowKey(15), workflow({ status: "running", position: null })));
+    expect(html).toContain("워크플로 #15");
+    expect(html).not.toContain("대기");
+  });
+
+  it("취소하면 상태가 취소로 바뀌고 취소 단추는 없다", () => {
+    const html = render(<RunTab runId={17} />, (client) => client.setQueryData(workflowKey(17), workflow({ status: "canceled", position: null })));
+    expect(html).toContain("취소</p>");
+    expect(html).not.toContain("<button");
+  });
+
+  it("취소를 보내고, 이미 시작했으면(409) 까닭을 보인다", async () => {
+    const fetch = vi.fn(async () => json(200, { id: 17, status: "canceled" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await cancelImport(17)).toEqual({ id: 17, status: "canceled" });
+    expect(fetch.mock.calls[0]).toEqual(["/api/imports/17/cancel", { method: "POST" }]);
+    expect(cancelMessage(new ApiError(409, "not_queued", "대기 중이 아니다"))).toBe("이미 시작해서 취소하지 못했어요.");
+    const html = render(<WaitingView position={1} canceled={false} pending error="이미 시작해서 취소하지 못했어요." onCancel={() => {}} />);
+    expect(html).toContain("대기 1번째");
+    expect(html).toContain("disabled");
+    expect(html).toContain('role="alert"');
+  });
+});

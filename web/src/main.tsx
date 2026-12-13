@@ -13,11 +13,14 @@ import "./styles/narrow.css";
 
 // 에이전트 페이지(?view=agent, 노트 넣기와 비교)와 실험실의 허브(?view=lab)는 따로 받는다
 const AgentPage = lazy(() => import("./screens/AgentPage").then((module) => ({ default: module.AgentPage })));
+// 관리(?view=admin)도 따로 받는다
+const AdminPage = lazy(() => import("./screens/admin/AdminPage").then((module) => ({ default: module.AdminPage })));
 const LabPage = lazy(() => import("./screens/LabPage").then((module) => ({ default: module.LabPage })));
 
 function Root() {
   const view = viewOf(window.location.search);
   if (view === "agent") return <Suspense fallback={null}><AgentPage /></Suspense>;
+  if (view === "admin") return <Suspense fallback={null}><AdminPage /></Suspense>;
   if (view === "lab") return <Suspense fallback={null}><LabPage /></Suspense>;
   return <SphereFrame />;
 }

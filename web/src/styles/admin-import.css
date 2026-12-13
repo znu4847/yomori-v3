@@ -1,0 +1,822 @@
+/* 관리 > 노트 넣기(?view=admin)의 틀, 탭 줄, 넣기 탭, 대기 탭. 색과 크기는 admin-tokens.css(시안의 변수)를 쓰고,
+   시안 변수에 없는 값만 여기에 둔다. 밝은 모드만. 명세 "관리" */
+.admin-page {
+  --admin-primary: var(--blue);
+  --admin-item-bg: #e8effc;
+  --admin-error-bg: #fbeeef;
+  --admin-disabled-bg: #eef1f5;
+  --admin-id-width: 44px;
+  --admin-touch: var(--touch-large);
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--admin-text);
+  font-weight: var(--admin-weight-body);
+  color-scheme: light;
+}
+
+.admin-page button:focus-visible, .admin-page a:focus-visible, .admin-segment:focus-within {
+  outline: var(--strong-stroke) solid var(--admin-primary);
+  outline-offset: var(--s2);
+}
+
+/* 맨 위 줄 */
+.admin-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--admin-header-height);
+  padding: 0 var(--s20) 0 var(--s12);
+  border-bottom: var(--stroke) solid var(--admin-border);
+}
+
+.admin-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s8);
+  min-height: var(--admin-touch);
+  padding: 0 var(--s10);
+  border-radius: var(--admin-radius-control);
+  color: var(--admin-status-running-fg);
+  font-size: var(--font-15);
+  text-decoration: none;
+}
+
+.admin-back-mark {
+  font-size: var(--font-22);
+  line-height: 1;
+}
+
+.admin-bar-title {
+  margin-left: var(--s10);
+  padding-left: var(--s20);
+  border-left: var(--stroke) solid var(--admin-border);
+  color: var(--admin-ink);
+  font-size: var(--font-18);
+  font-weight: var(--admin-weight-bold);
+  line-height: var(--admin-line-24);
+}
+
+.admin-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s8);
+  margin-left: auto;
+  color: var(--admin-ink);
+  font-size: var(--font-17);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-brand-mark {
+  display: grid;
+  place-items: center;
+  width: var(--s28);
+  height: var(--s28);
+  border-radius: var(--admin-radius-tag);
+  background: var(--admin-primary);
+  color: var(--paper);
+  font-size: var(--font-16);
+}
+
+/* 항목 목록과 내용 */
+.admin-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.admin-items {
+  flex: none;
+  width: var(--admin-sidebar-width);
+  padding: var(--s20) var(--s16);
+  border-right: var(--stroke) solid var(--admin-border);
+  background: var(--admin-surface-muted);
+}
+
+.admin-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s10);
+  min-height: var(--admin-touch);
+  padding: 0 var(--s16);
+  border-radius: var(--admin-radius-control);
+  color: var(--admin-secondary);
+  font-size: var(--font-15);
+  font-weight: var(--admin-weight-bold);
+  text-decoration: none;
+}
+
+.admin-item.on {
+  background: var(--admin-item-bg);
+  color: var(--admin-status-running-fg);
+}
+
+.admin-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 상태의 색 */
+.tone-running { color: var(--admin-status-running-fg); }
+.tone-waiting { color: var(--admin-status-waiting-fg); }
+.tone-done { color: var(--admin-status-done-fg); }
+.tone-error { color: var(--admin-status-error-fg); }
+.tone-canceled { color: var(--admin-secondary); }
+
+/* 탭 줄. 넘치면 탭 줄만 가로로 스크롤한다 */
+.admin-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: var(--admin-tab-height);
+  padding: 0 var(--s20);
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: var(--stroke) solid var(--admin-border);
+  scrollbar-width: thin;
+}
+
+.admin-tab-first, .admin-tab-select {
+  display: flex;
+  align-items: center;
+  min-height: var(--admin-touch);
+  white-space: nowrap;
+}
+
+.admin-tab-first {
+  flex: none;
+  justify-content: center;
+  min-width: 84px;
+  padding: 0 var(--s20);
+  color: var(--admin-secondary);
+  font-size: var(--font-16);
+}
+
+.admin-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding-left: var(--s16);
+}
+
+.admin-tab-select {
+  gap: var(--s8);
+  max-width: 300px;
+  color: var(--admin-text);
+  font-size: var(--font-15);
+}
+
+.admin-tab-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s8);
+  font-size: var(--font-12);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-tab-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--admin-touch);
+  height: var(--admin-touch);
+  border-radius: var(--admin-radius-control);
+  color: var(--admin-secondary);
+  font-size: var(--font-22);
+  line-height: 1;
+}
+
+/* 고른 탭은 굵고 밑줄 */
+.admin-tab-first.on, .admin-tab.on {
+  box-shadow: inset 0 calc(-1 * var(--strong-stroke)) var(--admin-status-running-fg);
+}
+
+.admin-tab-first.on {
+  color: var(--admin-status-running-fg);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-tab.on .admin-tab-name {
+  color: var(--admin-status-running-fg);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-tab-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.admin-message, .admin-empty, .admin-placeholder {
+  padding: var(--s32);
+  color: var(--admin-secondary);
+}
+
+/* 넣기 탭 */
+.admin-import {
+  padding: var(--s28) var(--s32) var(--s36);
+}
+
+.admin-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s16);
+  margin-bottom: var(--s20);
+}
+
+.admin-heading h1 {
+  color: var(--admin-ink);
+  font-size: var(--font-26);
+  font-weight: var(--admin-weight-bold);
+  line-height: var(--admin-line-36);
+}
+
+.admin-count {
+  margin-left: var(--s4);
+  color: var(--admin-secondary);
+  font-size: var(--font-20);
+  font-weight: var(--admin-weight-body);
+}
+
+.admin-subheading {
+  margin: var(--s28) 0 var(--s16);
+  color: var(--admin-ink);
+  font-size: var(--font-18);
+  font-weight: var(--admin-weight-bold);
+  line-height: var(--admin-line-28);
+}
+
+.admin-subheading .admin-count {
+  font-size: var(--font-16);
+}
+
+.admin-primary, .admin-run {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s8);
+  min-height: var(--admin-touch);
+  padding: 0 var(--s20);
+  border-radius: var(--admin-radius-control);
+  background: var(--admin-primary);
+  color: var(--paper);
+  font-size: var(--font-16);
+  font-weight: var(--admin-weight-bold);
+  white-space: nowrap;
+}
+
+.admin-primary span {
+  font-size: var(--font-20);
+  font-weight: var(--admin-weight-body);
+  line-height: 1;
+}
+
+.admin-button, .admin-run.again {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--admin-touch);
+  padding: 0 var(--s18);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: var(--paper);
+  color: var(--admin-ink);
+  font-size: var(--font-15);
+  font-weight: var(--admin-weight-medium);
+  white-space: nowrap;
+}
+
+.admin-page button:disabled {
+  opacity: 0.5;
+}
+
+/* 넣기 목록 */
+.admin-table-scroll {
+  overflow-x: auto;
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-panel);
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--font-16);
+  white-space: nowrap;
+}
+
+.admin-table th, .admin-table td {
+  padding: 0 var(--s12);
+  text-align: left;
+  font-weight: var(--admin-weight-body);
+}
+
+.admin-table thead th {
+  height: var(--admin-touch);
+  background: var(--admin-surface-muted);
+  border-bottom: var(--stroke) solid var(--admin-border);
+  color: var(--admin-secondary);
+  font-size: var(--font-13);
+}
+
+.admin-table tbody tr {
+  height: var(--admin-entry-height);
+  cursor: pointer;
+}
+
+.admin-table tbody th, .admin-table tbody td {
+  border-bottom: var(--stroke) solid var(--admin-divider);
+  background: var(--paper);
+}
+
+.admin-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.admin-table .col-id {
+  width: var(--admin-id-width);
+  padding-left: var(--s22);
+  color: var(--admin-secondary);
+  font-size: var(--font-15);
+}
+
+.admin-table .col-mode, .admin-table .col-words { text-align: center; }
+.admin-table .col-started, .admin-table .col-elapsed, .admin-table .col-tokens { text-align: right; }
+.admin-table .col-tokens { padding-right: var(--s22); }
+
+.admin-table tbody .col-mode, .admin-table tbody .col-words, .admin-table tbody .col-started,
+.admin-table tbody .col-elapsed, .admin-table tbody .col-tokens, .admin-table tbody .col-format {
+  color: var(--admin-text);
+}
+
+.admin-table tbody td:is(.col-words, .col-started, .col-elapsed, .col-tokens) {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-note-button {
+  display: flex;
+  align-items: center;
+  min-height: var(--admin-touch);
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--admin-ink);
+  font-size: var(--font-17);
+  font-weight: var(--admin-weight-bold);
+  text-overflow: ellipsis;
+}
+
+.admin-table tr.is-running > * {
+  background: var(--admin-status-running-bg);
+}
+
+.admin-table tr.is-running .col-id, .admin-table tr.is-running .admin-note-button {
+  color: var(--admin-status-running-fg);
+}
+
+.admin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s6);
+  max-width: 280px;
+  height: var(--s28);
+  padding: 0 var(--s10);
+  border-radius: var(--s14);
+  font-size: var(--font-13);
+  font-weight: var(--admin-weight-bold);
+  line-height: var(--admin-line-16);
+}
+
+.admin-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-pill.tone-running { background: var(--admin-item-bg); }
+.admin-pill.tone-waiting { background: var(--admin-status-waiting-bg); }
+.admin-pill.tone-done { background: var(--admin-status-done-bg); }
+.admin-pill.tone-error { background: var(--admin-error-bg); }
+.admin-pill.tone-canceled { background: var(--admin-divider); }
+
+.admin-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s16);
+  margin-top: var(--s24);
+  color: var(--admin-secondary);
+  font-size: var(--font-14);
+}
+
+/* 새로 넣기 */
+.admin-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s16);
+  padding: var(--s20) var(--s24) var(--s20);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-panel);
+  background: var(--admin-surface-muted);
+}
+
+.admin-paths, .admin-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s10);
+}
+
+.admin-segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--admin-touch);
+  padding: 0 var(--s20);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--admin-ink);
+  font-size: var(--font-16);
+  font-weight: var(--admin-weight-medium);
+  cursor: pointer;
+}
+
+.admin-segment.on {
+  border-color: var(--admin-ink);
+  background: var(--admin-ink);
+  color: var(--paper);
+}
+
+/* 파일 고르기 단추 안의 입력. 보이지 않지만 키보드로 고를 수 있다 */
+.admin-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.admin-hint {
+  color: var(--admin-secondary);
+  font-size: var(--font-14);
+}
+
+.admin-error-text {
+  color: var(--admin-status-error-fg);
+  font-size: var(--font-14);
+}
+
+.admin-note-input, .admin-file-box {
+  width: 100%;
+  height: var(--admin-input-height);
+  padding: var(--s16) var(--s20);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: var(--paper);
+  color: var(--admin-ink);
+  font-size: var(--font-16);
+  line-height: var(--admin-line-32);
+}
+
+.admin-note-input {
+  resize: vertical;
+  font-family: var(--font-ja);
+}
+
+.admin-note-input::placeholder {
+  color: var(--admin-secondary);
+  font-family: var(--font-ui);
+}
+
+.admin-note-input:focus {
+  outline: var(--strong-stroke) solid var(--admin-primary);
+  outline-offset: -1px;
+}
+
+.admin-file-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s4);
+}
+
+.admin-file-name {
+  color: var(--admin-ink);
+  font-weight: var(--admin-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.admin-mode-label {
+  margin-right: var(--s2);
+  color: var(--admin-ink);
+  font-size: var(--font-15);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-modes {
+  display: flex;
+  gap: var(--s10);
+}
+
+.admin-mode {
+  min-width: 60px;
+  min-height: var(--admin-touch);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--admin-ink);
+  font-size: var(--font-16);
+  text-align: center;
+}
+
+.admin-mode.on {
+  border-color: var(--admin-ink);
+  background: var(--admin-ink);
+  color: var(--paper);
+}
+
+.admin-page .admin-mode:disabled:not(.blocked) {
+  opacity: 1;
+  border-color: var(--admin-disabled-bg);
+  background: var(--admin-disabled-bg);
+  color: var(--admin-inactive);
+}
+
+/* B를 고른 채로 쓸 수 없게 됐다. 조용히 바꾸지 않고 빨간 테두리로 다시 고르게 한다 */
+.admin-page .admin-mode.blocked {
+  opacity: 1;
+  border-color: var(--admin-status-error-fg);
+  background: var(--admin-error-bg);
+  color: var(--admin-status-error-fg);
+}
+
+.admin-run {
+  margin-left: auto;
+}
+
+.admin-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s16);
+  padding: var(--s20);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: var(--paper);
+}
+
+.admin-ask-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+}
+
+.admin-ask-title {
+  color: var(--admin-ink);
+  font-size: var(--font-18);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-ask-note {
+  color: var(--admin-secondary);
+  font-size: var(--font-13);
+}
+
+.admin-ask-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s10);
+}
+
+.admin-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s16);
+  min-width: 190px;
+  min-height: 52px;
+  padding: 0 var(--s16);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: var(--paper);
+}
+
+.admin-choice-name {
+  color: var(--admin-ink);
+  font-size: var(--font-16);
+  font-weight: var(--admin-weight-bold);
+}
+
+.admin-choice-chance {
+  color: var(--admin-secondary);
+  font-size: var(--font-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-choice[aria-busy="true"] {
+  border-color: var(--admin-primary);
+}
+
+.admin-reject {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s14);
+  padding: var(--s16) var(--s18);
+  border-radius: var(--admin-radius-control);
+  background: var(--admin-error-bg);
+  color: var(--admin-status-error-fg);
+  font-size: var(--font-17);
+  font-weight: var(--admin-weight-medium);
+}
+
+.admin-reject-tag {
+  padding: var(--s4) var(--s10);
+  border-radius: var(--admin-radius-tag);
+  background: var(--admin-status-error-fg);
+  color: var(--paper);
+  font-size: var(--font-13);
+  font-weight: var(--admin-weight-bold);
+}
+
+/* 대기 탭 */
+.admin-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s16);
+  min-height: 100%;
+  padding: var(--s32) var(--s32) 120px;
+  text-align: center;
+}
+
+.admin-waiting-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s14);
+  color: var(--admin-ink);
+  font-size: var(--font-26);
+  font-weight: var(--admin-weight-bold);
+  line-height: var(--admin-line-36);
+}
+
+.admin-waiting-title .admin-dot {
+  width: 10px;
+  height: 10px;
+}
+
+.admin-waiting-title.tone-waiting .admin-dot { color: var(--admin-status-waiting-fg); }
+.admin-waiting-title.tone-canceled .admin-dot { color: var(--admin-secondary); }
+
+.admin-waiting-note {
+  margin-top: calc(-1 * var(--s8));
+  color: var(--admin-secondary);
+  font-size: var(--font-16);
+}
+
+/* 좁은 화면(600 미만): 항목 목록은 맨 위 알약 줄, 표는 가로로 스크롤하고 번호·노트 열은 왼쪽에 붙는다 */
+@media (max-width: 599.98px) {
+  .admin-bar {
+    height: 52px;
+    padding: 0 var(--s16) 0 var(--s4);
+  }
+
+  .admin-bar-title {
+    margin-left: var(--s4);
+    padding-left: var(--s14);
+    font-size: var(--font-17);
+  }
+
+  .admin-main {
+    flex-direction: column;
+  }
+
+  .admin-items {
+    width: auto;
+    padding: var(--s8) var(--s16);
+    border-right: 0;
+    border-bottom: var(--stroke) solid var(--admin-border);
+  }
+
+  .admin-item {
+    display: inline-flex;
+    border-radius: 22px;
+    color: var(--admin-status-running-fg);
+  }
+
+  .admin-item .admin-dot {
+    display: none;
+  }
+
+  .admin-tabs {
+    padding: 0 var(--s8);
+  }
+
+  .admin-import {
+    padding: var(--s16) 0 var(--s24);
+  }
+
+  .admin-heading, .admin-subheading, .admin-new, .admin-foot, .admin-import > .admin-empty {
+    margin-left: var(--s16);
+    margin-right: var(--s16);
+  }
+
+  .admin-heading h1 {
+    font-size: var(--font-20);
+  }
+
+  .admin-count {
+    font-size: var(--font-17);
+  }
+
+  .admin-new {
+    padding: var(--s16);
+  }
+
+  .admin-run {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .admin-choice {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .admin-ask-choices {
+    width: 100%;
+  }
+
+  .admin-table-scroll {
+    border-width: var(--stroke) 0;
+    border-radius: 0;
+  }
+
+  .admin-table {
+    font-size: var(--font-15);
+  }
+
+  .admin-table tbody tr {
+    height: var(--admin-mobile-entry-height);
+  }
+
+  .admin-table .col-id {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: var(--admin-id-width);
+    min-width: var(--admin-id-width);
+    max-width: var(--admin-id-width);
+    padding: 0 0 0 var(--s12);
+    font-size: var(--font-12);
+  }
+
+  .admin-table .col-note {
+    position: sticky;
+    left: var(--admin-id-width);
+    z-index: 1;
+    width: calc(var(--admin-sticky-width) - var(--admin-id-width));
+    min-width: calc(var(--admin-sticky-width) - var(--admin-id-width));
+    max-width: calc(var(--admin-sticky-width) - var(--admin-id-width));
+    padding-left: var(--s4);
+    border-right: var(--stroke) solid var(--admin-border);
+  }
+
+  .admin-note-button {
+    max-width: calc(var(--admin-sticky-width) - var(--admin-id-width) - var(--s16));
+    font-size: var(--font-15);
+  }
+
+  .admin-table td.col-status {
+    padding-left: var(--s20);
+  }
+
+  .admin-table thead th:is(.col-status) {
+    padding-left: var(--s20);
+  }
+
+  .admin-foot {
+    font-size: var(--font-13);
+  }
+}
