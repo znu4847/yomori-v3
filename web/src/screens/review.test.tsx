@@ -88,6 +88,20 @@ describe("확인 목록", () => {
     expect(html.match(/<span>고침<\/span>/g)).toHaveLength(3);
   });
 
+  it("한자 뜻의 다른 후보는 지금 뜻 → 새 뜻과 근거로 보인다", () => {
+    const other = fix(11, "뜻", {
+      kind: "kanji", word: null, kanji: { char: "雪" }, found_by: "코드", current: "눈 설", suggestion: "흰 설",
+      reason: "카드의 뜻이 지금 뜻과 다르다: 흰 설. 한자 사전의 한국어 음: 설",
+    });
+    const html = render(<ReviewList compact={false} visible canOpen={hasDetail} />,
+      (client) => client.setQueryData(fixListKey, { items: [other] }));
+    expect(html).toContain('<span class="fix-surface">雪</span>');
+    expect(html).toContain('<span class="fix-field">뜻</span><span class="fix-current">눈 설</span>'
+      + '<span class="fix-arrow" aria-hidden="true">→</span>');
+    expect(html).toContain('value="흰 설"');
+    expect(html).toContain("한자 사전의 한국어 음: 설");
+  });
+
   it("없을 때와 좁아졌을 때", () => {
     const empty = render(<ReviewList compact visible canOpen={hasDetail} />,
       (client) => client.setQueryData(fixListKey, { items: [] }));

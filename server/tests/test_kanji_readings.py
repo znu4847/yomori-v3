@@ -242,7 +242,7 @@ def test_does_not_apply_when_turned_off(session, task, off):
 
 # 카드가 들어오면
 
-def test_card_readings_replace_the_agent_ones(session, notes):
+def test_card_readings_join_the_agent_ones(session, notes):
     write(notes, "어휘/몸.md", "叩く たたく 두드리다\n")
     run_import(session, get_settings())
     knock = session.scalar(select(Kanji).where(Kanji.char == "叩"))
@@ -257,9 +257,11 @@ def test_card_readings_replace_the_agent_ones(session, notes):
 
     write(notes, "0001.md", "## 叩 두드릴 고\n0001\n### 훈독\n叩く たたく 두드리다\n### 음\nこう\n### 훈\n叩く たたく\n")
     report = run_import(session, get_settings())
-    # 카드에도 있는 것은 카드의 것이 되고, 카드에 없는 에이전트의 것은 지운다. 내가 고친 것은 남긴다. 두 번 들지 않는다.
+    # 카드에도 있는 것은 카드의 것이 된다. 카드에 없는 에이전트의 것도 지우지 않는다(명세 "v3 워크플로" 4, 2026-12-13).
+    # 내가 고친 것은 남겼다고 알린다. 두 번 들지 않는다.
     assert readings(session, "叩") == [
         ("음", "こう", "", "옮겨 적음", False),
+        ("훈", "すぎ", "叩", "에이전트", False),
         ("훈", "たたく", "叩く", "옮겨 적음", False),
         ("훈", "はたく", "叩く", "에이전트", True),
     ]
