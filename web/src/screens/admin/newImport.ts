@@ -67,7 +67,8 @@ export type FormAction =
   | { type: "queued" }
   | { type: "ask"; draft: string; probabilities: Probabilities | null }
   | { type: "choose"; format: NoteFormat }
-  | { type: "chooseFailed"; message: string }
+  // noB: B로는 그 형식을 넣을 수 없다고 서버가 답했다(mode_not_allowed). 물음은 그대로 두고 방식을 다시 고르게 한다
+  | { type: "chooseFailed"; message: string; noB?: boolean }
   | { type: "reject"; message: string }
   | { type: "failed"; code: string; message: string };
 
@@ -81,10 +82,13 @@ export function formReducer(form: Form, action: FormAction): Form {
     case "toggle":
       return { ...form, open: action.open };
     case "path":
+      if (inputLocked(form)) return form;
       return form.path === action.path ? form : fresh({ ...form, path: action.path });
     case "text":
+      if (inputLocked(form)) return form;
       return fresh({ ...form, text: action.text });
     case "file":
+      if (inputLocked(form)) return form;
       return fresh({ ...form, path: "file", file: action.file, checking: action.file !== null, fileProblem: null });
     case "fileChecked":
       return action.file === form.file ? { ...form, checking: false, fileProblem: action.problem } : form;
@@ -107,9 +111,10 @@ export function formReducer(form: Form, action: FormAction): Form {
       return { ...form, phase: { ...phase, choosing: action.format, error: null } };
     }
     case "chooseFailed":
-      return form.phase.kind === "ask"
-        ? { ...form, phase: { ...form.phase, choosing: null, error: action.message } }
-        : form;
+      if (form.phase.kind !== "ask") return form;
+      return action.noB
+        ? { ...form, noB: true, phase: { ...form.phase, choosing: null, error: null } }
+        : { ...form, phase: { ...form.phase, choosing: null, error: action.message } };
     case "reject":
       return { ...form, phase: { kind: "reject", message: action.message } };
     case "failed":
@@ -126,6 +131,11 @@ export function noteInput(form: Form): NoteInput | null {
 }
 
 export const modeBlocked = (form: Form) => form.mode === "B" && form.noB;
+
+// 보내거나 형식을 등록하는 동안에는 넣을 것을 바꾸지 못한다. 바꾸면 앞의 답이 새 입력에 붙는다
+export function inputLocked(form: Form): boolean {
+  return form.phase.kind === "sending" || (form.phase.kind === "ask" && form.phase.choosing !== null);
+}
 
 export function canRun(form: Form): boolean {
   return noteInput(form) !== null && !modeBlocked(form)

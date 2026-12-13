@@ -12,7 +12,7 @@ import {
 } from "./importList";
 import type { ColumnKey } from "./importList";
 import {
-  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, isRejection, MODES, modeBlocked, noteInput, probabilityText,
+  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, inputLocked, isRejection, MODES, modeBlocked, noteInput, probabilityText,
   willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
@@ -81,10 +81,11 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
   onChoose: (format: NoteFormat) => void;
 }) {
   const { phase } = form;
+  const locked = inputLocked(form);
   return <div className="admin-new">
     <div className="admin-paths">
-      <label className={"admin-segment" + (form.path === "file" ? " on" : "")}>
-        <input type="file" className="admin-file-input" accept=".md,.txt,text/markdown,text/plain"
+      <label className={"admin-segment" + (form.path === "file" ? " on" : "")} aria-disabled={locked || undefined}>
+        <input type="file" className="admin-file-input" disabled={locked} accept=".md,.txt,text/markdown,text/plain"
           onClick={() => dispatch({ type: "path", path: "file" })}
           onChange={(event) => {
             const file = event.target.files?.[0] ?? null;
@@ -93,12 +94,12 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
           }} />
         파일 고르기
       </label>
-      <button type="button" className={"admin-segment" + (form.path === "paste" ? " on" : "")}
+      <button type="button" className={"admin-segment" + (form.path === "paste" ? " on" : "")} disabled={locked}
         aria-pressed={form.path === "paste"} onClick={() => dispatch({ type: "path", path: "paste" })}>글 붙여넣기</button>
       <span className="admin-hint">{FILE_HINT}</span>
     </div>
     {form.path === "paste"
-      ? <textarea className="admin-note-input" lang="ja" aria-label="붙여넣을 글" value={form.text}
+      ? <textarea className="admin-note-input" lang="ja" aria-label="붙여넣을 글" value={form.text} readOnly={locked}
           placeholder="일본어 학습 노트를 붙여넣으세요." onChange={(event) => dispatch({ type: "text", text: event.target.value })} />
       : <div className="admin-file-box">
           {form.file
@@ -167,8 +168,8 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
       dispatch({ type: "queued" });
       await queued(result.id);
     } catch (error) {
-      if (error instanceof ApiError && error.code === "mode_not_allowed") dispatch({ type: "failed", code: error.code, message: error.message });
-      else dispatch({ type: "chooseFailed", message: messageOf(error) });
+      const noB = error instanceof ApiError && error.code === "mode_not_allowed";
+      dispatch({ type: "chooseFailed", message: messageOf(error), noB });
     } finally {
       busy = false;
     }

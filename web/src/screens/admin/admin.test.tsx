@@ -377,6 +377,29 @@ describe("새로 넣기: 서버의 판별", () => {
     expect(html).toContain("우유\n달걀");
   });
 
+  it("보내거나 등록하는 동안에는 넣을 것을 바꾸지 못한다(앞의 답이 새 입력에 붙지 않게)", () => {
+    const sending = apply(pasted("とっくに"), { type: "send" });
+    expect(apply(sending, { type: "text", text: "急きょ" }).text).toBe("とっくに");
+    expect(apply(sending, { type: "file", file: new File(["x"], "a.md") }).file).toBeNull();
+    expect(apply(sending, { type: "path", path: "file" }).path).toBe("paste");
+    const html = render(<NewImportPanel form={sending} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html).toContain("readOnly");
+    const choosing = apply(pasted("とっくに"), { type: "ask", draft: "d1", probabilities: null }, { type: "choose", format: "vocab" });
+    expect(apply(choosing, { type: "text", text: "急きょ" }).text).toBe("とっくに");
+    // 묻기만 하는 동안에는 바꿀 수 있고, 바꾸면 물음은 버린다
+    const asking = apply(pasted("とっくに"), { type: "ask", draft: "d1", probabilities: null });
+    expect(apply(asking, { type: "text", text: "急きょ" }).phase).toEqual({ kind: "idle" });
+  });
+
+  it("형식을 등록할 때 서버가 B를 거절하면 물음을 두고 방식을 다시 고르게 한다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(400, { code: "mode_not_allowed", message: "B는 한자 카드에만" })));
+    const it = sender(apply(pasted(), { type: "mode", mode: "B" }, { type: "ask", draft: "d9", probabilities: null }));
+    await it.run.choose("kanji_card");
+    expect(it.opened).toEqual([]);
+    expect(it.form().noB).toBe(true);
+    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d9", choosing: null });
+  });
+
   it("no_items도 거절이고, 다른 오류는 서버의 글을 보인다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(422, { code: "no_items", message: "넣을 항목이 없다." })));
     const it = sender(pasted());
