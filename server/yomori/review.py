@@ -22,6 +22,7 @@ MEANING_UNSURE = "뜻을 에이전트가 확신하지 못했다"
 NO_TITLE_MEANING = "제목에 뜻이 없다"
 NO_GLOSS = "뜻이 없다"
 DICTIONARY_READING = "사전의 읽기: "
+OTHER_MEANING = "카드의 뜻이 지금 뜻과 다르다: "
 
 Target = Word | Kanji | GrammarItem | GrammarNote
 TARGET_COLUMNS = {
@@ -147,6 +148,38 @@ def suspect(
     return fix
 
 
+def propose_meaning(session: Session, kanji: Kanji, meaning: str, korean: list[str] | None) -> Fix | None:
+    """한자의 뜻이 지금 뜻과 다르게 들어왔다. 지금 뜻은 두고 고칠 후보로 올린다. 올리지 않았으면 None이다.
+
+    명세 "v3 워크플로" 4(2026-12-13): 바꿔야 하거나 불확실하면 지금 값을 두고 지금 뜻, 새 뜻, 근거, 제안을 올려
+    내가 정한다. 근거는 한자 사전의 한국어 음(`korean`, 사전에 없으면 None)이다. 새 뜻이 적절한지는 아직 가리지 않는다.
+    - 내가 고친 한자(`edited`)에는 올리지 않는다. 넣는 쪽이 "남겼다"로 알린다.
+    - 같은 (한자, 새 뜻) 후보가 이미 있으면 닫힌 것이라도 다시 올리지 않는다. 같은 자료를 다시 넣어도 그대로다.
+    """
+    if kanji.edited:
+        return None
+    meaning = " ".join(meaning.split())
+    current = kanji.meaning or ""
+    if not meaning or meaning == " ".join(current.split()):
+        return None
+    if any(fix.field == "뜻" and fix.suggestion == meaning for fix in fixes_of(session, kanji)):
+        return None
+    if korean is None:
+        basis = "한자 사전에 없는 글자다"
+    elif korean:
+        basis = f"한자 사전의 한국어 음: {', '.join(korean)}"
+    else:
+        basis = "한자 사전에 한국어 음이 없다"
+    fix = Fix(
+        kanji=kanji, field="뜻", current=current, suggestion=meaning,
+        reason=f"{OTHER_MEANING}{meaning}. {basis}", note=f"{OTHER_MEANING}{meaning}",
+        found_by="코드", status=OPEN,
+    )
+    session.add(fix)
+    sync_review(session, kanji)
+    return fix
+
+
 def flag(target: Target, note: str) -> Fix | None:
     """칸을 가리지 않는 의심을 올린다. 에이전트가 확신하지 못했다는 알림 같은 것이다.
 
@@ -162,6 +195,30 @@ def drop_open(session: Session, target: Target, *, found_by: str | None = None, 
         if (found_by is None or fix.found_by == found_by) and (field is None or fix.field == field):
             session.delete(fix)
     sync_review(session, target, keep_note=False)
+
+
+def drop_reason(session: Session, target: Target, field: str, reason: str) -> None:
+    """그 칸에 그 이유로 올린 열린 후보를 지운다. 의심한 까닭이 사라졌을 때 쓴다. 닫힌 것은 남는다."""
+    stale = [fix for fix in fixes_of(session, target, only_open=True) if fix.field == field and fix.reason == reason]
+    for fix in stale:
+        session.delete(fix)
+    if stale:
+        sync_review(session, target)
+
+
+def drop_other_meanings(session: Session, kanji: Kanji, keep: str | None) -> None:
+    """카드가 더는 적지 않은 새 뜻의 열린 후보를 지운다. `keep`은 카드가 지금 적은 다른 뜻이다(없으면 None).
+
+    카드의 뜻이 지금 뜻과 같아졌거나 또 다른 뜻으로 바뀌면 앞의 후보는 근거가 없다. 내가 닫은 것은 남는다.
+    """
+    stale = [
+        fix for fix in fixes_of(session, kanji, only_open=True)
+        if fix.field == "뜻" and fix.reason.startswith(OTHER_MEANING) and fix.suggestion != keep
+    ]
+    for fix in stale:
+        session.delete(fix)
+    if stale:
+        sync_review(session, kanji)
 
 
 def confirm(session: Session, fix: Fix) -> None:

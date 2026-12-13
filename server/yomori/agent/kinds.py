@@ -216,14 +216,19 @@ def apply_kanji_meaning(session: Session, task: Task, output: Any) -> None:
     filled: list[str] = []
     for answer in output["meanings"]:
         kanji = found.get(answer["char"])
-        # 그 사이에 카드가 들어와 등록이 된 한자와 내가 고친 한자에는 넣지 않는다.
-        if kanji is None or kanji.status != "임시":
+        if kanji is None:
             continue
-        # 내가 뜻을 고친 임시 한자도 음훈은 채운다.
-        filled.append(kanji.char)
-        if kanji.edited:
+        # 단어에서 생긴 한자에는 뜻을 넣은 뒤에 음훈도 채운다. 내가 뜻을 고친 한자도 음훈은 채운다.
+        # 카드가 들어와 등록이 된 한자는 카드의 음훈이 있다.
+        if kanji.status == "임시":
+            filled.append(kanji.char)
+        # 저장하기 직전에 지금 값을 다시 본다. 답이 늦게 오는 사이에 카드나 내가 뜻을 넣었으면 그대로 둔다.
+        # 명세 "v3 워크플로" 4(2026-12-13): 빈칸만 에이전트가 채운다.
+        if kanji.edited or (kanji.meaning or "").strip():
             continue
         kanji.meaning = " ".join(answer["meaning"].split())
+        # 카드의 제목에 뜻이 없다는 후보는 빈칸을 채웠으니 닫는다. 빈 뜻을 채우는 것은 에이전트의 몫이다.
+        review.drop_reason(session, kanji, "뜻", review.NO_TITLE_MEANING)
         if answer["unsure"]:
             review.suspect(session, kanji, "뜻", review.MEANING_UNSURE, found_by="에이전트")
     # 뜻이 생긴 임시 한자에 이어서 음훈을 올린다. 설정이 꺼져 있으면 올리지 않는다(35).

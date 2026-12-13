@@ -181,8 +181,9 @@ def test_changed_card_preserves_edits_and_removed_words(session, notes):
     assert session.get(Word, gone.word_id) is not None and second.report["gone"] == [
         {"kanji": "明", "word": "明かり あかり"},
     ]
+    # 카드에서 빠진 읽기도 지우지 않는다(명세 "v3 워크플로" 4, 2026-12-13). 남겼다고 알린다.
     assert {(row.kind, row.reading) for row in session.scalars(select(KanjiReading))} == {
-        ("음", "めい"), ("음", "ミン"),
+        ("음", "めい"), ("음", "みょう"), ("음", "ミン"),
     }
     assert [(g.id, g.gloss, g.position) for g in session.scalars(
         select(WordGloss).where(WordGloss.word_id == word.id).order_by(WordGloss.position)

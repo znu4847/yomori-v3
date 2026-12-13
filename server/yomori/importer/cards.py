@@ -9,16 +9,31 @@ from yomori.importer.report import ImportReport
 from yomori.importer.words import ImportedWord, WordKey
 from yomori.kanjidic.lookup import KanjiEntry
 from yomori.models import Kanji, KanjiReading, Word, WordKanji
-from yomori.review import NO_TITLE_MEANING, suspect
+from yomori.review import NO_TITLE_MEANING, drop_other_meanings, suspect
 
 CardPositions = dict[str, dict[WordKey, tuple[str, int]]]
 
 
+def same_meaning(left: str | None, right: str | None) -> bool:
+    return " ".join((left or "").split()) == " ".join((right or "").split())
+
+
 def save_cards(
     session: Session, cards: list[Card], report: ImportReport,
-) -> tuple[dict[str, Kanji], list[Card]]:
+) -> tuple[dict[str, Kanji], list[Card], list[tuple[str, str]]]:
+    """카드를 단어장의 한자에 넣는다. 명세 "v3 워크플로"의 "4. 한자 정보"(2026-12-13).
+
+    단어에 나온 한자는 카드가 없어도 이미 단어장의 한자다. 카드는 더해도 되는 자료라서, 카드에서 왔다는 이유로
+    지금의 뜻을 바꾸지 않는다.
+    - 카드에 뜻이 없으면 지금 뜻을 그대로 둔다. 비어 있으면 에이전트가 채운다(`kanji_meaning`, `blank_meanings`).
+    - 지금 뜻이 비었으면 카드의 뜻을 쓴다. 같으면 그대로다.
+    - 다르면 지금 뜻을 두고 고칠 후보로 올린다. 돌려주는 (한자, 카드의 뜻)이다. 근거(사전)를 붙여 올리는 것은
+      사전을 연 쪽(`save_notes`)이 `review.propose_meaning`으로 한다. 적절한지 에이전트가 가리는 것은 다음 단계다.
+    - 내가 고친 한자(`edited`)는 어떤 경우에도 덮지 않는다.
+    """
     kanji = {row.char: row for row in session.scalars(select(Kanji))}
     changed = []
+    proposals: list[tuple[str, str]] = []
     for card in cards:
         row = kanji.get(card.char)
         if row is None:
@@ -26,6 +41,7 @@ def save_cards(
             session.add(row)
             report.count("kanji", "created")
         elif row.status == "임시":
+            # 등록은 카드가 있다는 표시일 뿐이다. 책의 번호는 카드의 것이다.
             row.status, row.book_id = "등록", card.book_id
             report.promoted_kanji.append(card.char)
             report.count("kanji", "updated")
@@ -35,19 +51,39 @@ def save_cards(
         else:
             report.count("kanji", "updated")
 
-        if not row.edited:
-            row.book_id, row.meaning = card.book_id, card.meaning
-            if card.meaning is None and suspect(session, row, "뜻", NO_TITLE_MEANING, found_by="코드", current=""):
-                report.needs_review.append({"kind": "kanji", "label": card.char, "note": row.review_note})
-        elif card.char in report.promoted_kanji or (row.book_id, row.meaning) != (card.book_id, card.meaning):
-            report.keep("kanji", card.char, f"카드: {card.book_id} {card.meaning or ''}".rstrip())
+        if row.edited:
+            if card.char in report.promoted_kanji or (row.book_id, row.meaning) != (card.book_id, card.meaning):
+                report.keep("kanji", card.char, f"카드: {card.book_id} {card.meaning or ''}".rstrip())
+        else:
+            row.book_id = card.book_id
+            if not (row.meaning or "").strip():
+                row.meaning = card.meaning
+                if card.meaning is None and suspect(
+                    session, row, "뜻", NO_TITLE_MEANING, found_by="코드", current="",
+                ):
+                    report.needs_review.append({"kind": "kanji", "label": card.char, "note": row.review_note})
+            elif card.meaning is not None and not same_meaning(row.meaning, card.meaning):
+                proposals.append((card.char, " ".join(card.meaning.split())))
+            if row.id is not None:
+                # 카드가 더는 적지 않은 새 뜻의 후보는 지운다. 카드에 뜻이 없으면 앞의 후보는 그대로 둔다.
+                if card.meaning is not None:
+                    other = None if same_meaning(row.meaning, card.meaning) else " ".join(card.meaning.split())
+                    drop_other_meanings(session, row, other)
         row.source_hash = card.source_hash
         changed.append(card)
 
     if changed:
         session.flush()
         sync_readings(session, kanji, changed, report)
-    return kanji, changed
+    return kanji, changed, proposals
+
+
+def blank_meanings(kanji: dict[str, Kanji], cards: list[Card]) -> list[str]:
+    """바뀐 카드의 한자 가운데 뜻이 빈 것. 카드에도 뜻이 없으면 에이전트가 채운다(`kanji_meaning`)."""
+    return list(dict.fromkeys(
+        card.char for card in cards
+        if not (kanji[card.char].meaning or "").strip() and not kanji[card.char].edited
+    ))
 
 
 def sync_readings(session: Session, kanji: dict[str, Kanji], cards: list[Card], report: ImportReport) -> None:
@@ -69,11 +105,11 @@ def sync_readings(session: Session, kanji: dict[str, Kanji], cards: list[Card], 
                 if row.written_by != "옮겨 적음" and not row.edited:
                     row.written_by = "옮겨 적음"
                 continue
-            if row.edited:
+            # 카드에 없는 읽기는 지우지 않는다(명세 "v3 워크플로" 4, 2026-12-13). 사전과 에이전트가 채운 것은
+            # 카드를 보탠 뒤에도 그대로 둔다. 카드에 있다가 빠진 읽기와 내가 고친 읽기는 남겼다고 알린다.
+            if row.written_by == "옮겨 적음" or row.edited:
                 label = " ".join(part for part in (card.char, row.kind, row.surface, row.reading) if part)
                 report.keep("kanji_reading", label, "카드에서 빠진 읽기를 남겼다")
-            else:
-                session.delete(row)
 
 
 def add_provisional(
@@ -101,7 +137,7 @@ def load_readings(session: Session) -> dict[str, list[Reading]]:
 def reading_candidates(
     kanji: dict[str, Kanji], readings: dict[str, list[Reading]], dictionary: dict[str, KanjiEntry],
 ) -> dict[str, list[Reading]]:
-    # 등록 한자는 카드의 음과 훈만, 임시 한자는 한자 사전의 음과 훈을 후보로 쓴다.
+    # 등록 한자는 단어장에 있는 음과 훈(카드의 것, 카드가 오기 전에 채운 것)을, 임시 한자는 한자 사전의 음과 훈을 후보로 쓴다.
     # 사전의 것은 판별에만 쓰고 단어장에 저장하지 않는다.
     result = dict(readings)
     for char, entry in dictionary.items():

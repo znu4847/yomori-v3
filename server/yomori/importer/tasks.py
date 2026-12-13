@@ -275,7 +275,9 @@ def enqueue_tasks(
     session: Session, run: Run, words: dict[WordKey, Word], changed: list[ImportedWord],
     unknown: list[ImportedWord], reading_changed: set[int], kanji: dict[str, Kanji],
     readings: dict[str, list[Reading]], dictionary: dict[str, KanjiEntry], report: ImportReport,
+    blank: list[str] | None = None,
 ) -> None:
+    """`blank`는 카드가 있어도 뜻이 빈 한자다. 단어에서 생긴 한자(`provisional_kanji`)와 함께 `kanji_meaning`에 올린다."""
     pending: dict[tuple[str, str | int | None], list[Task]] = defaultdict(list)
     changed_ids = {item.word.id for item in changed}
     removed_words: set[int] = set()
@@ -314,7 +316,8 @@ def enqueue_tasks(
         )))
         settled = reading_changed - unresolved
     reading_dropped = settled | {item.word.id for item in unknown}
-    kanji_dropped = {*report.promoted_kanji, *report.provisional_kanji}
+    meaning_chars = list(dict.fromkeys([*report.provisional_kanji, *(blank or [])]))
+    kanji_dropped = {*report.promoted_kanji, *meaning_chars}
 
     # 화면 입력이 올린 작업은 건드리지 않는다. 지우면 그 단어의 단계가 넘어가지 못한다.
     for task in session.scalars(select(Task).where(
@@ -415,9 +418,16 @@ def enqueue_tasks(
             ]}
             queue("merge_glosses", payload, {"word": [word.id]})
 
-    if report.provisional_kanji:
-        examples = meaning_words(session, words, changed, report.provisional_kanji)
-        for chars in batched(report.provisional_kanji, KANJI_MEANING_BATCH):
+    # 받아 갔거나 화면 입력이 올린 뜻 작업이 이미 묻고 있는 한자는 다시 올리지 않는다. 답은 빈칸만 채운다.
+    asking = {
+        char for task in session.scalars(select(Task).where(
+            Task.kind == "kanji_meaning", Task.status.in_(ACTIVE_STATUSES),
+        )) if task not in session.deleted for char in (task.target or {}).get("kanji", [])
+    }
+    meaning_chars = [char for char in meaning_chars if char in report.provisional_kanji or char not in asking]
+    if meaning_chars:
+        examples = meaning_words(session, words, changed, meaning_chars)
+        for chars in batched(meaning_chars, KANJI_MEANING_BATCH):
             rows = [kanji_meaning_row(char, dictionary, examples[char]) for char in chars]
             queue("kanji_meaning", {"kanji": rows}, {"kanji": list(chars)})
 

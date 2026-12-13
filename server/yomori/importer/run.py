@@ -9,8 +9,8 @@ from yomori import values
 from yomori.config import Settings
 from yomori.db import utc_now
 from yomori.importer.cards import (
-    add_provisional, card_positions, link_missing_kanji, load_readings, reading_candidates, save_cards,
-    sync_card_links,
+    add_provisional, blank_meanings, card_positions, link_missing_kanji, load_readings, reading_candidates,
+    save_cards, sync_card_links,
 )
 from yomori.importer.example import enqueue_examples
 from yomori.importer.parse import Notes, exclude_kana_words, read_notes
@@ -22,7 +22,7 @@ from yomori.jmdict.lookup import open_dictionary
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji
 from yomori.models import Kanji, Run, Word
 from yomori.notefix import pending_texts
-from yomori.review import scan_misplaced
+from yomori.review import propose_meaning, scan_misplaced
 
 
 class ImportUnavailable(Exception):
@@ -31,7 +31,7 @@ class ImportUnavailable(Exception):
 
 def save_notes(session: Session, run: Run, notes: Notes, connection: Connection) -> ImportReport:
     report = ImportReport(unreadable=notes.unreadable, fixed=notes.fixed, excluded=notes.excluded)
-    kanji, changed_cards = save_cards(session, notes.cards, report)
+    kanji, changed_cards, proposals = save_cards(session, notes.cards, report)
     groups = collect_words(notes)
     words, changed_words = save_words(session, groups, connection, report)
     add_provisional(session, kanji, changed_words, report)
@@ -41,18 +41,24 @@ def save_notes(session: Session, run: Run, notes: Notes, connection: Connection)
         char for item in changed_words for char in item.word.surface
         if char in kanji and kanji[char].status == "임시"
     }
-    dictionary = lookup_kanji(provisional, connection)
+    # 카드에도 뜻이 없어 빈 한자. 단어에서 생긴 한자처럼 에이전트가 사전을 참고해 채운다.
+    blank = blank_meanings(kanji, changed_cards)
+    dictionary = lookup_kanji({*provisional, *blank, *(char for char, _ in proposals)}, connection)
+    for char, meaning in proposals:
+        entry = dictionary.get(char)
+        if propose_meaning(session, kanji[char], meaning, entry.korean if entry else None):
+            report.needs_review.append({"kind": "kanji", "label": char, "note": kanji[char].review_note})
     positions = card_positions(notes.cards)
     unknown = link_missing_kanji(
         session, changed_words, kanji, reading_candidates(kanji, readings, dictionary), positions,
     )
     reading_changed = sync_card_links(session, changed_cards, kanji, positions, report)
     scan_misplaced(session)
-    if changed_words or reading_changed or report.promoted_kanji:
+    if changed_words or reading_changed or report.promoted_kanji or blank:
         imported_words = {key: words[key] for key in groups}
         enqueue_tasks(
             session, run, imported_words, changed_words, unknown, reading_changed, kanji, readings,
-            dictionary, report,
+            dictionary, report, blank,
         )
     # v3 방식 B의 넣기는 관련어와 예문을 카드의 에이전트(`card_agent`)가 쓴다. 뒤따르는 파이프라인은 올리지 않는다.
     if run.mode == "B":
