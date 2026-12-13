@@ -11,6 +11,7 @@ export type FlowMemory = { scroll: ScrollMemory; open: Set<number>; showAll: boo
 
 export function traceBadge(task: WorkflowTask | undefined, trace: TaskTrace | undefined) {
   const status = trace?.task.status ?? task?.status;
+  if (!status) return null;
   if (status === "done") return <Badge tone="done">완료 로그</Badge>;
   if (status === "failed") return <Badge tone="error">실패</Badge>;
   if (status === "queued") return <Badge tone="waiting">대기</Badge>;
@@ -23,7 +24,7 @@ export function FlowEmpty({ task, trace, loading, failed }: {
   loading: boolean;
   failed: boolean;
 }): ReactNode {
-  if (!task) return <p className="wf-empty">고른 작업이 없습니다.</p>;
+  if (!task) return loading ? null : <p className="wf-empty">고른 작업이 없습니다.</p>;
   if (trace?.events.length) return null;
   if ((trace?.task.status ?? task.status) === "queued") return <p className="wf-empty">아직 시작하지 않은 작업입니다. 시작하면 기록이 여기에 붙습니다.</p>;
   if (failed && !trace) return <p className="wf-empty">기록을 불러오지 못했습니다. 몇 초 뒤에 다시 묻습니다.</p>;
@@ -165,7 +166,7 @@ export function PhoneFlow({ task, trace, loading, failed, memory, onOpenCall }: 
     setShowAll(value);
   };
 
-  return <section className="wf-panel wf-flow wf-flow-phone" aria-label="에이전트 흐름">
+  return <section className="wf-panel wf-flow wf-flow-phone" aria-label="에이전트 흐름" tabIndex={-1}>
     <header className="wf-flow-head">
       <h3>에이전트 흐름</h3>
       {traceBadge(task, trace)}

@@ -94,7 +94,7 @@ export function FlowTable({ task, trace, loading, failed, memory, onCollapse, on
       ? <footer className="wf-band wf-band-final">
         <strong>마지막 답</strong><span className="wf-band-text">{eventText(final)}</span><TimeTokens event={final} inline />
       </footer>
-      : finished
+      : finished && trace
         ? <footer className="wf-band wf-band-muted"><strong>마지막 답</strong><span className="wf-band-text">기록 없음</span></footer>
         : trace && <footer className="wf-band wf-band-live">
           {trace.task.waiting

@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Workflow, WorkflowResult, WorkflowStep } from "../../../api/workflow";
-import { isWorkflowLive, useTaskTrace, useWorkflow, useWorkflowTasks } from "../../../api/workflow";
+import { isTaskFinished, isWorkflowLive, useTaskTrace, useWorkflow, useWorkflowTasks } from "../../../api/workflow";
 import { QueryError } from "../../../parts/Feedback";
 import { CallDialog } from "./CallDialog";
 import { FlowPanel, PhoneFlow } from "./Flow";
@@ -146,7 +146,12 @@ function Summary({ result }: { result: WorkflowResult | null }) {
   </section>;
 }
 
+// 넣기가 바뀌면 고른 작업과 확대, 열린 창을 그 넣기의 것으로 새로 시작한다
 export function WorkflowTab({ runId }: { runId: number }) {
+  return <WorkflowBody key={runId} runId={runId} />;
+}
+
+function WorkflowBody({ runId }: { runId: number }) {
   const layout = useLayout();
   const client = useQueryClient();
   const workflow = useWorkflow(runId);
@@ -165,6 +170,10 @@ export function WorkflowTab({ runId }: { runId: number }) {
   const selectedId = picked ?? auto;
   const selected = items.find((task) => task.id === selectedId);
   const trace = useTaskTrace(selectedId);
+  // 기록은 고른 작업만 묻는다. 보지 않는 사이에 끝난 작업은 작업 목록이 먼저 알 수 있다.
+  const traceData = trace.data && selected && trace.data.task.status === "running" && isTaskFinished(selected.status)
+    ? { ...trace.data, task: { ...trace.data.task, status: selected.status, waiting: false } }
+    : trace.data;
 
   useEffect(() => {
     memory.auto = auto;
@@ -208,7 +217,9 @@ export function WorkflowTab({ runId }: { runId: number }) {
   // 창을 닫으면 초점을 그 호출의 줄로 돌린다
   useEffect(() => {
     if (callSeq !== null || returnTo.current === null) return;
-    const target = root.current?.querySelector<HTMLElement>(`[data-call-seq="${returnTo.current}"]`);
+    // 좁은 화면에서 그 줄이 최근 셋 밖으로 밀렸으면 흐름 칸으로 돌린다
+    const target = root.current?.querySelector<HTMLElement>(`[data-call-seq="${returnTo.current}"]`)
+      ?? root.current?.querySelector<HTMLElement>(".wf-flow-phone");
     returnTo.current = null;
     target?.focus();
   }, [callSeq]);
@@ -219,11 +230,10 @@ export function WorkflowTab({ runId }: { runId: number }) {
   }
   const run = workflow.data;
   const finished = !isWorkflowLive(run.status);
-  const traceData = trace.data;
   const flowProps = {
     task: selected,
     trace: traceData,
-    loading: trace.isPending,
+    loading: trace.isPending || tasks.isPending,
     failed: trace.isError,
   };
   const desktop = layout === "desktop";
@@ -248,7 +258,7 @@ export function WorkflowTab({ runId }: { runId: number }) {
         ? <FlowTable key={selectedId ?? "none"} {...flowProps} memory={tableMemory(memory, selectedId ?? -1)}
           onCollapse={() => setExpand(false)} onOpenCall={openCall} />
         : <div className="wf-body">
-          <TaskList tasks={items} selected={selectedId} onPick={pick} />
+          <TaskList tasks={items} selected={selectedId} loading={tasks.isPending} onPick={pick} />
           <FlowPanel key={selectedId ?? "none"} {...flowProps} memory={flowMemory(memory, selectedId ?? -1)}
             onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} />
         </div>}

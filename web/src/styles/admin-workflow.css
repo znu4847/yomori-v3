@@ -201,6 +201,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
   color: var(--admin-ink);
   font-size: 15px;
   white-space: nowrap;
@@ -360,6 +361,7 @@
 
 .wf-task-list {
   flex: 1;
+  position: relative;
   overflow-y: auto;
 }
 
@@ -1116,6 +1118,22 @@
 }
 
 /* ---- 태블릿 ---- */
+/* 넓은 화면이라도 본문이 좁으면(세로로 든 태블릿 등) 작업 목록을 흐름 위에 둔다 */
+@media (max-width: 899.98px) {
+  .wf-body {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .wf-tasks {
+    max-height: 320px;
+  }
+
+  .wf-body .wf-flow {
+    height: var(--wf-body-height);
+  }
+}
+
 .wf-tablet .wf-head-tablet .wf-title {
   font-size: 26px;
 }
@@ -1280,4 +1298,8 @@
 
 .wf-flow-phone .wf-thinking {
   min-height: 44px;
+}
+
+.wf-flow-phone:focus {
+  outline: none;
 }

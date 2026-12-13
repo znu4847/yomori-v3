@@ -307,6 +307,47 @@ describe("읽던 자리 지키기", () => {
     await settle();
     expect(scroll.scrollTop).toBe(580);
     expect($(".wf-unseen")?.textContent).toBe("새 기록 1개 ↓");
+    // 펼친 것을 접으면 맨 아래로 내려가 새 기록을 보이고 표시를 지운다
+    await click($(".wf-ev-result .wf-fold"));
+    expect(scroll.scrollTop).toBe(600);
+    expect($(".wf-unseen")).toBeNull();
+  });
+});
+
+describe("넣기 바꾸기", () => {
+  it("runId가 바뀌면 고른 작업을 그 넣기의 것으로 새로 고른다", async () => {
+    await mount();
+    await click($('[data-task="32"]'));
+    const other = new FakeServer("running");
+    other.workflow.id = 16;
+    other.tasks = other.tasks.map((task) => ({ ...task, id: task.id + 100 }));
+    other.events.set(SNOW_TASK + 100, other.events.get(SNOW_TASK)!);
+    other.tasks[3].status = "running";
+    vi.stubGlobal("fetch", other.fetch);
+    server = other;
+    await act(async () => root!.render(<QueryClientProvider client={client}><WorkflowTab runId={16} /></QueryClientProvider>));
+    await settle();
+    expect(selected()).toBe(String(SNOW_TASK + 100));
+    expect($(".wf-title")?.textContent).toBe("#16 0364~0370.md");
+  });
+
+  it("고르지 않은 채 확대했다 돌아오면 보던 작업을 고른 것으로 둔다", async () => {
+    await mount();
+    await click(button("흐름 확대"));
+    await click(button("작업 목록 보기"));
+    server.setTask(SNOW_TASK, "done");
+    server.setTask(36, "running");
+    await poll();
+    expect(selected()).toBe(String(SNOW_TASK));
+  });
+
+  it("보지 않는 사이에 끝난 작업은 작업 목록의 상태를 따른다", async () => {
+    await mount();
+    await click($('[data-task="32"]'));
+    server.setTask(SNOW_TASK, "done");
+    await poll();
+    await click($(`[data-task="${SNOW_TASK}"]`));
+    expect($(".wf-flow .wf-badge")?.textContent).toBe("완료 로그");
   });
 });
 
@@ -357,5 +398,11 @@ describe("좁은 화면", () => {
     await click($('.wf-strip-card[data-task="35"]'));
     await click($('.wf-ev-open[data-call-seq="9"]'));
     expect($('[role="dialog"]')?.textContent).toContain("응답 대기");
+    // 창을 연 사이에 기록이 셋 넘게 붙어 그 줄이 최근 셋 밖으로 밀리면 초점은 흐름 칸으로 간다
+    for (const text of ["一", "二", "三"]) server.push(SNOW_TASK, { type: "speech", at: null, tokens: null, text });
+    await tick(2100);
+    await settle();
+    await click(button("닫기"));
+    expect(document.activeElement?.classList.contains("wf-flow-phone")).toBe(true);
   });
 });

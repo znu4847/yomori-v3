@@ -1,4 +1,5 @@
 // 작업 목록. 에이전트를 한 번 부른 작업 하나가 한 줄이다(시안 10·05). 좁은 화면은 한자 단추 한 줄(09).
+import { useEffect, useRef } from "react";
 import type { WorkflowTask } from "../../../api/workflow";
 import { Badge, KanjiBox } from "./parts";
 import { count, DASH, duration, finishedCount, TASK_STATUS, tokensLabel } from "./trace";
@@ -20,19 +21,32 @@ export function TaskStats({ task }: { task: WorkflowTask }) {
   </span>;
 }
 
-export function TaskList({ tasks, selected, onPick }: {
+export function TaskList({ tasks, selected, loading, onPick }: {
   tasks: WorkflowTask[];
   selected: number | null;
+  loading: boolean;
   onPick: (id: number) => void;
 }) {
   const kind = commonKind(tasks);
+  const list = useRef<HTMLUListElement>(null);
+  // 고른 작업이 목록의 보이는 곳 밖이면 목록만 굴려 보인다(페이지는 굴리지 않는다)
+  useEffect(() => {
+    const box = list.current;
+    const row = box?.querySelector<HTMLElement>(`[data-task="${selected}"]`)?.parentElement;
+    if (!box || !row) return;
+    if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) {
+      box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
+    }
+  }, [selected, tasks.length]);
   return <section className="wf-panel wf-tasks" aria-label="작업 목록">
     <header className="wf-tasks-head">
       <h3>작업 목록 <span className="wf-count">{finishedCount(tasks)}/{tasks.length}</span></h3>
       {kind === "card_agent" && <span className="wf-tasks-group">카드별</span>}
     </header>
-    <ul className="wf-task-list">
-      {tasks.length === 0 && <li className="wf-empty">아직 작업이 없습니다.</li>}
+    <ul className="wf-task-list" ref={list}>
+      {loading && <li className="wf-empty">불러오는 중</li>}
+      {!loading && tasks.length === 0 && <li className="wf-empty">아직 작업이 없습니다.</li>}
       {tasks.map((task) => {
         const active = task.id === selected;
         const status = TASK_STATUS[task.status];

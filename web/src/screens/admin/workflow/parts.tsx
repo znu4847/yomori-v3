@@ -85,8 +85,8 @@ export function useFollow(memory: ScrollMemory, total: number, hold: boolean) {
     box.scrollTop = box.scrollHeight;
     setSeen(total);
     memory.seen = total;
-    // 새 기록이 붙을 때만 따라간다
-  }, [total]);
+    // 새 기록이 붙거나, 맨 아래에서 펼친 것을 다 접어 다시 따라갈 수 있게 되면 내려간다
+  }, [total, following]);
 
   const onScroll = () => {
     const box = ref.current;
@@ -112,5 +112,5 @@ export function useFollow(memory: ScrollMemory, total: number, hold: boolean) {
     memory.seen = total;
   };
 
-  return { ref, onScroll, jump, unseen: following ? 0 : Math.max(0, total - seen) };
+  return { ref, onScroll, jump, unseen: Math.max(0, total - seen) };
 }
