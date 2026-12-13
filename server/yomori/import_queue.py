@@ -15,7 +15,7 @@ import logging
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -27,10 +27,11 @@ from yomori.config import Settings, get_settings
 from yomori.db import utc_now
 from yomori.experiment import active_tasks, busy_run, count, ended_at, local_time, models_used, result_queries
 from yomori.importer.parse import UPLOADS
+from yomori.importer.report import ImportReport
 from yomori.importer.run import run_import
 from yomori.importer.tasks import ACTIVE_STATUSES
 from yomori.models import Run, Task
-from yomori.note_format import FOLDERS
+from yomori.note_format import FOLDERS, read_as
 
 log = logging.getLogger(__name__)
 
@@ -92,12 +93,14 @@ def save_draft(text: str, note: str, source: str, mode: str, probabilities: dict
 
 def register(
     session: Session, *, text: str, note: str, source: str, format: str, mode: str, words: int,
-    probabilities: dict[str, float] | None,
+    probabilities: dict[str, float] | None, decided_by: str | None = None, threshold: float | None = None,
 ) -> Run:
     run = Run(
         mode=mode, source=source, note=note, format=format, note_text=text, note_words=words,
         # 시작한 때는 비워 둔다. None을 주면 열의 기본값(지금)이 들어가므로 SQL의 NULL로 준다
-        probabilities=probabilities, queue="queued", queued_at=utc_now(), started_at=null(),
+        probabilities=probabilities, format_decided_by=decided_by, format_threshold=threshold,
+        queue="queued", queued_at=utc_now(),
+        started_at=null(),
     )
     session.add(run)
     session.commit()
@@ -206,6 +209,8 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
             return None
         settings = settings or get_settings()
         try:
+            if end_all_excluded(session, run):
+                return run
             if not settings.notes_dir.is_dir():
                 raise RuntimeError(f"노트 폴더가 없다: {settings.notes_dir}")
             place_note(session, settings.notes_dir, run)
@@ -230,6 +235,28 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
         return run
     finally:
         import_lock.release()
+
+
+# 노트의 단어와 표현이 모두 표기에 한자가 없을 때 남기는 까닭. 명세 "v3 워크플로"의 "1. 읽기"
+ALL_EXCLUDED = "표기에 한자가 든 항목이 없어 후속 작업 없이 끝냈다"
+
+
+def end_all_excluded(session: Session, run: Run) -> bool:
+    """읽은 항목이 모두 표기에 한자가 없으면 노트를 두지도 넣지도 않고 바로 끝낸다(줄은 막지 않는다).
+
+    실행 기록에는 뺀 항목과 까닭을 남긴다. 끝냈으면 True다. 한자 카드는 카드 자체가 남아 해당하지 않는다.
+    """
+    if run.format is None or run.note_text is None:
+        return False
+    reading = read_as(run.format, note_file(run).rsplit("/", 1)[1], run.note_text)
+    if not reading.all_excluded:
+        return False
+    # 형식 오류와 저절로 고친 것도 넣기처럼 남긴다. 뺀 항목과는 따로다
+    report = ImportReport(unreadable=reading.rejected, fixed=reading.fixed, excluded=reading.excluded)
+    run.report = {**asdict(report), "ended": ALL_EXCLUDED}
+    run.finished_at = utc_now()
+    session.commit()
+    return True
 
 
 def recover(session: Session, settings: Settings | None = None) -> None:
@@ -384,6 +411,30 @@ def elapsed(session: Session, run: Run, state: str) -> int | None:
     return max(0, int(((end or utc_now()) - run.started_at).total_seconds()))
 
 
+def excluded(run: Run) -> dict[str, Any] | None:
+    """표기에 한자가 없어 뺀 항목. {count, surfaces, items, kept}. 아직 읽지 않았거나 읽다가 오류가 났으면 None.
+
+    화면에서 넣은 노트는 그 노트의 것만 센다(넣기는 노트 폴더 전체를 읽는다). items는 빼기 전에 읽은 단어 수,
+    kept는 남은 처리 대상의 수다. 노트 폴더의 넣기는 폴더 전체의 것이고, kept는 넣기가 본 단어(표기와 읽기마다 하나),
+    items는 거기에 뺀 수를 더한 것이다. 이 기록을 두기 전의 넣기는 None이다.
+    """
+    report = run.report
+    if not report or report.get("error") or "excluded" not in report:
+        return None
+    entries = report["excluded"] or []
+    if run.source != "folder":
+        file = note_file(run)
+        entries = [entry for entry in entries if entry.get("file") == file]
+    surfaces = [str(entry.get("surface", "")) for entry in entries]
+    if run.source != "folder" and run.note_words is not None:
+        items = run.note_words
+        kept = max(0, items - len(surfaces))
+    else:
+        kept = word_count(run) or 0
+        items = kept + len(surfaces)
+    return {"count": len(surfaces), "surfaces": surfaces, "items": items, "kept": kept}
+
+
 def summary(session: Session, run: Run) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """(목록의 한 줄, 단계들)."""
     state, reason = status(session, run)
@@ -394,6 +445,7 @@ def summary(session: Session, run: Run) -> tuple[dict[str, Any], list[dict[str, 
         "step": current_step(rows) if state == "running" else None,
         "started_at": local_time(run.started_at), "elapsed_s": elapsed(session, run, state),
         "tokens": run.tokens if run.started_at is not None else None, "error": reason,
+        "excluded_count": (found := excluded(run)) and found["count"],
     }
     return item, rows
 
@@ -428,7 +480,10 @@ def workflow(session: Session, run: Run) -> dict[str, Any]:
     head = {key: item[key] for key in (
         "id", "note", "source", "format", "mode", "words", "status", "position", "started_at", "elapsed_s", "tokens", "error",
     )}
+    report = run.report or {}
     return {
         **head, "model": model_of(session, run), "probabilities": run.probabilities,
+        "format_decided_by": run.format_decided_by, "format_threshold": run.format_threshold,
+        "excluded": excluded(run), "ended": report.get("ended") if not report.get("error") else None,
         "steps": rows, "result": result(session, run) if state == "done" else None,
     }

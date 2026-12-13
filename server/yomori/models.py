@@ -3,7 +3,7 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Date, Enum, ForeignKey, Integer, String, Text,
+    JSON, Boolean, CheckConstraint, Date, Enum, Float, ForeignKey, Integer, String, Text,
     UniqueConstraint, event, false, inspect, text,
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
@@ -262,6 +262,11 @@ class Run(Base):
     note_text: Mapped[str | None] = mapped_column(Text)
     note_words: Mapped[int | None]
     probabilities: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # 형식을 누가 정했나. 판별기의 확률이 선을 넘어 서버가 정했으면 "auto", 사람이 골랐으면 "person"이다.
+    # 노트 폴더의 넣기와 이 칸을 두기 전의 넣기는 비어 있다
+    format_decided_by: Mapped[str | None] = mapped_column(choice("format_decided_by", values.FORMAT_DECIDED_BY))
+    # 형식을 정할 때의 선(YOMORI_FORMAT_THRESHOLD). 뒤에 선을 바꿔도 그때의 판단을 보인다. 선이 없었으면 비어 있다
+    format_threshold: Mapped[float | None] = mapped_column(Float)
     # 줄: 상태와 줄에 선 때. 노트 폴더의 넣기는 줄을 거치지 않아 둘 다 비어 있다
     queue: Mapped[str | None] = mapped_column(choice("queue", values.RUN_QUEUE))
     queued_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

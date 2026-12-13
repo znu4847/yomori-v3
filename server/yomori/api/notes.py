@@ -52,16 +52,18 @@ def check_mode(format: str, mode: str) -> None:
 
 def enqueue(
     request: Request, session: Session, *, text: str, note: str, source: str, format: str, mode: str,
-    probabilities: dict[str, float] | None,
+    probabilities: dict[str, float] | None, decided_by: str,
 ) -> Run:
     check_mode(format, mode)
     stored = f"{import_queue.PASTE_NOTE}.md" if source == "paste" else note
     reading = note_format.read_as(format, stored, text)
+    # 읽은 항목은 한자 없는 항목을 빼기 전의 수로 본다. 다 빠지는 노트는 거절하지 않고 넣기를 만든다.
+    # 줄에서 차례가 오면 읽은 뒤 까닭을 남기고 후속 작업 없이 끝난다(`import_queue.start_next`)
     if reading.items == 0:
         raise Refused(422, "no_items", f"{note_format.LABELS[format]}로 읽은 항목이 없다. 형식이 맞는지 본다")
     run = import_queue.register(
         session, text=text, note=note, source=source, format=format, mode=mode, words=reading.words,
-        probabilities=probabilities,
+        probabilities=probabilities, decided_by=decided_by, threshold=get_settings().format_threshold,
     )
     runner = getattr(request.app.state, "import_queue", None)
     if runner is not None:
@@ -205,7 +207,7 @@ async def take_note(request: Request, session: Session, form: Any, limit: int) -
             return JSONResponse({"status": "ask", "draft": draft.id, "probabilities": probabilities})
         run = await run_in_threadpool(
             enqueue, request, session, text=text, note=note, source=source, format=choice, mode=mode,
-            probabilities=probabilities,
+            probabilities=probabilities, decided_by="auto",
         )
     except Refused as exc:
         return exc.response
@@ -237,7 +239,7 @@ def choose_format(
         try:
             run = enqueue(
                 request, session, text=draft.text, note=draft.note, source=draft.source, format=format,
-                mode=mode or draft.mode, probabilities=draft.probabilities,
+                mode=mode or draft.mode, probabilities=draft.probabilities, decided_by="person",
             )
         except Refused as exc:
             return exc.response

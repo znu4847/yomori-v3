@@ -1369,3 +1369,107 @@
   outline: 2px solid var(--admin-status-running-fg);
   outline-offset: 2px;
 }
+
+/* ---- 형식 판별 칩과 한자 없는 항목의 제외(머리) ---- */
+.wf-head-desktop {
+  flex-wrap: wrap;
+}
+
+.wf-format {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.wf-format-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--admin-border);
+  border-radius: 22px;
+  background: var(--admin-surface-muted);
+  color: var(--admin-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: var(--admin-weight-medium);
+  cursor: pointer;
+}
+
+.wf-format-chip.is-static {
+  cursor: default;
+  color: var(--admin-secondary);
+}
+
+.wf-format-chip:focus-visible {
+  outline: 2px solid var(--wf-blue);
+  outline-offset: 2px;
+}
+
+.wf-format-caret {
+  color: var(--admin-secondary);
+}
+
+.wf-format-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  max-width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+}
+
+.wf-format-probs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.wf-format-probs li {
+  display: inline-flex;
+  gap: 6px;
+  color: var(--admin-secondary);
+}
+
+.wf-format-probs li strong {
+  color: var(--admin-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-format-probs li.is-chosen,
+.wf-format-probs li.is-chosen strong {
+  color: var(--wf-blue);
+  font-weight: var(--admin-weight-bold);
+}
+
+.wf .wf-format-decided {
+  color: var(--admin-ink);
+}
+
+.wf .wf-excluded {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: -8px;
+  color: var(--admin-ink);
+  font-weight: var(--admin-weight-medium);
+}
+
+.wf-excluded-list {
+  color: var(--admin-secondary);
+  font-weight: var(--admin-weight-body);
+  overflow-wrap: anywhere;
+}
+
+.wf .wf-ended {
+  padding: 12px 16px;
+  border-radius: var(--admin-radius-control);
+  background: var(--admin-surface-muted);
+  color: var(--admin-ink);
+}

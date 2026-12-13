@@ -22,7 +22,7 @@ from yomori.models import Run, Task
 
 CARD = "## 明 밝을 명\n0001\n### 음독\n説明 せつめい 설명\n### 훈독\n明かり あかり 불빛\n### 음\nめい\n### 훈\n明かり あかり\n"
 CARD_2 = "## 説 말씀 설\n0002\n### 음독\n説明 せつめい 해설\n### 음\nせつ\n"
-VOCAB = "とっくに 벌써\n勘案 かんあん 감안\n"
+VOCAB = "疾っくに とっくに 벌써\n勘案 かんあん 감안\n"
 EXPRESSION = "## 〜にとって\n뜻: ~에게 있어서\n"
 DIARY = "오늘은 비가 왔다.\n점심은 김밥.\n"
 
@@ -299,12 +299,12 @@ def test_uploaded_note_stays_in_the_notes_folder_and_is_not_gone_later(session, 
     write(notes, "0002.md", CARD_2)
     folder = run_import(session, get_settings())
     assert folder.report["gone"] == [] and folder.report["unreadable"] == []
-    # 明 카드와 올린 단어(明かり, とっくに, 勘案)는 그대로다. 説明만 새 카드(説)에도 적혀 바뀐다
+    # 明 카드와 올린 단어(明かり, 疾っくに, 勘案)는 그대로다. 説明만 새 카드(説)에도 적혀 바뀐다
     assert folder.report["counts"]["kanji"] == {"created": 0, "updated": 1, "skipped": 1}
     assert folder.report["counts"]["word"] == {"created": 0, "updated": 1, "skipped": 3}
     read = read_notes(notes)
     assert [card.char for card in read.cards] == ["説", "明"]
-    assert {word.surface for note in read.vocabulary for word in note.words} == {"とっくに", "勘案"}
+    assert {word.surface for note in read.vocabulary for word in note.words} == {"疾っくに", "勘案"}
 
 
 def test_cancel_only_while_waiting(session, client, judged):
@@ -425,7 +425,7 @@ def test_list_and_workflow_of_a_waiting_note_are_null_where_unknown(session, cli
     assert item == {
         "id": run_id, "note": "0001.md", "source": "file", "format": "kanji_card", "mode": "A", "words": 2,
         "status": "queued", "position": 1, "step": None, "started_at": None, "elapsed_s": None, "tokens": None,
-        "error": None,
+        "error": None, "excluded_count": None,
     }
     flow = client.get(f"/api/imports/{run_id}/workflow").json()
     assert flow["model"] is None and flow["result"] is None and flow["probabilities"] == probs(kanji_card=0.99)

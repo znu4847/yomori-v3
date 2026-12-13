@@ -12,6 +12,7 @@ import { CallDialog } from "./CallDialog";
 import { FlowPanel, PhoneFlow } from "./Flow";
 import type { FlowMemory } from "./Flow";
 import { FlowTable } from "./FlowTable";
+import { ExcludedLine, FormatChip } from "./FormatHead";
 import { Badge, newScrollMemory, useLayout, useNow } from "./parts";
 import type { Layout, ScrollMemory } from "./parts";
 import { TaskList, TaskStrip } from "./TaskList";
@@ -89,6 +90,7 @@ function Head({ workflow, layout }: { workflow: Workflow; layout: Layout }) {
         { value: live && workflow.elapsed_s !== null ? `${elapsed} 경과` : elapsed, strong: true },
         { value: `${tokens} 토큰`, strong: true },
       ]} />
+      <FormatChip workflow={workflow} />
     </header>;
   }
   const kind = [
@@ -106,11 +108,13 @@ function Head({ workflow, layout }: { workflow: Workflow; layout: Layout }) {
       <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge></div>
       <Meta items={kind} />
       <Meta items={time} />
+      <FormatChip workflow={workflow} />
     </header>;
   }
   return <header className="wf-head wf-head-tablet">
     <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge><Meta items={time} /></div>
     <Meta items={kind} />
+    <FormatChip workflow={workflow} />
   </header>;
 }
 
@@ -253,6 +257,7 @@ function WorkflowBody({ runId }: { runId: number }) {
 
   return <div className={`wf wf-${layout}`} ref={root}>
     <Head workflow={run} layout={layout} />
+    <ExcludedLine workflow={run} />
     {run.status === "error" && <p className="wf-error" role="alert">오류 · {run.error ?? DASH}</p>}
     {showSteps && <Steps steps={run.steps} compact={layout === "phone"} stopped={run.status === "error"} />}
     {finished && !showTable && <Summary result={run.result} />}

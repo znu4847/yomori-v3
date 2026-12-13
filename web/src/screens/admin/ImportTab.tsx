@@ -13,7 +13,7 @@ import {
 } from "./importList";
 import type { ColumnKey } from "./importList";
 import {
-  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, inputLocked, isRejection, MODES, modeBlocked, newRequestKey, noteInput, pasteProblem, unanswered,
+  B_ONLY, canRun, FILE_HINT, fileProblem, KANJI_ONLY, FORMATS, inputLocked, isRejection, MODES, modeBlocked, newRequestKey, noteInput, pasteProblem, unanswered,
   probabilityText, REJECT_TAGS,
   willRegister,
 } from "./newImport";
@@ -88,6 +88,7 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
   const again = phase.kind === "reject" || phase.kind === "error";
   const pasteReason = form.path === "paste" ? pasteProblem(form.text) : null;
   return <div className="admin-new">
+    <p className="admin-hint admin-kanji-only">{KANJI_ONLY}</p>
     <div className="admin-paths">
       <label className={"admin-segment" + (form.path === "file" ? " on" : "")} aria-disabled={locked || undefined}>
         <input type="file" className="admin-file-input" disabled={locked} accept=".md,.txt,text/markdown,text/plain"

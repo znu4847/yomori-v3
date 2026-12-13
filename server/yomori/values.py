@@ -21,6 +21,8 @@ AGENT_MODES = ("v2", "A", "B")
 RUN_SOURCE = ("file", "paste", "folder")
 # v3 노트 넣기: 화면에서 넣은 노트의 형식. 판별기(jev)의 선택지에는 이것과 "not_study"(학습 노트가 아님)가 있다
 NOTE_FORMAT = ("kanji_card", "vocab", "expression")
+# v3 노트 넣기: 형식을 누가 정했나. 판별기의 확률이 선을 넘어 서버가 정한 것, 사람이 고른 것
+FORMAT_DECIDED_BY = ("auto", "person")
 # v3 노트 넣기: 줄의 상태. 노트 폴더의 넣기는 줄을 거치지 않아 비어 있다
 RUN_QUEUE = ("queued", "started", "canceled")
 # v3: 에이전트 흐름의 줄. 지시문, 에이전트의 말, 도구 호출, 도구 결과, 서버 거절, 마지막 답, 시도의 오류

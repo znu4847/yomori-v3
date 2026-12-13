@@ -13,7 +13,7 @@ from yomori.models import Run, Task
 
 
 def test_import_endpoints(session, notes):
-    write(notes, "어휘/시간.md", "とっくに 벌써\n")
+    write(notes, "어휘/시간.md", "勘案 かんあん 감안\n")
     with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
         assert client.get("/api/imports/latest").json() == {
             "code": "not_found", "message": "그런 실행 기록이 없다",
@@ -29,19 +29,20 @@ def test_import_endpoints(session, notes):
         started = response.json()
         assert set(started) == {"id", "started_at", "created", "updated", "skipped", "queued_tasks"}
         assert datetime.fromisoformat(started["started_at"]).utcoffset() is not None
-        assert (started["created"], started["updated"], started["skipped"], started["queued_tasks"]) == (1, 0, 0, 2)
+        # 단어 하나와 임시 한자 둘(勘, 案). 작업은 검사, 한자 뜻, 예문이다
+        assert (started["created"], started["updated"], started["skipped"], started["queued_tasks"]) == (3, 0, 0, 3)
         detail = client.get(f"/api/imports/{started['id']}").json()
         assert detail == client.get("/api/imports/latest").json()
         assert set(detail) == set(started) | {"finished_at", "tokens", "report"}
         assert detail["finished_at"] is None and detail["tokens"] == 0
         assert detail["report"]["tasks"]["check_words"] == 1
-        check, example = session.scalars(select(Task).order_by(Task.id))
-        assert (check.kind, example.kind) == ("check_words", "example")
+        check, meaning, example = session.scalars(select(Task).order_by(Task.id))
+        assert (check.kind, meaning.kind, example.kind) == ("check_words", "kanji_meaning", "example")
         check.status = "진행 중"
         session.commit()
         # 남은 작업에는 예문도 센다.
-        assert client.get("/api/imports/latest").json()["queued_tasks"] == 2
-        check.status = "끝남"
+        assert client.get("/api/imports/latest").json()["queued_tasks"] == 3
+        check.status = meaning.status = "끝남"
         session.commit()
         assert client.get("/api/imports/latest").json()["queued_tasks"] == 1
         # v3: 앞 넣기의 작업(예문까지)이 남아 있으면 새 넣기를 받지 않는다

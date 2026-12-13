@@ -11,7 +11,7 @@ from yomori.config import get_settings
 from yomori.importer.run import run_import
 from yomori.main import create_app
 from yomori.models import (
-    Category, Fix, Kanji, Memo, MemoLink, Task, Word, WordCategory, WordGloss, WordKanji, WordRelation,
+    Category, Fix, Kanji, Memo, MemoLink, Run, Task, Word, WordCategory, WordGloss, WordKanji, WordRelation,
 )
 
 CARD_AN = "## 案 책상 안\n0001\n### 음독\n勘案 かんなん 감안\n提案 ていあん 재안\n### 음\nあん\n"
@@ -447,9 +447,13 @@ def test_lines_that_inherit_a_gloss_are_not_changed_behind_my_back(session, note
     assert glosses(session, word(session, "明日", "あす")) == ["내일"]
 
 
-def test_kana_word_surface_is_also_its_reading(session, notes, client):
+def test_kana_word_surface_is_also_its_reading(session, notes, client, monkeypatch):
+    # v3부터 표기에 한자가 없는 단어는 넣지 않는다(`exclude_kana_words`). 그 전에 넣어 단어장에 남은 가나 단어를
+    # 고치는 길을 본다. 처음 넣기만 빼기 없이 돌려 그런 단어를 만든다.
     write(notes, "어휘/시간.md", "とっくり 벌써\n")
-    run_import(session, get_settings())
+    with monkeypatch.context() as patch:
+        patch.setattr("yomori.importer.run.exclude_kana_words", lambda notes: [])
+        run_import(session, get_settings())
     target = word(session, "とっくり", "とっくり")
     review.suspect(session, target, "표기", "とっくに를 잘못 옮긴 것으로 보인다", found_by="에이전트", suggestion="とっくに")
     review.suspect(session, target, "읽기", "읽기가 틀려 보인다", found_by="에이전트", suggestion="とっくに")
@@ -466,6 +470,10 @@ def test_kana_word_surface_is_also_its_reading(session, notes, client):
     assert reimport(session) == (0, 0, 0, 0)
     assert apply_to_notes(notes, client) == ["apply"]
     assert reimport(session) == (0, 0, 0, 0)
+    # 다시 넣을 때 고친 줄은 한자가 없어 빠지지만, 이미 있는 단어는 그대로 남는다
+    last = session.scalars(select(Run).order_by(Run.id.desc())).first()
+    assert last.report["excluded"] == [{"file": "어휘/시간.md", "line": 1, "surface": "とっくに"}]
+    assert word(session, "とっくに", "とっくに").id == target.id
 
 
 def test_my_fix_and_my_confirmation_are_remembered_by_value(session, notes, client):
