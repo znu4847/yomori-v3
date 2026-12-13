@@ -228,7 +228,7 @@ class Instances:
     def usage(self, max_age: float = 15) -> dict:
         """맨 위 띠: 사용자 전체(관리자 빼고)가 오늘 쓴 토큰, 하루 몫, 정가 기준 가격.
 
-        가격은 Hermes 세션 DB(`state.db`)의 입력·캐시 입력·출력 토큰으로 센다. 사용자 작업꾼의 임시 폴더(TMPDIR)가
+        가격은 Hermes 세션 DB(`state.db`)의 입력·캐시 읽기·캐시 쓰기·출력 토큰으로 센다. 사용자 작업꾼의 임시 폴더(TMPDIR)가
         사용자 폴더 안이라 세션의 cwd로 누구의 세션인지 안다. 모델의 단가를 모르면 가격은 None. 세션에서 찾은 양이
         장부(token_use)의 합보다 많이 적으면 어림(`estimate`)으로 표시한다."""
         stamp, cached = self._usage
@@ -257,20 +257,22 @@ class Instances:
                 owner = cwd[len(prefix):].split(os.sep, 1)[0]
                 if not owner[1:].isdigit() or int(owner[1:]) in admins:
                     continue
-                total = models.setdefault(model or "", [0, 0, 0])
-                # 캐시에 쓴 입력은 보통 입력 값이다(OpenAI는 쓰기에 따로 받지 않는다). 출력에 추론이 들어 있다
-                total[0] += (fresh or 0) + (written or 0)
+                total = models.setdefault(model or "", [0, 0, 0, 0])
+                # 입력, 캐시 읽기, 캐시 쓰기, 출력(추론이 들어 있다)
+                total[0] += fresh or 0
                 total[1] += cached_in or 0
-                total[2] += output or 0
+                total[2] += written or 0
+                total[3] += output or 0
         prices = read_prices(self.settings.prices_file)
         price: float | None = 0.0
-        for model, (fresh, cached_in, output) in models.items():
+        for model, (fresh, cached_in, written, output) in models.items():
             unit = prices.get(model)
             if unit is None:
                 price = None
                 break
+            # 캐시 쓰기의 값이 없으면 입력 값으로 본다
             price += (fresh * unit["input"] + cached_in * unit.get("cached_input", unit["input"])
-                      + output * unit["output"]) / 1_000_000
+                      + written * unit.get("cache_write", unit["input"]) + output * unit["output"]) / 1_000_000
         counted = sum(sum(value) for value in models.values())
         state = {
             "users_today": daily["users"], "users_daily": self.settings.users_daily_tokens,

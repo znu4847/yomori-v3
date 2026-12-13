@@ -84,7 +84,8 @@ class GatewaySettings:
     practice_mode: str = "A"
     # 새 사용자의 단어장을 빈 것 대신 이 시드 단어장(yomori.sqlite3)의 사본으로 시작한다(저장소 밖, 설정으로만)
     seed_database: Path | None = None
-    # 모델별 정가 단가표(JSON, 100만 토큰당 달러: {"모델": {"input": .., "cached_input": .., "output": ..}}). 없으면 가격은 "—"
+    # 모델별 정가 단가표(JSON, 100만 토큰당 달러: {"모델": {"input": .., "cached_input": .., "cache_write": .., "output": ..}}).
+    # cached_input, cache_write는 없으면 input 값. 파일이 없거나 모르는 모델이면 가격은 "—"
     prices_file: Path | None = None
     # 켜면 작업꾼을 붙일 때 공용 `yomori` 프로필에 그 포트의 MCP 등록을 더하고, 인스턴스가 내려가면 지운다.
     # 등록은 포트 자리마다 하나라서 등록 수는 `ports`의 수(최대 `max_registrations`)를 넘지 않는다

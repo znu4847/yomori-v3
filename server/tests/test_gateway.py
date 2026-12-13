@@ -1153,7 +1153,7 @@ def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_pa
         client.app.state.instances._daily = (-1e18, {})
         usage = client.get("/gw/usage").json()
         assert usage["users_today"] == 3_100_000 and usage["users_daily"] == 1_000_000
-        # (100k + 900k) × $1 + 2M × $0.1 + 100k × $10 = $1 + $0.2 + $1
+        # 100k × $1 + 2M × $0.1 + 900k × $1(캐시 쓰기 값이 없으면 입력 값) + 100k × $10 = $2.2
         assert usage["price_usd"] == 2.2 and usage["free"] is True and usage["estimate"] is False
         assert usage["waiting"] is True and usage["resets_at"] == "09:00"
         # 단가를 모르면 가격은 없다
