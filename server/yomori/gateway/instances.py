@@ -514,7 +514,10 @@ class Instances:
         for instance in waiting:
             if now - instance.worker_ended < WORKER_COOLDOWN:
                 continue
-            # 작업꾼이 쓸 MCP 등록(공용 프로필). 되지 않으면 붙이지 않고 다음에 다시 해 본다
+            with self.lock:
+                if self.running_workers() >= self.settings.max_workers:
+                    break
+            # 작업꾼이 쓸 MCP 등록(공용 프로필). 자리가 날 때만 더한다. 되지 않으면 붙이지 않고 다음에 다시 해 본다
             if not self.registry.ensure(instance.port):
                 continue
             with self.lock:
