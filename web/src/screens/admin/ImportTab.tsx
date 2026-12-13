@@ -12,7 +12,7 @@ import {
 } from "./importList";
 import type { ColumnKey } from "./importList";
 import {
-  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, inputLocked, isRejection, MODES, modeBlocked, noteInput, pasteProblem,
+  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, inputLocked, isRejection, MODES, modeBlocked, newRequestKey, noteInput, pasteProblem, unanswered,
   probabilityText, REJECT_TAGS,
   willRegister,
 } from "./newImport";
@@ -146,9 +146,11 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
     const input = noteInput(form);
     if (busy || !input || !canRun(form)) return;
     busy = true;
-    dispatch({ type: "send" });
+    // 답을 받지 못한 앞의 실행을 다시 보내면 같은 키, 아니면 새 키
+    const key = form.requestKey ?? newRequestKey();
+    dispatch({ type: "send", key });
     try {
-      const result = await submitNote(input, form.mode);
+      const result = await submitNote(input, form.mode, key);
       if (result.status === "ask") dispatch({ type: "ask", draft: result.draft, probabilities: result.probabilities });
       else {
         dispatch({ type: "queued" });
@@ -156,7 +158,10 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
       }
     } catch (error) {
       if (error instanceof ApiError && isRejection(error.code)) dispatch({ type: "reject", code: error.code, message: error.message });
-      else dispatch({ type: "failed", code: error instanceof ApiError ? error.code : "", message: messageOf(error) });
+      else dispatch({
+        type: "failed", code: error instanceof ApiError ? error.code : "", message: messageOf(error),
+        retry: unanswered(error instanceof ApiError ? error.status : 0),
+      });
     } finally {
       busy = false;
     }

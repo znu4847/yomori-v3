@@ -10,20 +10,34 @@ export const B_ONLY = "B는 한자 카드에만 쓸 수 있어요.";
 export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있어요.";
 export const DRAFT_GONE = "형식을 묻던 초안이 지났어요. 다시 실행해 주세요.";
 
-// 한 번에 넣는 노트의 상한(UTF-8 바이트). 값은 서버가 정한다(넘으면 413 too_large). 서버와 같게 맞춘다
-export const NOTE_MAX_BYTES = 1024 * 1024;
-export const TOO_LARGE = `노트가 너무 커요. ${NOTE_MAX_BYTES / 1024 / 1024}MB까지 넣을 수 있어요.`;
-
-export function sizeProblem(bytes: number): string | null {
-  return bytes > NOTE_MAX_BYTES ? TOO_LARGE : null;
-}
+// 한 번에 넣는 노트의 상한. 서버의 YOMORI_NOTE_MAX_BYTES(기본 262144)와 같게 둔다. 넘으면 서버는 413 too_large다
+export const NOTE_MAX_BYTES = 262_144;
+export const TOO_LARGE = `노트가 너무 커요. ${NOTE_MAX_BYTES / 1024}KB까지 넣을 수 있어요.`;
 
 const encoder = new TextEncoder();
+const BOM = [0xef, 0xbb, 0xbf];
+
+// 노트의 크기. 서버(note_size)와 같이 UTF-8 바이트이고 줄바꿈(CRLF)은 LF로 센다
+export function noteSize(text: string): number {
+  return encoder.encode(text.replace(/\r\n/g, "\n")).length;
+}
 
 // 붙여넣은 글의 문제. 비었으면 까닭 없이 실행만 끈다(null이 아닌 "")
 export function pasteProblem(text: string): string | null {
   if (!text.trim()) return "";
-  return sizeProblem(encoder.encode(text).length);
+  return noteSize(text) > NOTE_MAX_BYTES ? TOO_LARGE : null;
+}
+
+const withoutBom = (bytes: Uint8Array) => BOM.every((byte, index) => bytes[index] === byte) ? bytes.subarray(BOM.length) : bytes;
+
+// 파일의 크기 문제. file.size는 앞의 BOM과 CRLF까지 세서 서버의 크기보다 클 수만 있다. 그래서 상한 안이면 읽지 않고,
+// 넘으면 서버와 같이 BOM을 빼고 줄바꿈을 LF로 세어 다시 잰다. 그래도 두 배를 넘으면 서버처럼 읽지 않고 거절한다
+export function fileSizeProblem(size: number, bytes: () => Uint8Array): string | null {
+  if (size <= NOTE_MAX_BYTES) return null;
+  if (size > 2 * NOTE_MAX_BYTES + BOM.length) return TOO_LARGE;
+  const body = withoutBom(bytes());
+  if (body.length > 2 * NOTE_MAX_BYTES) return TOO_LARGE;
+  return noteSize(new TextDecoder("utf-8").decode(body)) > NOTE_MAX_BYTES ? TOO_LARGE : null;
 }
 
 export function extensionProblem(name: string): string | null {
@@ -39,9 +53,29 @@ export function utf8Problem(bytes: Uint8Array): string | null {
   }
 }
 
-// 고른 파일의 문제. 확장자, 크기, 내용이 UTF-8인지 차례로 본다(큰 파일은 읽지 않는다)
+// 고른 파일의 문제. 확장자, 크기, 내용이 UTF-8인지 서버와 같은 차례로 본다(상한의 두 배를 넘는 파일은 읽지 않는다)
 export async function fileProblem(file: File): Promise<string | null> {
-  return extensionProblem(file.name) ?? sizeProblem(file.size) ?? utf8Problem(new Uint8Array(await file.arrayBuffer()));
+  const extension = extensionProblem(file.name);
+  if (extension) return extension;
+  if (file.size > 2 * NOTE_MAX_BYTES + BOM.length) return TOO_LARGE;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return fileSizeProblem(file.size, () => bytes) ?? utf8Problem(bytes);
+}
+
+// 요청 키. "실행" 한 번에 하나 만들고, 답을 받지 못해 다시 보낼 때는 같은 키를 쓴다(서버가 처음 것을 준다).
+// randomUUID는 안전한 곳(https, localhost)에서만 있어 다른 기기의 http 주소에서는 getRandomValues로 만든다
+export function newRequestKey(source: Partial<Pick<Crypto, "randomUUID" | "getRandomValues">> | undefined = globalThis.crypto): string {
+  if (typeof source?.randomUUID === "function") return source.randomUUID();
+  if (typeof source?.getRandomValues === "function") {
+    const bytes = source.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+
+// 답을 받지 못한 실패(연결이 끊김, 서버 오류 5xx)인가. 그러면 서버에 넣기가 생겼을 수 있어 같은 키로 다시 보낸다
+export function unanswered(status: number): boolean {
+  return status === 0 || status >= 500;
 }
 
 export type Path = "file" | "paste";
@@ -67,11 +101,13 @@ export type Form = {
   // 판별이 한자 카드가 아니어서 B를 쓸 수 없다. 넣을 글이 바뀌면 풀린다
   noB: boolean;
   phase: Phase;
+  // 이 실행의 요청 키. 답을 받지 못한 실패 뒤에만 남아 다시 실행에 쓰이고, 답을 받거나 넣을 것·방식이 바뀌면 지운다
+  requestKey: string | null;
 };
 
 export const INITIAL_FORM: Form = {
   open: false, path: "paste", text: "", file: null, checking: false, fileProblem: null,
-  mode: "v2", noB: false, phase: { kind: "idle" },
+  mode: "v2", noB: false, phase: { kind: "idle" }, requestKey: null,
 };
 
 export type FormAction =
@@ -81,7 +117,7 @@ export type FormAction =
   | { type: "file"; file: File | null }
   | { type: "fileChecked"; file: File; problem: string | null }
   | { type: "mode"; mode: ImportMode }
-  | { type: "send" }
+  | { type: "send"; key: string }
   | { type: "queued" }
   | { type: "ask"; draft: string; probabilities: Probabilities | null }
   | { type: "choose"; format: NoteFormat }
@@ -90,12 +126,13 @@ export type FormAction =
   | { type: "reject"; code: Rejection; message: string }
   // 형식을 묻던 초안이 서버에서 지났다(404). 물음을 닫고 입력은 남긴 채 다시 실행하게 한다
   | { type: "draftGone" }
-  | { type: "failed"; code: string; message: string };
+  // retry: 답을 받지 못했다(unanswered). 다시 실행에 같은 요청 키를 쓴다
+  | { type: "failed"; code: string; message: string; retry?: boolean };
 
 const IDLE: Phase = { kind: "idle" };
 
 // 넣을 글이 바뀌면 앞의 판별은 버린다
-const fresh = (form: Form): Form => ({ ...form, noB: false, phase: IDLE });
+const fresh = (form: Form): Form => ({ ...form, noB: false, phase: IDLE, requestKey: null });
 
 export function formReducer(form: Form, action: FormAction): Form {
   switch (action.type) {
@@ -115,14 +152,14 @@ export function formReducer(form: Form, action: FormAction): Form {
     case "mode":
       // B를 쓸 수 없으면 B는 고르지 못한다. 다른 방식은 언제든 고른다
       if (action.mode === "B" && form.noB) return form;
-      return { ...form, mode: action.mode };
+      return form.mode === action.mode ? form : { ...form, mode: action.mode, requestKey: null };
     case "send":
-      return { ...form, phase: { kind: "sending" } };
+      return { ...form, phase: { kind: "sending" }, requestKey: action.key };
     case "queued":
       // 줄에 들어갔다. 같은 글을 두 번 넣지 않게 입력을 비운다
-      return { ...form, text: "", file: null, checking: false, fileProblem: null, noB: false, phase: IDLE };
+      return { ...form, text: "", file: null, checking: false, fileProblem: null, noB: false, phase: IDLE, requestKey: null };
     case "ask":
-      return { ...form, phase: { kind: "ask", draft: action.draft, probabilities: action.probabilities, choosing: null, error: null } };
+      return { ...form, requestKey: null, phase: { kind: "ask", draft: action.draft, probabilities: action.probabilities, choosing: null, error: null } };
     case "choose": {
       const phase = form.phase;
       if (phase.kind !== "ask" || phase.choosing !== null) return form;
@@ -136,12 +173,12 @@ export function formReducer(form: Form, action: FormAction): Form {
         ? { ...form, noB: true, phase: { ...form.phase, choosing: null, error: null } }
         : { ...form, phase: { ...form.phase, choosing: null, error: action.message } };
     case "reject":
-      return { ...form, phase: { kind: "reject", code: action.code, message: action.message } };
+      return { ...form, requestKey: null, phase: { kind: "reject", code: action.code, message: action.message } };
     case "draftGone":
       return form.phase.kind === "ask" ? { ...form, phase: { kind: "error", message: DRAFT_GONE } } : form;
     case "failed":
-      if (action.code === "mode_not_allowed") return { ...form, noB: true, phase: IDLE };
-      return { ...form, phase: { kind: "error", message: action.message } };
+      if (action.code === "mode_not_allowed") return { ...form, noB: true, phase: IDLE, requestKey: null };
+      return { ...form, phase: { kind: "error", message: action.message }, requestKey: action.retry ? form.requestKey : null };
   }
 }
 

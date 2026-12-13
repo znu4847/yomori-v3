@@ -10,7 +10,7 @@ import { AdminLayout, RunTabView, TabBar } from "./AdminPage";
 import { ImportTable, makeSender, NewImportPanel } from "./ImportTab";
 import { cellText, elapsedText, startedText, statusText, tokenText } from "./importList";
 import {
-  B_ONLY, canRun, NOTE_MAX_BYTES, pasteProblem, TOO_LARGE, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
+  B_ONLY, canRun, fileSizeProblem, newRequestKey, NOTE_MAX_BYTES, noteSize, pasteProblem, TOO_LARGE, unanswered, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
 import { cancelMessage, RunTab, WaitingView } from "./RunTab";
@@ -265,6 +265,38 @@ describe("새로 넣기: 입력", () => {
     expect(render(<NewImportPanel form={pasted()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />)).not.toContain('role="alert"');
   });
 
+  it("상한은 서버와 같은 256KB이고 같은 규칙으로 잰다(UTF-8 바이트, CRLF는 LF로, 파일 앞의 BOM은 빼고)", async () => {
+    expect(NOTE_MAX_BYTES).toBe(262_144);
+    expect(TOO_LARGE).toBe("노트가 너무 커요. 256KB까지 넣을 수 있어요.");
+    expect(noteSize("a\r\nb\n")).toBe(4);
+    expect(noteSize("とっくに")).toBe(12);
+    // 줄바꿈이 CRLF인 붙여넣은 글은 LF로 세어 상한 안이다
+    // LF로 세면 꼭 상한(262144 = 3 × 87381 + 1)이다
+    const crlf = "ab\r\n".repeat(87_381) + "z";
+    expect(noteSize(crlf)).toBe(NOTE_MAX_BYTES);
+    expect(crlf.length).toBeGreaterThan(NOTE_MAX_BYTES);
+    expect(pasteProblem(crlf)).toBeNull();
+    expect(pasteProblem(crlf + "x")).toBe(TOO_LARGE);
+    // BOM이 붙어 file.size가 상한을 넘어도 BOM을 빼면 상한 안이다
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new Uint8Array(NOTE_MAX_BYTES).fill(0x61)]);
+    expect(await fileProblem(new File([bom], "0364~0370.md"))).toBeNull();
+    expect(await fileProblem(new File([bom, "a"], "0364~0370.md"))).toBe(TOO_LARGE);
+    // CRLF 파일도 LF로 센다
+    expect(await fileProblem(new File([crlf], "어휘 메모.md"))).toBeNull();
+    expect(await fileProblem(new File([crlf + "x"], "어휘 메모.md"))).toBe(TOO_LARGE);
+    // 상한 안이면 파일의 바이트로 다시 재지 않는다. 두 배를 넘으면 읽지 않고 거절한다
+    const read = vi.fn(() => new Uint8Array());
+    expect(fileSizeProblem(NOTE_MAX_BYTES, read)).toBeNull();
+    expect(fileSizeProblem(2 * NOTE_MAX_BYTES + 4, read)).toBe(TOO_LARGE);
+    expect(read).not.toHaveBeenCalled();
+    const huge = new File([new Uint8Array(2 * NOTE_MAX_BYTES + 4)], "1121~1127.md");
+    const spy = vi.spyOn(huge, "arrayBuffer");
+    expect(await fileProblem(huge)).toBe(TOO_LARGE);
+    expect(spy).not.toHaveBeenCalled();
+    // 서버처럼 크기를 UTF-8보다 먼저 본다
+    expect(await fileProblem(new File([new Uint8Array(NOTE_MAX_BYTES + 1).fill(0x82)], "1121~1127.md"))).toBe(TOO_LARGE);
+  });
+
   it("붙여넣은 글이 비었거나 공백만 있으면 실행을 끈다", () => {
     expect(canRun(pasted(""))).toBe(false);
     expect(canRun(pasted("  \n\t "))).toBe(false);
@@ -284,7 +316,7 @@ describe("새로 넣기: 입력", () => {
 
 describe("새로 넣기: 방식 B", () => {
   it("판별이 한자 카드가 아니면(mode_not_allowed) 방식을 바꾸지 않고 다시 고르게 한다", () => {
-    const form = apply(pasted(), { type: "mode", mode: "B" }, { type: "send" },
+    const form = apply(pasted(), { type: "mode", mode: "B" }, { type: "send", key: "k1" },
       { type: "failed", code: "mode_not_allowed", message: "B는 한자 카드에만" });
     expect(form.mode).toBe("B");
     expect(form.noB).toBe(true);
@@ -394,7 +426,7 @@ describe("새로 넣기: 서버의 판별", () => {
   });
 
   it("보내거나 등록하는 동안에는 넣을 것을 바꾸지 못한다(앞의 답이 새 입력에 붙지 않게)", () => {
-    const sending = apply(pasted("とっくに"), { type: "send" });
+    const sending = apply(pasted("とっくに"), { type: "send", key: "k1" });
     expect(apply(sending, { type: "text", text: "急きょ" }).text).toBe("とっくに");
     expect(apply(sending, { type: "file", file: new File(["x"], "a.md") }).file).toBeNull();
     expect(apply(sending, { type: "path", path: "file" }).path).toBe("paste");
@@ -435,13 +467,95 @@ describe("새로 넣기: 서버의 판별", () => {
     await other.run.run();
     expect(other.form().phase).toEqual({ kind: "error", message: "UTF-8 파일이 아니다." });
     // 서버의 상한(413)도 까닭으로 보이고, 글은 남긴다
-    vi.stubGlobal("fetch", vi.fn(async () => json(413, { code: "too_large", message: "노트가 너무 크다. 1MB까지 받는다" })));
+    vi.stubGlobal("fetch", vi.fn(async () => json(413, { code: "too_large", message: "노트가 너무 크다. 256KB까지 받는다" })));
     const large = sender(pasted("とっくに"));
     await large.run.run();
-    expect(large.form().phase).toEqual({ kind: "error", message: "노트가 너무 크다. 1MB까지 받는다" });
+    expect(large.form().phase).toEqual({ kind: "error", message: "노트가 너무 크다. 256KB까지 받는다" });
     expect(large.form().text).toBe("とっくに");
     expect(render(<NewImportPanel form={large.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />))
-      .toContain("노트가 너무 크다. 1MB까지 받는다");
+      .toContain("노트가 너무 크다. 256KB까지 받는다");
+  });
+});
+
+describe("새로 넣기: 요청 키", () => {
+  function sender(form: Form) {
+    let current = form;
+    const opened: number[] = [];
+    const run = makeSender(() => current, (action) => { current = formReducer(current, action); }, async (id) => { opened.push(id); });
+    return { run, opened, form: () => current, set: (action: FormAction) => { current = formReducer(current, action); } };
+  }
+  const keyOf = (fetch: ReturnType<typeof vi.fn>, call: number) =>
+    ((fetch.mock.calls[call] as unknown as [string, RequestInit])[1].body as FormData).get("request_key");
+
+  it("키를 만든다. randomUUID가 없으면(http의 다른 기기) getRandomValues, 그것도 없으면 시각과 난수", () => {
+    expect(newRequestKey({ randomUUID: () => "123e4567-e89b-12d3-a456-426614174000" })).toBe("123e4567-e89b-12d3-a456-426614174000");
+    const random = newRequestKey({ getRandomValues: <T extends ArrayBufferView | null>(array: T) => { (array as unknown as Uint8Array).fill(171); return array; } });
+    expect(random).toBe("ab".repeat(16));
+    const plain = newRequestKey({});
+    expect(plain.length).toBeGreaterThan(10);
+    expect(plain.length).toBeLessThanOrEqual(100);
+    expect(newRequestKey({})).not.toBe(plain);
+    expect(newRequestKey().length).toBeLessThanOrEqual(100);
+    expect(unanswered(0)).toBe(true);
+    expect(unanswered(502)).toBe(true);
+    expect(unanswered(400)).toBe(false);
+    expect(unanswered(413)).toBe(false);
+  });
+
+  it("답을 받지 못하면 다시 실행에 같은 키를 쓰고, 새 실행에는 새 키를 쓴다", async () => {
+    let answer: () => Promise<Response> = async () => { throw new TypeError("Failed to fetch"); };
+    const fetch = vi.fn(() => answer());
+    vi.stubGlobal("fetch", fetch);
+    const it = sender(pasted());
+    await it.run.run();
+    expect(it.form().phase).toMatchObject({ kind: "error" });
+    const first = keyOf(fetch, 0);
+    expect(typeof first).toBe("string");
+    expect(it.form().requestKey).toBe(first);
+    // 서버 오류(5xx)도 답을 받지 못한 것이다
+    answer = async () => json(502, { code: "server_error", message: "잠시 뒤에" });
+    await it.run.run();
+    expect(keyOf(fetch, 1)).toBe(first);
+    // 같은 키로 다시 보내 서버가 처음 만든 넣기를 200으로 준다
+    answer = async () => json(200, { id: 21, status: "queued", position: 1, format: "vocab" });
+    await it.run.run();
+    expect(keyOf(fetch, 2)).toBe(first);
+    expect(it.opened).toEqual([21]);
+    expect(it.form().requestKey).toBeNull();
+    // 새 실행은 새 키
+    it.set({ type: "text", text: "急きょ きゅうきょ 급히" });
+    answer = async () => json(201, { id: 22, status: "queued", position: 2, format: "vocab" });
+    await it.run.run();
+    expect(keyOf(fetch, 3)).not.toBe(first);
+  });
+
+  it("답을 받은 실패 뒤나 넣을 것·방식을 바꾸면 새 키를 쓴다", async () => {
+    let answer: () => Promise<Response> = async () => json(400, { code: "bad_file", message: "UTF-8로 읽지 못했다" });
+    const fetch = vi.fn(() => answer());
+    vi.stubGlobal("fetch", fetch);
+    const it = sender(pasted());
+    await it.run.run();
+    expect(it.form().requestKey).toBeNull();
+    await it.run.run();
+    expect(keyOf(fetch, 1)).not.toBe(keyOf(fetch, 0));
+    answer = async () => { throw new TypeError("Failed to fetch"); };
+    await it.run.run();
+    const lost = keyOf(fetch, 2);
+    it.set({ type: "mode", mode: "A" });
+    expect(it.form().requestKey).toBeNull();
+    await it.run.run();
+    expect(keyOf(fetch, 3)).not.toBe(lost);
+    const again = keyOf(fetch, 3);
+    it.set({ type: "text", text: "うっかり 깜빡, 무심코" });
+    await it.run.run();
+    expect(keyOf(fetch, 4)).not.toBe(again);
+    // 거절이나 형식 물음을 받으면 키를 지운다
+    answer = async () => json(422, { code: "no_items", message: "넣을 항목이 없다." });
+    await it.run.run();
+    expect(it.form().requestKey).toBeNull();
+    answer = async () => json(200, { status: "ask", draft: "d5", probabilities: null });
+    await it.run.run();
+    expect(it.form().requestKey).toBeNull();
   });
 });
 

@@ -92,11 +92,13 @@ export function useWorkflow(id: number) {
   });
 }
 
-export function submitNote(input: NoteInput, mode: ImportMode): Promise<Submitted> {
+// requestKey: "실행" 한 번의 키(100자 안쪽). 같은 키로 다시 보내면 서버는 처음 만든 넣기나 초안을 200으로 준다
+export function submitNote(input: NoteInput, mode: ImportMode, requestKey?: string): Promise<Submitted> {
   const body = new FormData();
   if (input.kind === "file") body.append("file", input.file);
   else body.append("text", input.text);
   body.append("mode", mode);
+  if (requestKey) body.append("request_key", requestKey);
   return fetchApi<Submitted>("/imports/note", { method: "POST", body });
 }
 
