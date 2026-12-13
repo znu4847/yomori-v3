@@ -1,0 +1,249 @@
+// "넣기" 탭: 새로 넣기(펼치고 접는다)와 넣기 목록. 명세 "관리"의 "넣기 목록", "새로 넣기"
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import type { Dispatch } from "react";
+import { chooseFormat, importListKey, submitNote, useImportList } from "../../api/admin";
+import type { ImportItem, NoteFormat } from "../../api/admin";
+import { ApiError } from "../../api/fetch";
+import { QueryError } from "../../parts/Feedback";
+import { useNarrow } from "../../state/narrow";
+import {
+  cellText, COLUMN_NAMES, NARROW_COLUMNS, newestFirst, statusText, statusTone, WIDE_COLUMNS,
+} from "./importList";
+import type { ColumnKey } from "./importList";
+import {
+  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, isRejection, MODES, modeBlocked, noteInput, probabilityText,
+  willRegister,
+} from "./newImport";
+import type { Form, FormAction } from "./newImport";
+import { FORMAT_NAMES } from "./importList";
+
+const messageOf = (error: unknown) => error instanceof ApiError ? error.message : "보내지 못했어요.";
+
+export function StatusPill({ item }: { item: Pick<ImportItem, "status" | "position" | "step" | "error"> }) {
+  const text = statusText(item);
+  return <span className={"admin-pill tone-" + statusTone(item.status)} title={item.status === "error" ? text : undefined}>
+    <span className="admin-dot" aria-hidden="true" /><span className="admin-pill-text">{text}</span>
+  </span>;
+}
+
+export function ImportTable({ items, narrow, now, onOpen }: {
+  items: ImportItem[];
+  narrow: boolean;
+  now: number;
+  onOpen: (id: number) => void;
+}) {
+  const columns: ColumnKey[] = narrow ? NARROW_COLUMNS : WIDE_COLUMNS;
+  return <div className="admin-table-scroll">
+    <table className="admin-table">
+      <thead><tr>{columns.map((key) => <th key={key} scope="col" className={"col-" + key}>{COLUMN_NAMES[key]}</th>)}</tr></thead>
+      <tbody>{newestFirst(items).map((item) => <tr key={item.id}
+        className={item.status === "running" ? "is-running" : undefined} onClick={() => onOpen(item.id)}>
+        {columns.map((key) => {
+          if (key === "status") return <td key={key} className="col-status"><StatusPill item={item} /></td>;
+          if (key === "note") return <th key={key} scope="row" className="col-note">
+            <button type="button" className="admin-note-button" onClick={(event) => { event.stopPropagation(); onOpen(item.id); }}>
+              {cellText(item, key, now)}</button>
+          </th>;
+          return <td key={key} className={"col-" + key}>{cellText(item, key, now)}</td>;
+        })}
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+function FormatAsk({ form, onChoose }: { form: Form; onChoose: (format: NoteFormat) => void }) {
+  if (form.phase.kind !== "ask") return null;
+  const { probabilities, choosing, error } = form.phase;
+  return <div className="admin-ask">
+    <div className="admin-ask-text">
+      <p className="admin-ask-title">이 노트를 무엇으로 읽을까요</p>
+      <p className="admin-ask-note">{probabilities ? "jev가 예측한 확률입니다. " : ""}형식을 고르면 대기열에 넣어요.</p>
+      {error && <p className="admin-error-text" role="alert">{error}</p>}
+    </div>
+    <div className="admin-ask-choices" role="group" aria-label="형식">
+      {FORMATS.map((format) => {
+        const chance = probabilityText(probabilities?.[format]);
+        return <button key={format} type="button" className="admin-choice" disabled={choosing !== null}
+          aria-busy={choosing === format || undefined} onClick={() => onChoose(format)}>
+          <span className="admin-choice-name">{FORMAT_NAMES[format]}</span>
+          {chance && <span className="admin-choice-chance">{chance}</span>}
+        </button>;
+      })}
+    </div>
+  </div>;
+}
+
+export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
+  form: Form;
+  dispatch: Dispatch<FormAction>;
+  onRun: () => void;
+  onChoose: (format: NoteFormat) => void;
+}) {
+  const { phase } = form;
+  return <div className="admin-new">
+    <div className="admin-paths">
+      <label className={"admin-segment" + (form.path === "file" ? " on" : "")}>
+        <input type="file" className="admin-file-input" accept=".md,.txt,text/markdown,text/plain"
+          onClick={() => dispatch({ type: "path", path: "file" })}
+          onChange={(event) => {
+            const file = event.target.files?.[0] ?? null;
+            event.target.value = "";
+            if (file) dispatch({ type: "file", file });
+          }} />
+        파일 고르기
+      </label>
+      <button type="button" className={"admin-segment" + (form.path === "paste" ? " on" : "")}
+        aria-pressed={form.path === "paste"} onClick={() => dispatch({ type: "path", path: "paste" })}>글 붙여넣기</button>
+      <span className="admin-hint">{FILE_HINT}</span>
+    </div>
+    {form.path === "paste"
+      ? <textarea className="admin-note-input" lang="ja" aria-label="붙여넣을 글" value={form.text}
+          placeholder="일본어 학습 노트를 붙여넣으세요." onChange={(event) => dispatch({ type: "text", text: event.target.value })} />
+      : <div className="admin-file-box">
+          {form.file
+            ? <><p className="admin-file-name">{form.file.name}</p>
+                {form.checking && <p className="admin-hint" role="status">파일을 읽는 중</p>}
+                {form.fileProblem && <p className="admin-error-text" role="alert">{form.fileProblem}</p>}</>
+            : <p className="admin-hint">"파일 고르기"를 눌러 노트 파일을 고르세요.</p>}
+        </div>}
+    <div className="admin-mode-row">
+      <span className="admin-mode-label" id="admin-mode-label">방식</span>
+      <div className="admin-modes" role="group" aria-labelledby="admin-mode-label">
+        {MODES.map((mode) => <button key={mode} type="button" aria-pressed={form.mode === mode}
+          disabled={mode === "B" && form.noB}
+          className={"admin-mode" + (form.mode === mode ? " on" : "") + (mode === "B" && modeBlocked(form) ? " blocked" : "")}
+          onClick={() => dispatch({ type: "mode", mode })}>{mode}</button>)}
+      </div>
+      {form.noB && <span className={"admin-hint" + (modeBlocked(form) ? " admin-error-text" : "")}
+        role={modeBlocked(form) ? "alert" : undefined}>{B_ONLY}</span>}
+      {phase.kind !== "ask" && <button type="button" disabled={!canRun(form)} onClick={onRun}
+        className={"admin-run" + (phase.kind === "reject" ? " again" : "")}>
+        {phase.kind === "sending" ? "보내는 중" : phase.kind === "reject" ? "다시 실행" : "실행"}</button>}
+    </div>
+    <FormatAsk form={form} onChoose={onChoose} />
+    {phase.kind === "reject" && <div className="admin-reject" role="alert">
+      <span className="admin-reject-tag">jev · 거절</span><span>넣지 않았다: {phase.message}</span>
+    </div>}
+    {phase.kind === "error" && <div className="admin-reject" role="alert"><span>{phase.message}</span></div>}
+  </div>;
+}
+
+export type Sender = { run(): Promise<void>; choose(format: NoteFormat): Promise<void> };
+
+// 실행과 형식 고르기. 누르는 동안 한 번만 보낸다(다시 그리기 전에 두 번 눌러도)
+export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, queued: (id: number) => Promise<void>): Sender {
+  let busy = false;
+
+  async function run() {
+    const form = current();
+    const input = noteInput(form);
+    if (busy || !input || !canRun(form)) return;
+    busy = true;
+    dispatch({ type: "send" });
+    try {
+      const result = await submitNote(input, form.mode);
+      if (result.status === "ask") dispatch({ type: "ask", draft: result.draft, probabilities: result.probabilities });
+      else {
+        dispatch({ type: "queued" });
+        await queued(result.id);
+      }
+    } catch (error) {
+      if (error instanceof ApiError && isRejection(error.code)) dispatch({ type: "reject", message: error.message });
+      else dispatch({ type: "failed", code: error instanceof ApiError ? error.code : "", message: messageOf(error) });
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function choose(format: NoteFormat) {
+    const form = current();
+    if (busy || form.phase.kind !== "ask") return;
+    dispatch({ type: "choose", format });
+    if (!willRegister(form, format)) return;
+    busy = true;
+    try {
+      const result = await chooseFormat(form.phase.draft, format, form.mode);
+      dispatch({ type: "queued" });
+      await queued(result.id);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "mode_not_allowed") dispatch({ type: "failed", code: error.code, message: error.message });
+      else dispatch({ type: "chooseFailed", message: messageOf(error) });
+    } finally {
+      busy = false;
+    }
+  }
+
+  return { run, choose };
+}
+
+function useNoteSender(form: Form, dispatch: Dispatch<FormAction>, onQueued: (id: number) => void) {
+  const client = useQueryClient();
+  const latest = useRef(form);
+  latest.current = form;
+  const opened = useRef(onQueued);
+  opened.current = onQueued;
+  const sender = useRef<Sender | null>(null);
+  sender.current ??= makeSender(() => latest.current, dispatch, async (id) => {
+    await client.invalidateQueries({ queryKey: importListKey });
+    opened.current(id);
+  });
+  return sender.current;
+}
+
+// 시작한 때("19분 전")가 목록을 다시 받지 않아도 흐르게 1분마다 다시 그린다
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+export function ImportTab({ form, dispatch, onOpen }: {
+  form: Form;
+  dispatch: Dispatch<FormAction>;
+  onOpen: (id: number) => void;
+}) {
+  const list = useImportList();
+  const narrow = useNarrow();
+  const now = useNow();
+  const sender = useNoteSender(form, dispatch, onOpen);
+
+  // 파일을 고르면 확장자와 UTF-8을 본다
+  useEffect(() => {
+    const file = form.file;
+    if (!file || !form.checking) return;
+    let live = true;
+    void fileProblem(file).then((problem) => { if (live) dispatch({ type: "fileChecked", file, problem }); });
+    return () => { live = false; };
+  }, [dispatch, form.checking, form.file]);
+
+  const items = list.data?.items ?? [];
+  const count = list.data ? <span className="admin-count">{items.length}</span> : null;
+  const body = list.error ? <QueryError error={list.error} retry={() => void list.refetch()} />
+    : !list.data ? <p className="admin-empty" role="status">불러오는 중</p>
+    : items.length === 0 ? <p className="admin-empty">아직 넣은 노트가 없어요.</p>
+    : <ImportTable items={items} narrow={narrow} now={now} onOpen={onOpen} />;
+
+  return <div className="admin-import">
+    {form.open ? <>
+      <div className="admin-heading">
+        <h1>새로 넣기</h1>
+        <button type="button" className="admin-button" onClick={() => dispatch({ type: "toggle", open: false })}>접기</button>
+      </div>
+      <NewImportPanel form={form} dispatch={dispatch} onRun={() => void sender.run()} onChoose={(format) => void sender.choose(format)} />
+      <h2 className="admin-subheading">넣기 목록 {count}</h2>
+    </> : <div className="admin-heading">
+      <h1>넣기 목록 {count}</h1>
+      <button type="button" className="admin-primary" onClick={() => dispatch({ type: "toggle", open: true })}>
+        <span aria-hidden="true">+</span> 새로 넣기</button>
+    </div>}
+    {body}
+    {list.data && items.length > 0 && <div className="admin-foot">
+      {narrow ? <p>옆으로 밀면 형식, 시간, 토큰을 볼 수 있어요.</p>
+        : <><p>노트를 누르면 작업 과정과 로그가 열립니다.</p><p>한 번에 하나씩, 대기 순서대로 시작합니다.</p></>}
+    </div>}
+  </div>;
+}

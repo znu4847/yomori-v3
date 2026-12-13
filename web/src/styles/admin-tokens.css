@@ -1,0 +1,43 @@
+/* 관리 화면 전용 값. 피그마 최종 시안의 변수 모음 "관리 · Codex"(39개)를 옮겼다.
+   단어장의 tokens.css와 따로 둔다. 밝은 모드만 있다. */
+:root {
+  --admin-ink: #16233c;
+  --admin-text: #34445d;
+  --admin-secondary: #5d6d84;
+  --admin-inactive: #929fb1;
+  --admin-surface-muted: #f5f8fc;
+  --admin-border: #dfe5ef;
+  --admin-divider: #eaf0f6;
+  --admin-status-running-fg: #194fc9;
+  --admin-status-running-bg: #f0f6ff;
+  --admin-status-done-fg: #11704e;
+  --admin-status-done-bg: #e4f6ee;
+  --admin-status-waiting-fg: #88520b;
+  --admin-status-waiting-bg: #fff3d8;
+  --admin-status-error-fg: #b32f36;
+  --admin-trace-line: #ccd7e8;
+  --admin-tool-name: #5741a3;
+  --admin-tool-bg: #f2eeff;
+  --admin-radius-tag: 6px;
+  --admin-radius-control: 10px;
+  --admin-radius-panel: 14px;
+  --admin-weight-body: 400;
+  --admin-weight-medium: 500;
+  --admin-weight-bold: 700;
+  --admin-line-16: 16px;
+  --admin-line-20: 20px;
+  --admin-line-24: 24px;
+  --admin-line-28: 28px;
+  --admin-line-32: 32px;
+  --admin-line-36: 36px;
+  --admin-sidebar-width: 182px;
+  --admin-tasks-width: 388px;
+  --admin-header-height: 60px;
+  --admin-tab-height: 56px;
+  --admin-entry-height: 76px;
+  --admin-task-height: 78px;
+  --admin-event-height: 52px;
+  --admin-mobile-entry-height: 68px;
+  --admin-sticky-width: 176px;
+  --admin-input-height: 192px;
+}

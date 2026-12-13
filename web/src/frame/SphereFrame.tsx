@@ -21,7 +21,7 @@ import { useBrowserBack } from "../state/back";
 import { useNarrow } from "../state/narrow";
 import { currentTree, isPicker } from "../state/trail";
 import type { Picker } from "../state/trail";
-import { ImportEntry, MenuButton, MenuLabel } from "./Menu";
+import { AdminEntry, ImportEntry, MenuButton, MenuLabel } from "./Menu";
 import "../styles/sphere.css";
 
 // 넓은 가로 화면(폭 900 이상, 가로가 더 김)이면 구체가 왼쪽, 모달이 오른쪽이다. sphere/math.ts의 isSide와 같다.
@@ -67,6 +67,7 @@ function SphereMenu({ close, openPicker }: { close: () => void; openPicker: (nam
       </div>
       <nav aria-label="메뉴">
         <ImportEntry />
+        <AdminEntry />
         <hr />
         {modalPickers.map(({ name, hint }) => <button type="button" className="menu-entry" key={name}
           aria-disabled={!pickers[name] || undefined} onClick={() => {

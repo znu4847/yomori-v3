@@ -18,3 +18,10 @@ export function ImportEntry() {
     <MenuLabel name="노트 넣기" hint="에이전트" />
   </a>;
 }
+
+// 관리(노트 넣기의 워크플로와 대기열)로 가는 항목
+export function AdminEntry() {
+  return <a className="menu-entry" href={viewUrl(window.location.href, "admin")}>
+    <MenuLabel name="관리" />
+  </a>;
+}
