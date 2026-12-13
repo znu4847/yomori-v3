@@ -159,7 +159,7 @@ def test_temporary_kanji_detail(session, client):
     }
 
 
-def test_kanji_processing_only_while_its_task_waits_or_runs(session, client):
+def test_kanji_processing_only_while_its_task_waits_or_runs(session, client, monkeypatch):
     """카드가 없어도 뜻과 음훈 작업이 대기나 진행 중일 때만 처리 중이다. 끝난 작업과 다른 한자의 작업은 치지 않는다."""
     session.add_all([
         Kanji(char="除", status="임시"), Kanji(char="雪", status="등록", book_id="0412", meaning="눈 설"),
@@ -172,6 +172,12 @@ def test_kanji_processing_only_while_its_task_waits_or_runs(session, client):
 
     assert client.get("/api/kanji/除").json()["processing"] == {"meaning": True, "readings": False}
     assert client.get("/api/kanji/雪").json()["processing"] == {"meaning": False, "readings": True}
+
+    # 설정이 꺼져 있으면 음훈 작업은 큐에 남아 있을 뿐 돌지 않는다(queue.py). 처리 중이 아니다.
+    monkeypatch.setenv("YOMORI_PROVISIONAL_READINGS", "0")
+    assert client.get("/api/kanji/雪").json()["processing"] == {"meaning": False, "readings": False}
+    assert client.get("/api/kanji/除").json()["processing"] == {"meaning": True, "readings": False}
+    monkeypatch.delenv("YOMORI_PROVISIONAL_READINGS")
 
     for task in session.scalars(select(Task)):
         task.status = "실패"

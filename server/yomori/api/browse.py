@@ -90,11 +90,13 @@ KANJI_INFO_TASKS = {"meaning": "kanji_meaning", "readings": "kanji_readings"}
 
 
 def _kanji_processing(session: Session, char: str) -> dict[str, bool]:
-    """그 한자의 뜻과 음훈 작업이 대기나 진행 중인가. 작업의 `target["kanji"]`에 그 글자가 든 것을 본다."""
+    """그 한자의 뜻과 음훈 작업이 대기나 진행 중인가. 작업의 `target["kanji"]`에 그 글자가 든 것을 본다.
+
+    음훈 작업은 설정(`provisional_readings`)이 꺼져 있으면 큐가 내주지 않고 남겨 둔다. 그동안은 처리 중으로 치지 않는다.
+    """
+    kinds = [kind for key, kind in KANJI_INFO_TASKS.items() if key != "readings" or get_settings().provisional_readings]
     rows = session.execute(
-        select(Task.kind, Task.target).where(
-            Task.kind.in_(KANJI_INFO_TASKS.values()), Task.status.in_(("대기", "진행 중")),
-        )
+        select(Task.kind, Task.target).where(Task.kind.in_(kinds), Task.status.in_(("대기", "진행 중")))
     ).all()
     busy = {kind for kind, target in rows if char in (target or {}).get("kanji", ())}
     return {key: kind in busy for key, kind in KANJI_INFO_TASKS.items()}

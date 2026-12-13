@@ -17,6 +17,11 @@ export function useKanjiDetail(char: string, summary = false) {
     queryKey: ["kanji", "detail", char],
     queryFn: ({ signal }) => fetchApi<KanjiDetail>("/kanji/" + encodeURIComponent(char), { signal }),
     refetchOnMount: !summary,
+    // 뜻이나 음훈 작업이 대기나 진행 중인 동안만 다시 받는다. 끝나면 "처리 중"이 값으로 바뀐다.
+    refetchInterval: (query) => {
+      const processing = query.state.data?.processing;
+      return processing && (processing.meaning || processing.readings) ? 3000 : false;
+    },
   });
 }
 
