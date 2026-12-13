@@ -1152,11 +1152,45 @@ def test_samples_are_offered_for_new_import_with_names_and_source(tmp_path):
             assert connection.execute("SELECT note, source FROM run").fetchall() == [("JLPT N2 01.md", "file")]
 
 
+def test_check_samples_are_a_second_group_without_the_answer_key(tmp_path):
+    """검수 샘플(일부러 틀린 곳이 있는 노트). 정답표와 안내, macOS가 남기는 `._*`는 내보내지 않는다."""
+    notes, guide = practice_folder(tmp_path)
+    (notes / "._JLPT N2 01.md").write_bytes(b"\x00\x05\x16\x07apple")
+    root = tmp_path / "check"
+    checks = root / "어휘"
+    checks.mkdir(parents=True)
+    (root / "index.md").write_text("| 검수 N2 01 | 温宝 → 温室 |\n", encoding="utf-8")
+    (root / "검수 테스트 안내.md").write_text("오류를 일부러 넣었다\n", encoding="utf-8")
+    (checks / "검수 N1 01.md").write_text("購人 こうにゅう 구입\n", encoding="utf-8")
+    (checks / "검수 N2 01.md").write_text("温宝 おんしつ 온실\n", encoding="utf-8")
+    (checks / "._검수 N2 01.md").write_bytes(b"\x00\x05\x16\x07apple")
+    (checks / "index.md").write_text("정답표\n", encoding="utf-8")
+    settings = start_settings(tmp_path, practice_notes=notes, practice_guide=guide, practice_first="JLPT N2 01",
+                              practice_check_notes=checks)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        info = client.get("/gw/practice").json()
+        assert [sample["name"] for sample in info["samples"]] == ["JLPT N2 01", "JLPT N2 02", "JLPT N1 01"]
+        # 같은 급수(N2)를 먼저. 이름과 파일 이름과 글만
+        assert info["check_samples"] == [
+            {"name": "검수 N2 01", "file": "검수 N2 01.md", "text": "温宝 おんしつ 온실\n"},
+            {"name": "검수 N1 01", "file": "검수 N1 01.md", "text": "購人 こうにゅう 구입\n"},
+        ]
+        dumped = json.dumps(info, ensure_ascii=False)
+        assert "温室" not in dumped and "정답표" not in dumped and "일부러 넣었다" not in dumped and "apple" not in dumped
+        assert info["source"] == "샘플: OpenJLPT 기반, CC BY-SA 4.0"
+    # 검수 샘플만 있어도 출처 줄은 있다
+    (tmp_path / "only").mkdir()
+    only = start_settings(tmp_path / "only", practice_check_notes=checks)
+    with TestClient(create_gateway(only, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        info = client.get("/gw/practice").json()
+        assert info["samples"] == [] and len(info["check_samples"]) == 2 and info["source"]
+
+
 def test_samples_are_not_offered_without_notes(tmp_path):
     settings = start_settings(tmp_path)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
         info = client.get("/gw/practice").json()
-        assert info["samples"] == [] and info["source"] == "" and info["guide"] is None
+        assert info["samples"] == [] and info["check_samples"] == [] and info["source"] == "" and info["guide"] is None
         assert client.get("/gw/practice/guide").status_code == 404
 
 

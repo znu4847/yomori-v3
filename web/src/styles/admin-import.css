@@ -492,6 +492,32 @@
   font-size: var(--font-15);
 }
 
+/* 검수 샘플이 있으면 두 묶음. 검수 샘플 단추는 이름 밑에 "일부러 틀린 곳이 있습니다"를 작게 */
+.admin-sample-group {
+  display: grid;
+  gap: var(--s6);
+}
+
+.admin-sample-title {
+  margin: 0;
+  font-size: var(--font-13);
+  font-weight: 600;
+  color: var(--admin-ink);
+}
+
+.admin-sample.check {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding-block: var(--s6);
+}
+
+.admin-sample-mark {
+  font-size: var(--font-12);
+  color: var(--muted);
+}
+
 .admin-sample-source {
   margin: 0;
   font-size: var(--font-12);

@@ -6,7 +6,7 @@ import { chooseFormat, importListKey, submitNote, useImportList, useModeNames } 
 import type { ImportItem, ImportMode, ModeNames, NoteFormat } from "../../api/admin";
 import { ApiError } from "../../api/fetch";
 import { fetchSamples } from "../../api/gateway";
-import type { Practice } from "../../api/gateway";
+import type { Practice, Sample } from "../../api/gateway";
 import { QueryError } from "../../parts/Feedback";
 import { useNarrow } from "../../state/narrow";
 import { useAdmin } from "../../state/admin";
@@ -93,17 +93,30 @@ function FormatAsk({ form, onChoose, modes }: { form: Form; onChoose: (format: N
   </div>;
 }
 
-type Samples = Pick<Practice, "samples" | "source" | "guide">;
+type Samples = Pick<Practice, "samples" | "check_samples" | "source" | "guide">;
 
 // 테스터 샘플 고르기(공개 실습의 관문이 샘플을 줄 때만). 노트 이름만 보이고, 고르면 그 글이 붙여넣기 상자에 들어간다.
 // 출처 한 줄(이용 조건이 출처 표시를 요구한다)과 안내 문서 고리만 작게 둔다. 명세 "v3 노트 넣기"의 "새로 넣기"
 export function SamplePicker({ samples, open, onPick }: { samples: Samples; open: boolean; onPick: (file: string, text: string) => void }) {
   if (!open) return null;
-  return <div className="admin-samples">
-    <div className="admin-sample-list" id="admin-sample-list" role="group" aria-label="샘플 노트">
-      {samples.samples.map((sample) => <button key={sample.file} type="button" className="admin-sample"
-        onClick={() => onPick(sample.file, sample.text)}>{sample.name}</button>)}
-    </div>
+  const checks = samples.check_samples;
+  const buttons = (list: Sample[], check: boolean) => list.map((sample) => <button key={sample.file} type="button"
+    className={"admin-sample" + (check ? " check" : "")} onClick={() => onPick(sample.file, sample.text)}>
+    {sample.name}{check && <span className="admin-sample-mark">일부러 틀린 곳이 있습니다</span>}</button>);
+  // 검수 샘플이 있으면 "샘플"과 "검수 샘플(오류 포함)" 두 묶음. 정답표와 오류 위치는 보이지 않는다
+  return <div className="admin-samples" id="admin-sample-list">
+    {checks.length === 0
+      ? <div className="admin-sample-list" role="group" aria-label="샘플 노트">{buttons(samples.samples, false)}</div>
+      : <>
+        {samples.samples.length > 0 && <div className="admin-sample-group">
+          <p className="admin-sample-title" id="admin-sample-plain">샘플</p>
+          <div className="admin-sample-list" role="group" aria-labelledby="admin-sample-plain">{buttons(samples.samples, false)}</div>
+        </div>}
+        <div className="admin-sample-group">
+          <p className="admin-sample-title" id="admin-sample-check">검수 샘플(오류 포함)</p>
+          <div className="admin-sample-list" role="group" aria-labelledby="admin-sample-check">{buttons(checks, true)}</div>
+        </div>
+      </>}
     {samples.source && <p className="admin-sample-source">{samples.source}
       {samples.guide && <> · <a href={samples.guide} target="_blank" rel="noopener noreferrer">안내 문서</a></>}</p>}
   </div>;

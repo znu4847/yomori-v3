@@ -80,6 +80,9 @@ class GatewaySettings:
     practice_notes: Path | None = None
     practice_guide: Path | None = None
     practice_first: str = ""
+    # 검수 샘플(오류를 일부러 섞은 노트, 명세 "v3 노트 넣기"의 "샘플"). 노트가 있는 폴더(예 `.../어휘`)를 가리킨다.
+    # 그 폴더의 `*.md`만 보인다. 정답표(`index.md`)와 안내는 그 위 폴더에 두고 내보내지 않는다
+    practice_check_notes: Path | None = None
     # 새 사용자의 단어장을 빈 것 대신 이 시드 단어장(yomori.sqlite3)의 사본으로 시작한다(저장소 밖, 설정으로만)
     seed_database: Path | None = None
     # 모델별 정가 단가표(JSON, 100만 토큰당 달러: {"모델": {"input": .., "cached_input": .., "cache_write": .., "output": ..}}).
@@ -226,6 +229,7 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         practice_notes=path_or_none("YOMORI_GW_PRACTICE_NOTES"),
         practice_guide=path_or_none("YOMORI_GW_PRACTICE_GUIDE"),
         practice_first=env.get("YOMORI_GW_PRACTICE_FIRST", "").strip(),
+        practice_check_notes=path_or_none("YOMORI_GW_PRACTICE_CHECK_NOTES"),
         seed_database=path_or_none("YOMORI_GW_SEED"),
         prices_file=Path(env.get("YOMORI_GW_PRICES", "~/.config/yomori/prices.json")).expanduser(),
         format_threshold=threshold_value(env.get("YOMORI_GW_FORMAT_THRESHOLD", "0.8")),

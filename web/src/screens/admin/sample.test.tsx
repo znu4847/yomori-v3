@@ -14,9 +14,15 @@ const SAMPLES = {
     { name: "JLPT N2 01", file: "JLPT N2 01.md", text: "快晴 かいせい 쾌청\n" },
     { name: "JLPT N1 01", file: "JLPT N1 01.md", text: "形態 けいたい 형태\n" },
   ],
+  check_samples: [],
   source: "샘플: OpenJLPT 기반, CC BY-SA 4.0",
   guide: "/gw/practice/guide",
 };
+
+const CHECKS = [
+  { name: "검수 N2 01", file: "검수 N2 01.md", text: "温宝 おんしつ 온실\n" },
+  { name: "검수 N1 01", file: "검수 N1 01.md", text: "購人 こうにゅう 구입\n" },
+];
 
 const apply = (form: Form, ...actions: FormAction[]) => actions.reduce(formReducer, form);
 const render = (node: React.ReactNode) =>
@@ -41,6 +47,24 @@ describe("샘플 단추", () => {
     expect(html).toContain('href="/gw/practice/guide"');
     expect(html).not.toContain("快晴");  // 글은 고른 뒤 붙여넣기 상자에서 본다
     expect(render(<SamplePicker samples={SAMPLES} open={false} onPick={() => {}} />)).toBe("");
+    // 검수 샘플이 없으면 묶음 이름도 없다
+    expect(html).not.toContain("검수 샘플");
+  });
+
+  it("검수 샘플이 있으면 \"샘플\"과 \"검수 샘플(오류 포함)\" 두 묶음이고, 검수 샘플 이름 옆에 틀린 곳이 있다고 적는다", () => {
+    const html = render(<SamplePicker samples={{ ...SAMPLES, check_samples: CHECKS }} open onPick={() => {}} />);
+    const at = (text: string) => html.indexOf(text);
+    expect(at(">샘플<")).toBeGreaterThan(-1);
+    expect(at(">샘플<")).toBeLessThan(at("JLPT N2 01"));
+    expect(at("JLPT N1 01")).toBeLessThan(at("검수 샘플(오류 포함)"));
+    expect(at("검수 샘플(오류 포함)")).toBeLessThan(at("검수 N2 01"));
+    expect(html.split("일부러 틀린 곳이 있습니다").length - 1).toBe(2);  // 검수 샘플마다, 테스터 샘플에는 없다
+    expect(html).not.toContain("温宝");  // 글(과 틀린 곳)은 고른 뒤 붙여넣기 상자에서 본다
+    expect(html).toContain("샘플: OpenJLPT 기반, CC BY-SA 4.0");
+    // 검수 샘플을 고르면 그 글과 파일 이름이 간다
+    const form = apply({ ...INITIAL_FORM, open: true }, { type: "sample", file: CHECKS[0].file, text: CHECKS[0].text });
+    expect(form.path === "paste" && form.text).toBe("温宝 おんしつ 온실\n");
+    expect(noteInput(form)).toEqual({ kind: "paste", text: "温宝 おんしつ 온실\n", name: "검수 N2 01.md" });
   });
 
   it("고르면 붙여넣기 상자에 글이 들어가고 고칠 수 있으며, 넣기 이름은 샘플의 파일 이름이다", () => {
@@ -89,5 +113,8 @@ describe("샘플 단추", () => {
     expect(await fetchSamples()).toBeNull();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...SAMPLES, guide: "https://evil.example/" })));
     expect((await fetchSamples())?.guide).toBeNull();
+    // 검수 샘플만 있어도 단추가 있다. 모양이 틀린 것은 뺀다
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ samples: [], check_samples: [...CHECKS, { name: 1 }], source: "s" })));
+    expect((await fetchSamples())?.check_samples).toEqual(CHECKS);
   });
 });

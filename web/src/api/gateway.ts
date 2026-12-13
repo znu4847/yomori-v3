@@ -30,6 +30,8 @@ export interface Practice {
   limits: string;
   seed: boolean;
   samples: Sample[];
+  // 검수 샘플: 일부러 틀린 곳이 있는 노트(명세 "v3 노트 넣기"의 "샘플"). 이름과 글만 온다
+  check_samples: Sample[];
   source: string;
   guide: string | null;
 }
@@ -80,14 +82,15 @@ function isSample(value: unknown): value is Sample {
 }
 
 // 새로 넣기의 샘플. 내 단어장(관문 뒤의 "mine")에서만 묻는다. 8790이나 읽기 전용 데모, 줄 샘플이 없으면 null
-export async function fetchSamples(signal?: AbortSignal): Promise<Pick<Practice, "samples" | "source" | "guide"> | null> {
+export async function fetchSamples(signal?: AbortSignal): Promise<Pick<Practice, "samples" | "check_samples" | "source" | "guide"> | null> {
   if (typeof window === "undefined" || (window as { yomoriSpace?: unknown }).yomoriSpace !== "mine") return null;
   const response = await fetch("/gw/practice", { signal, credentials: "same-origin" });
   if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) return null;
   const body = await response.json().catch(() => null) as Partial<Practice> | null;
   const samples = Array.isArray(body?.samples) ? body.samples.filter(isSample) : [];
-  if (samples.length === 0) return null;
-  return { samples, source: typeof body?.source === "string" ? body.source : "",
+  const checks = Array.isArray(body?.check_samples) ? body.check_samples.filter(isSample) : [];
+  if (samples.length === 0 && checks.length === 0) return null;
+  return { samples, check_samples: checks, source: typeof body?.source === "string" ? body.source : "",
     guide: typeof body?.guide === "string" && body.guide.startsWith("/gw/") ? body.guide : null };
 }
 

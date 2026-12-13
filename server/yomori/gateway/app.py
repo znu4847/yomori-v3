@@ -234,16 +234,27 @@ def render_markdown(text: str) -> str:
     return "".join(out)
 
 
-def practice_notes(settings: GatewaySettings) -> list[Path]:
-    """새로 넣기의 "샘플"에 보일 테스터 샘플 노트. `practice_first`(예 "JLPT N2 01")를 맨 앞에,
-    그와 같은 묶음(이름의 마지막 낱말을 뺀 것, 예 "JLPT N2")을 그다음에, 나머지는 이름 차례로."""
-    folder = settings.practice_notes
+def sample_notes(folder: Path | None, first: str) -> list[Path]:
+    """새로 넣기의 "샘플"에 보일 노트(폴더 바로 밑의 `*.md`). `first`(예 "JLPT N2 01")를 맨 앞에, 그와 같은 급수
+    (마지막에서 둘째 낱말, 예 "N2")가 이름에 든 것을 그다음에, 나머지는 이름 차례로. 숨은 파일(macOS가 남기는 `._*`)과
+    정답표 이름(`index.md`)은 빼고 내보내지 않는다."""
     if folder is None or not folder.is_dir():
         return []
-    first = settings.practice_first
-    group = first.rsplit(" ", 1)[0] if " " in first else first
-    notes = [path for path in folder.glob("*.md") if path.is_file()]
-    return sorted(notes, key=lambda path: (path.stem != first, not (group and path.stem.startswith(group + " ")), path.stem))
+    words = first.split()
+    level = words[-2] if len(words) >= 2 else ""
+    notes = [path for path in folder.glob("*.md")
+             if path.is_file() and not path.name.startswith(".") and path.stem.lower() != "index"]
+    return sorted(notes, key=lambda path: (path.stem != first, not (level and level in path.stem.split()), path.stem))
+
+
+def practice_notes(settings: GatewaySettings) -> list[Path]:
+    """테스터 샘플(틀린 곳이 없다)."""
+    return sample_notes(settings.practice_notes, settings.practice_first)
+
+
+def check_notes(settings: GatewaySettings) -> list[Path]:
+    """검수 샘플(일부러 틀린 곳이 있다). 차례는 테스터 샘플과 같은 급수를 먼저."""
+    return sample_notes(settings.practice_check_notes, settings.practice_first)
 
 
 # 샘플의 출처(이용 조건이 출처 표시를 요구한다). 안내 문서는 /gw/practice/guide에서 본다
@@ -472,13 +483,15 @@ def create_gateway(
         샘플 안내 문서의 다른 내용(확인해 볼 것, 참고 한자)은 보이지 않는다."""
         if not settings.start_enabled:
             return error(404, "not_found", "그런 주소가 없습니다")
-        samples = [{"name": path.stem, "file": path.name, "text": path.read_text(encoding="utf-8")}
-                   for path in practice_notes(settings)]
+        note = lambda path: {"name": path.stem, "file": path.name, "text": path.read_text(encoding="utf-8")}
+        samples = [note(path) for path in practice_notes(settings)]
+        # 검수 샘플: 이름과 글만. 정답표와 오류 위치는 보이지 않는다
+        checks = [note(path) for path in check_notes(settings)]
         guide = settings.practice_guide is not None and settings.practice_guide.is_file()
         return {
             "notice": START_NOTICE, "limits": limits_text(settings), "seed": settings.seed_database is not None,
-            "samples": samples, "source": SAMPLE_SOURCE if samples else "",
-            "guide": "/gw/practice/guide" if samples and guide else None,
+            "samples": samples, "check_samples": checks, "source": SAMPLE_SOURCE if samples or checks else "",
+            "guide": "/gw/practice/guide" if (samples or checks) and guide else None,
         }
 
     @app.get("/gw/practice/guide", response_class=HTMLResponse)

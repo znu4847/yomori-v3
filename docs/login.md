@@ -237,7 +237,7 @@
 - 앱이 쓰는 관문의 주소(관문에만 있다. 8790에서는 없어서 메뉴 항목이 보이지 않는다)
   - `GET /gw/space`: `{"space": "demo"|"mine", "has_mine": .., "start": ..}`
   - `POST /gw/space` `{"space": ..}`: 쪽을 바꾼다. 내 단어장이 없으면 409
-  - `GET /gw/practice`: 시작 전의 안내(노트가 가는 곳, 한도)와 새로 넣기의 테스터 샘플(`samples`: 이름, 파일 이름, 글), 출처 한 줄(`source`), 안내 문서 주소(`guide`)
+  - `GET /gw/practice`: 시작 전의 안내(노트가 가는 곳, 한도)와 새로 넣기의 테스터 샘플(`samples`: 이름, 파일 이름, 글)과 검수 샘플(`check_samples`, 같은 모양), 출처 한 줄(`source`), 안내 문서 주소(`guide`). 검수 샘플은 일부러 틀린 곳이 있는 노트로 `YOMORI_GW_PRACTICE_CHECK_NOTES`(노트 폴더, 예 `.../JLPT 검수 테스트 샘플/어휘`)가 가리킨다. 그 폴더 바로 밑의 `*.md`만 내보내고 숨은 파일(`._*`)과 `index.md`는 뺀다. 정답표와 안내는 그 위 폴더에 있어 내보내지 않는다. 앱은 "샘플"과 "검수 샘플(오류 포함)" 두 묶음으로 보이고 검수 샘플마다 "일부러 틀린 곳이 있습니다"를 작게 적는다
   - `GET /gw/practice/guide`: 샘플 안내 문서(출처와 이용 조건)를 HTML로(바깥 고리만 고리로)
   - `POST /start`: id 발급(아래)
 - 화면 기억: 관문이 넘기는 HTML의 `</head>` 앞에 `window.yomoriSpace="demo"|"mine"`을 적는다. 앱은 localStorage의 키(지나온 길 `yomori.trail`, 고른 목록, 관리의 탭)를 `yomori.demo.*`, `yomori.mine.*`로 나눈다. 한쪽에서 보던 한자가 다른 쪽에서 "없는 단어"로 열리지 않는다. 관문이 없으면 키는 그대로다

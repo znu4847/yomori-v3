@@ -33,6 +33,7 @@ YOMORI_GW_SEED=<시드 단어장>/yomori.sqlite3
 YOMORI_GW_PRACTICE_NOTES=<테스터 샘플 노트 폴더>
 YOMORI_GW_PRACTICE_GUIDE=<안내 문서>
 YOMORI_GW_PRACTICE_FIRST=<샘플 목록의 맨 앞 노트 이름>
+YOMORI_GW_PRACTICE_CHECK_NOTES=<검수 샘플 노트 폴더(정답표가 없는 노트 폴더). 없으면 검수 샘플 묶음이 없다>
 ```
 
 가격 단가표는 `~/.config/yomori/prices.json`(`docs/login.md`의 "맨 위 띠"). 저장소 사본(작업 트리가 아닌 고정된 곳)의 `server/`에서:
