@@ -445,7 +445,8 @@ def test_estimated_tokens_are_not_shown(client, agent):
 
 
 def test_worker_keeps_events_when_server_errs_and_drops_refused_ones():
-    answers = [(500, {}), (0, {}), (200, {}), (400, {}), (500, {}), (500, {}), (500, {})]
+    answers = [(500, {}), (0, {}), (200, {}), (400, {}), (0, {}), (0, {}), (0, {}), (0, {}), (200, {}),
+               (500, {}), (500, {}), (500, {}), (200, {})]
     sent = []
 
     def post(path, body):
@@ -461,9 +462,18 @@ def test_worker_keeps_events_when_server_errs_and_drops_refused_ones():
     hermes_run.flush()               # 400: 받지 않는다. 버린다
     assert hermes_run.pending == []
     hermes_run.pending.append({"key": "m2", "type": "speech", "text": "말"})
-    for _ in range(3):               # 500이 잇달아 세 번이면 버린다
+    for _ in range(4):               # 서버에 닿지 않는 동안은 몇 번이든 버리지 않는다
         hermes_run.flush(force=True)
-    assert hermes_run.pending == [] and sent[-3:] == [["m2"]] * 3
+    hermes_run.pending.append({"key": "m3", "type": "speech", "text": "말"})
+    hermes_run.flush()               # 서버가 돌아왔다. 남긴 것과 새 것을 함께 올린다
+    assert sent[-5:] == [["m2"]] * 4 + [["m2", "m3"]] and hermes_run.pending == []
+    hermes_run.pending.append({"key": "m4", "type": "speech", "text": "말"})
+    for _ in range(3):               # 같은 묶음에 5xx가 세 번 잇달면 버린다(묶음 안의 기록이 오류를 낼 수 있다)
+        hermes_run.flush(force=True)
+    assert hermes_run.pending == []
+    hermes_run.pending.append({"key": "m5", "type": "speech", "text": "말"})
+    hermes_run.flush()
+    assert sent[-4:] == [["m4"]] * 3 + [["m5"]] and answers == []
 
 
 def test_broken_hermes_rows_are_skipped_without_losing_others(tmp_path):

@@ -338,7 +338,9 @@ class ToolCall(Base):
     message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     # 에이전트 흐름: 몇 번째 시도에서 불렀는가(작업의 attempts + 1), 도구가 돌려준 result(거절이면 null),
-    # 이 호출로 이은 Hermes의 호출 id(`agent_event.call_id`). 흐름이 생기기 전의 줄은 셋 다 비어 있다.
+    # 이 호출로 이은 Hermes의 호출 id(`agent_event.call_id`). 시도가 닫힐 때 서버의 기록만으로 붙였으면 `server-<id>`이고,
+    # 그 뒤에 늦게 온 Hermes의 호출과 맞으면 그 호출의 id로 바뀐다(흐름의 줄은 `server-<id>` 그대로). 흐름이 생기기 전의
+    # 줄은 셋 다 비어 있다.
     attempt: Mapped[int | None]
     result: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     call_id: Mapped[str | None]
