@@ -87,6 +87,11 @@ class GatewaySettings:
     # 등록은 포트 자리마다 하나라서 등록 수는 `ports`의 수(최대 `max_registrations`)를 넘지 않는다
     mcp_register: bool = False
     max_registrations: int = 10
+    # 새로 더한 등록을 Hermes가 읽어 도구를 붙이기까지 기다리는 초. 그 전에 작업꾼을 붙이면 에이전트가 도구 없이 돈다
+    mcp_settle_seconds: int = 75
+    # 인스턴스 서버의 형식 판별 기준(`YOMORI_FORMAT_THRESHOLD`). jev의 가장 높은 확률이 이것을 넘으면 묻지 않고 정하고,
+    # "학습 노트 아님"이 넘으면 거절한다. 비우면 늘 사람에게 묻는다
+    format_threshold: str = "0.8"
     # 인스턴스에 주는 노트 하나의 상한(바이트, `YOMORI_NOTE_MAX_BYTES`). 카드 몇 장 분량이다
     note_max_bytes: int = 8 * 1024
     # 관문이 받는 요청 본문의 상한(바이트)
@@ -164,6 +169,10 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         # 비우면 사용자의 모델이 풀린다. 막는 쪽으로
         raise ValueError("YOMORI_GW_MODELS가 비었다")
     root = Path(env.get("YOMORI_GW_ROOT", "~/dev/yomori-v3-data/gateway")).expanduser().resolve()
+    threshold = env.get("YOMORI_GW_FORMAT_THRESHOLD", "0.8").strip()
+    # 틀린 값이면 인스턴스 서버마다 뜨지 못하므로 관문이 뜰 때 알린다
+    if threshold and not 0 <= float(threshold) <= 1:
+        raise ValueError(f"YOMORI_GW_FORMAT_THRESHOLD는 0과 1 사이의 수다(받은 값: {threshold!r})")
 
     def number(name: str, default: int) -> int:
         value = env.get(name, "").strip()
@@ -218,4 +227,6 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         practice_first=env.get("YOMORI_GW_PRACTICE_FIRST", "").strip(),
         seed_database=path_or_none("YOMORI_GW_SEED"),
         prices_file=Path(env.get("YOMORI_GW_PRICES", "~/.config/yomori/prices.json")).expanduser(),
+        mcp_settle_seconds=number("YOMORI_GW_MCP_SETTLE", 75),
+        format_threshold=threshold,
     )

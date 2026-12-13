@@ -8,6 +8,7 @@ import logging
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from yomori.gateway.config import GatewaySettings
@@ -19,11 +20,14 @@ TIMEOUT = 120
 
 
 class Registry:
-    def __init__(self, settings: GatewaySettings, run=subprocess.run) -> None:
+    def __init__(self, settings: GatewaySettings, run=subprocess.run, clock=time.monotonic) -> None:
         self.settings = settings
         self.run = run
+        self.clock = clock
         self.lock = threading.Lock()
         self.registered: set[int] = set()
+        # 이 관문이 더한 때. Hermes가 새 등록을 읽기까지 시간이 걸린다(`settled`)
+        self.added_at: dict[int, float] = {}
 
     @property
     def enabled(self) -> bool:
@@ -66,8 +70,14 @@ class Registry:
                     pass
                 return False
             self.registered.add(port)
+            self.added_at[port] = self.clock()
             log.info("MCP 등록 %s를 더했다", self.name(port))
             return True
+
+    def settled(self, port: int) -> bool:
+        """새로 더한 등록이면 `mcp_settle_seconds`가 지났는가. 등록을 쓰지 않거나 전부터 있던 것이면 True."""
+        added = self.added_at.get(port)
+        return not self.enabled or added is None or self.clock() - added >= self.settings.mcp_settle_seconds
 
     def enabled_in_list(self, port: int) -> bool:
         listed = self.hermes("list").stdout
@@ -84,6 +94,7 @@ class Registry:
                 log.exception("MCP 등록 %s를 지우지 못했다", self.name(port))
                 return
             self.registered.discard(port)
+            self.added_at.pop(port, None)
             log.info("MCP 등록 %s를 지웠다", self.name(port))
 
     def keep_only(self, ports: set[int]) -> None:

@@ -150,6 +150,11 @@ class Instances:
             })
         if s.web_dir is not None:
             env["YOMORI_WEB_DIR"] = str(s.web_dir)
+        # `YOMORI_*`는 위에서 빠지므로 관문이 정한 형식 판별 기준과 단가표(넣기 화면의 가격)를 따로 넘긴다
+        if s.format_threshold:
+            env["YOMORI_FORMAT_THRESHOLD"] = s.format_threshold
+        if s.prices_file is not None and s.prices_file.is_file():
+            env["YOMORI_PRICES"] = str(s.prices_file)
         return env
 
     def worker_env(self, instance: Instance) -> dict[str, str]:
@@ -532,6 +537,9 @@ class Instances:
             # 작업꾼이 쓸 MCP 등록(공용 프로필). 자리가 날 때만 더한다. 되지 않으면 붙이지 않고 다음에 다시 해 본다
             if not self.registry.ensure(instance.port):
                 continue
+            # 막 더한 등록이면 Hermes가 도구를 붙일 때까지 다음 차례로 미룬다(기다리는 순서는 그대로)
+            if not self.registry.settled(instance.port):
+                continue
             with self.lock:
                 if self.running_workers() >= self.settings.max_workers:
                     break
@@ -637,13 +645,17 @@ def hermes_state_databases() -> list[Path]:
 
 
 def read_prices(path: Path | None) -> dict[str, dict[str, float]]:
-    """정가 단가표. 없거나 읽지 못하면 빈 표(가격을 모른다)."""
+    """정가 단가표. 없거나 읽지 못하면 빈 표(가격을 모른다). 인스턴스 서버의 단가표(`YOMORI_PRICES`, 모델이
+    `models` 밑에 있다)와 같은 파일을 읽는다. 모델이 맨 위에 있는 예전 모양도 읽는다."""
     if path is None or not path.is_file():
         return {}
     try:
         table = json.loads(path.read_text(encoding="utf-8"))
-        return {str(model): {key: float(value) for key, value in unit.items()}
-                for model, unit in table.items() if isinstance(unit, dict) and "input" in unit and "output" in unit}
+        if isinstance(table.get("models"), dict):
+            table = table["models"]
+        return {str(model): {key: float(value) for key, value in unit.items() if type(value) in (int, float)}
+                for model, unit in table.items()
+                if not str(model).startswith("_") and isinstance(unit, dict) and "input" in unit and "output" in unit}
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
 

@@ -1,8 +1,7 @@
 // 관리 > 노트 넣기 > 워크플로 탭의 본문(시안 10~13, d1~d5, 05·06, 09). 관리 틀과 탭 줄, 대기 화면은 넣기 탭의 몫이고,
 // 진행·끝남·오류인 넣기에서 이 컴포넌트를 꽂는다. 명세 "관리 > 노트 넣기"의 워크플로와 에이전트 흐름
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentWork, Workflow, WorkflowResult, WorkflowStep } from "../../../api/admin";
 import {
   isActive, isTaskFinished, tasksKey, traceMissing, useModeNames, useTaskTrace, useWorkflow, useWorkflowTasks,
@@ -78,22 +77,14 @@ function Meta({ items }: { items: MetaItem[] }) {
   </ul>;
 }
 
-// 머리의 토큰 옆: 입력·출력·캐시와 정가를 펼치는 단추. 서버가 usage를 주지 않으면(예전 서버) 없다
-function TokenToggle({ open, onToggle, panel }: { open: boolean; onToggle: () => void; panel: string }) {
-  return <button type="button" className="token-toggle wf-token-toggle" aria-expanded={open} aria-controls={panel}
-    onClick={onToggle}>{open ? "토큰 접기" : "입력·출력·가격"}</button>;
-}
-
+// 머리 아래에 입력·출력·캐시와 정가를 늘 보인다. 서버가 usage를 주지 않으면(예전 서버) 없다
 function Head({ workflow, layout }: { workflow: Workflow; layout: Layout }) {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
   const usage = workflow.usage ?? null;
-  const toggle = usage && <TokenToggle open={open} onToggle={() => setOpen(!open)} panel={panelId} />;
-  const panel = usage && open && <div id={panelId} className="wf-token-panel"><TokenBreakdown usage={usage} /></div>;
-  return <>{<HeadLine workflow={workflow} layout={layout} toggle={toggle} />}{panel}</>;
+  return <><HeadLine workflow={workflow} layout={layout} />
+    {usage && <div className="wf-token-panel"><TokenBreakdown usage={usage} /></div>}</>;
 }
 
-function HeadLine({ workflow, layout, toggle }: { workflow: Workflow; layout: Layout; toggle: ReactNode }) {
+function HeadLine({ workflow, layout }: { workflow: Workflow; layout: Layout }) {
   const now = useNow();
   const badge = workflowBadge(workflow);
   const live = isActive(workflow.status);
@@ -116,7 +107,6 @@ function HeadLine({ workflow, layout, toggle }: { workflow: Workflow; layout: La
         { value: live && workflow.elapsed_s !== null ? `${elapsed} 경과` : elapsed, strong: true },
         { value: `${tokens} 토큰`, strong: true },
       ]} />
-      {toggle}
       <FormatChip workflow={workflow} />
       {about}
     </header>;
@@ -136,13 +126,12 @@ function HeadLine({ workflow, layout, toggle }: { workflow: Workflow; layout: La
       <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge></div>
       <Meta items={kind} />
       <Meta items={time} />
-      {toggle}
       <FormatChip workflow={workflow} />
       {about}
     </header>;
   }
   return <header className="wf-head wf-head-tablet">
-    <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge><Meta items={time} />{toggle}</div>
+    <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge><Meta items={time} /></div>
     <Meta items={kind} />
     <FormatChip workflow={workflow} />
     {about}
