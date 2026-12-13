@@ -117,7 +117,7 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
       <span className="admin-mode-label" id="admin-mode-label">방식</span>
       <div className="admin-modes" role="group" aria-labelledby="admin-mode-label">
         {MODES.map((mode) => <button key={mode} type="button" aria-pressed={form.mode === mode}
-          disabled={mode === "B" && form.noB}
+          disabled={locked || (mode === "B" && form.noB)}
           className={"admin-mode" + (form.mode === mode ? " on" : "") + (mode === "B" && modeBlocked(form) ? " blocked" : "")}
           onClick={() => dispatch({ type: "mode", mode })}>{mode}</button>)}
       </div>

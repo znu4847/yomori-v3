@@ -281,6 +281,9 @@ describe("새로 넣기: 입력", () => {
     const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new Uint8Array(NOTE_MAX_BYTES).fill(0x61)]);
     expect(await fileProblem(new File([bom], "0364~0370.md"))).toBeNull();
     expect(await fileProblem(new File([bom, "a"], "0364~0370.md"))).toBe(TOO_LARGE);
+    // 두 번째 BOM은 서버처럼 글자(3바이트)로 센다
+    const twice = new Uint8Array([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, ...new Uint8Array(NOTE_MAX_BYTES - 2).fill(0x61)]);
+    expect(await fileProblem(new File([twice], "0364~0370.md"))).toBe(TOO_LARGE);
     // CRLF 파일도 LF로 센다
     expect(await fileProblem(new File([crlf], "어휘 메모.md"))).toBeNull();
     expect(await fileProblem(new File([crlf + "x"], "어휘 메모.md"))).toBe(TOO_LARGE);
@@ -549,6 +552,16 @@ describe("새로 넣기: 요청 키", () => {
     it.set({ type: "text", text: "うっかり 깜빡, 무심코" });
     await it.run.run();
     expect(keyOf(fetch, 4)).not.toBe(again);
+    // 보내는 동안에는 방식을 바꾸지 못해 답을 받지 못한 실행의 키가 남는다
+    let finish: () => void = () => {};
+    answer = () => new Promise<Response>((_, reject) => { finish = () => reject(new TypeError("Failed to fetch")); });
+    const pending = it.run.run();
+    const sent = keyOf(fetch, 5);
+    it.set({ type: "mode", mode: "v2" });
+    expect(it.form().mode).toBe("A");
+    finish();
+    await pending;
+    expect(it.form().requestKey).toBe(sent);
     // 거절이나 형식 물음을 받으면 키를 지운다
     answer = async () => json(422, { code: "no_items", message: "넣을 항목이 없다." });
     await it.run.run();

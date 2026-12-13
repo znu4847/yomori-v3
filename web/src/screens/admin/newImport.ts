@@ -37,7 +37,7 @@ export function fileSizeProblem(size: number, bytes: () => Uint8Array): string |
   if (size > 2 * NOTE_MAX_BYTES + BOM.length) return TOO_LARGE;
   const body = withoutBom(bytes());
   if (body.length > 2 * NOTE_MAX_BYTES) return TOO_LARGE;
-  return noteSize(new TextDecoder("utf-8").decode(body)) > NOTE_MAX_BYTES ? TOO_LARGE : null;
+  return noteSize(new TextDecoder("utf-8", { ignoreBOM: true }).decode(body)) > NOTE_MAX_BYTES ? TOO_LARGE : null;
 }
 
 export function extensionProblem(name: string): string | null {
@@ -150,8 +150,9 @@ export function formReducer(form: Form, action: FormAction): Form {
     case "fileChecked":
       return action.file === form.file ? { ...form, checking: false, fileProblem: action.problem } : form;
     case "mode":
-      // B를 쓸 수 없으면 B는 고르지 못한다. 다른 방식은 언제든 고른다
-      if (action.mode === "B" && form.noB) return form;
+      // 보내는 동안에는 바꾸지 못한다(바꾸면 요청 키가 지워져 다시 실행이 같은 넣기를 또 만든다).
+      // B를 쓸 수 없으면 B는 고르지 못한다
+      if (inputLocked(form) || (action.mode === "B" && form.noB)) return form;
       return form.mode === action.mode ? form : { ...form, mode: action.mode, requestKey: null };
     case "send":
       return { ...form, phase: { kind: "sending" }, requestKey: action.key };
@@ -191,7 +192,7 @@ export function noteInput(form: Form): NoteInput | null {
 
 export const modeBlocked = (form: Form) => form.mode === "B" && form.noB;
 
-// 보내거나 형식을 등록하는 동안에는 넣을 것을 바꾸지 못한다. 바꾸면 앞의 답이 새 입력에 붙는다
+// 보내거나 형식을 등록하는 동안에는 넣을 것과 방식을 바꾸지 못한다. 바꾸면 앞의 답이 새 입력에 붙는다
 export function inputLocked(form: Form): boolean {
   return form.phase.kind === "sending" || (form.phase.kind === "ask" && form.phase.choosing !== null);
 }
