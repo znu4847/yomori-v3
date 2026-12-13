@@ -66,7 +66,7 @@ def count_runs(settings: GatewaySettings, user_id: int) -> int:
         return connection.execute("SELECT COUNT(*) FROM run").fetchone()[0]
 
 
-def put_card(client: TestClient, who: dict[str, str], mode: str = "B") -> int:
+def put_card(client: TestClient, who: dict[str, str], mode: str = "A") -> int:
     asked = client.post("/api/imports/note", headers=who, data={"text": CARD, "mode": mode})
     assert asked.status_code == 200, asked.text
     assert asked.json()["status"] == "ask"
@@ -142,19 +142,18 @@ def test_cookie_is_not_forwarded_and_writes_need_same_origin(gateway):
     _settings, _app, client = gateway
     alice = login(client, "alice")
     evil = {**alice, "origin": "https://evil.example"}
-    assert client.post("/api/imports/note", headers=evil, data={"text": CARD, "mode": "B"}).status_code == 403
+    assert client.post("/api/imports/note", headers=evil, data={"text": CARD, "mode": "A"}).status_code == 403
     ours = {**alice, "origin": "http://127.0.0.1:8800"}
-    assert client.post("/api/imports/note", headers=ours, data={"text": CARD, "mode": "B"}).status_code == 200
+    assert client.post("/api/imports/note", headers=ours, data={"text": CARD, "mode": "A"}).status_code == 200
 
 
-def test_v2_mode_is_refused_and_the_default_mode_counts_as_v2(gateway):
+def test_mode_b_is_refused_for_users_and_v2_is_the_default(gateway):
     _settings, _app, client = gateway
     alice = login(client, "alice")
-    assert client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "v2"}).status_code == 403
-    assert client.post("/api/imports/note", headers=alice, data={"text": CARD}).status_code == 403
-    asked = client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "A"})
+    assert client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "B"}).status_code == 403
+    asked = client.post("/api/imports/note", headers=alice, data={"text": CARD})  # 방식을 적지 않으면 v2
     draft = asked.json()["draft"]
-    refused = client.post(f"/api/imports/note/{draft}/format", headers=alice, json={"format": "kanji_card", "mode": "v2"})
+    refused = client.post(f"/api/imports/note/{draft}/format", headers=alice, json={"format": "kanji_card", "mode": "B"})
     assert refused.status_code == 403 and refused.json()["code"] == "mode_not_allowed"
 
 
@@ -163,13 +162,13 @@ def test_budget_and_daily_note_limits(tmp_path):
     with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
         alice, bob = login(client, "alice"), login(client, "bob")
         put_card(client, alice)
-        second = client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "B"})
+        second = client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "A"})
         assert second.status_code == 429 and second.json()["code"] == "too_many_notes"
         # alice가 예산을 다 쓰면 alice만 막힌다
         put_card(client, bob)
         with sqlite3.connect(database(settings, 2)) as connection:
             connection.execute("INSERT INTO token_use (kind, tokens, used_at) VALUES ('card_agent', 1000, '2026-12-13')")
-        assert client.post("/api/imports/note", headers=bob, data={"text": CARD, "mode": "B"}).json()["code"] == "budget"
+        assert client.post("/api/imports/note", headers=bob, data={"text": CARD, "mode": "A"}).json()["code"] == "budget"
         assert client.get("/auth/me", headers=bob).json()["tokens_used"] == 1000
         assert client.get("/auth/me", headers=alice).json()["tokens_used"] == 0
 
@@ -182,7 +181,7 @@ def test_total_cap_stops_everyone(tmp_path):
         with sqlite3.connect(database(settings, 1)) as connection:
             connection.execute("INSERT INTO token_use (kind, tokens, used_at) VALUES ('card_agent', 500, '2026-12-13')")
         client.app.state.instances._total = (0.0, 0)
-        response = client.post("/api/imports/note", headers=bob, data={"text": CARD, "mode": "B"})
+        response = client.post("/api/imports/note", headers=bob, data={"text": CARD, "mode": "A"})
         assert response.status_code == 429 and "전체" in response.json()["message"]
 
 
@@ -915,7 +914,8 @@ def test_home_link_only_on_whole_html(tmp_path):
         client.get("/example")
         partial = client.get("/", headers={"range": "bytes=0-9"})
         assert "data-yomori-home" not in partial.text
-        assert "data-yomori-home" in client.get("/").text
+        whole = client.get("/").text
+        assert "data-yomori-home" in whole and "var ok=" not in whole  # 단어장 예시에는 넣기가 없다
 
 
 # 처음부터 시작(id 코드)
@@ -1032,7 +1032,7 @@ def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
         # 판별기 키가 없어 형식을 물었고, 관문이 연습 노트의 형식(어휘)으로 정해 넣기가 섰다
         assert count_runs(settings, user) == 1
         with sqlite3.connect(database(settings, user)) as connection:
-            assert connection.execute("SELECT format, mode FROM run").fetchall() == [("vocab", "A")]
+            assert connection.execute("SELECT format, mode FROM run").fetchall() == [("vocab", "v2")]
         # 하루 노트 수를 넘으면 넣지 않는다
         again = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
         assert again.status_code == 429 and "하루" in again.text
@@ -1137,6 +1137,8 @@ def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_pa
                               web_dir=web)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
         start(client)
+        # 내 단어장 화면에는 받는 방식(v2, A)만 남기는 스크립트가 붙는다. B 단추는 숨는다
+        assert 'var ok=["v2", "A"]' in client.get("/").text
         user = client.get("/auth/me").json()["user"]
         assert client.get("/api/status").status_code == 200  # 인스턴스(단어장)를 띄운다
         with sqlite3.connect(database(settings, user)) as connection:

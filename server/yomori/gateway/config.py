@@ -80,8 +80,8 @@ class GatewaySettings:
     practice_guide: Path | None = None
     practice_first: str = ""
     practice_format: str = "vocab"
-    # 연습 노트를 넣는 방식. 방식 B는 한자 카드에만 쓰므로 어휘 노트는 A(도구를 쓰는 에이전트)다
-    practice_mode: str = "A"
+    # 연습 노트를 넣는 방식. 방식 B는 지금 한자 카드 전용이라(어휘를 B로 넣으면 관련어와 예문이 만들어지지 않는다) v2다
+    practice_mode: str = "v2"
     # 새 사용자의 단어장을 빈 것 대신 이 시드 단어장(yomori.sqlite3)의 사본으로 시작한다(저장소 밖, 설정으로만)
     seed_database: Path | None = None
     # 모델별 정가 단가표(JSON, 100만 토큰당 달러: {"모델": {"input": .., "cached_input": .., "cache_write": .., "output": ..}}).
@@ -95,8 +95,8 @@ class GatewaySettings:
     note_max_bytes: int = 8 * 1024
     # 관문이 받는 요청 본문의 상한(바이트)
     max_body_bytes: int = 256 * 1024
-    # 실습에서 고를 수 있는 넣기 방식. v2는 Hermes의 기본 프로필로 부르므로 뺀다(`docs/login.md`)
-    allowed_modes: tuple[str, ...] = ("A", "B")
+    # 실습에서 고를 수 있는 넣기 방식(2026-12-14 관리 세션): v2와 A. B는 지금 한자 카드 전용이라 뺀다(`docs/login.md`)
+    allowed_modes: tuple[str, ...] = ("v2", "A")
     writes_per_minute: int = 30
     notes_per_day: int = 5
     # 새 사용자를 이만큼까지만 받는다(실습 인원)
@@ -207,7 +207,7 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         allowed_models=models,
         admin_emails=frozenset(word.lower() for word in words(env.get("YOMORI_ADMIN_EMAILS", ""))),
         admin_subs=frozenset(words(env.get("YOMORI_ADMIN_SUBS", ""))),
-        allowed_modes=tuple(m.strip() for m in env.get("YOMORI_GW_MODES", "A,B").split(",") if m.strip()),
+        allowed_modes=tuple(m.strip() for m in env.get("YOMORI_GW_MODES", "v2,A").split(",") if m.strip()),
         fence_seconds=number("YOMORI_GW_FENCE_SECONDS", 900),
         writes_per_minute=number("YOMORI_GW_WRITES_PER_MINUTE", 30),
         notes_per_day=number("YOMORI_GW_NOTES_PER_DAY", 5),
@@ -220,7 +220,7 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         practice_guide=path_or_none("YOMORI_GW_PRACTICE_GUIDE"),
         practice_first=env.get("YOMORI_GW_PRACTICE_FIRST", "").strip(),
         practice_format=env.get("YOMORI_GW_PRACTICE_FORMAT", "vocab").strip() or "vocab",
-        practice_mode=env.get("YOMORI_GW_PRACTICE_MODE", "A").strip() or "A",
+        practice_mode=env.get("YOMORI_GW_PRACTICE_MODE", "v2").strip() or "v2",
         seed_database=path_or_none("YOMORI_GW_SEED"),
         prices_file=Path(env.get("YOMORI_GW_PRICES", "~/.config/yomori/prices.json")).expanduser(),
     )

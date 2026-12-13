@@ -358,14 +358,23 @@ def continue_page(message: str = "") -> str:
     return page("코드로 이어서", parts)
 
 
-def with_home_link(content: bytes, content_type: str) -> bytes:
+def mode_filter(allowed: tuple[str, ...]) -> bytes:
+    """관리 화면의 넣기 방식 단추 가운데 관문이 받지 않는 것을 숨긴다(화면 코드를 바꾸지 않고). 관문도 그 방식은 403이다."""
+    names = json.dumps(list(allowed))
+    return (f"<script>(function(){{var ok={names};function hide(){{document.querySelectorAll('.admin-modes button')"
+            ".forEach(function(b){if(ok.indexOf(b.textContent.trim())<0)b.style.display='none'})}"
+            "new MutationObserver(hide).observe(document.documentElement,{childList:true,subtree:true});hide()})();</script>"
+            ).encode()
+
+
+def with_home_link(content: bytes, content_type: str, extra: bytes = b"") -> bytes:
     """화면의 HTML에 처음 화면으로 가는 고리를 붙인다."""
     if not content_type.startswith("text/html"):
         return content
     index = content.rfind(b"</body>")
     if index < 0:
         return content
-    return content[:index] + USAGE_BAR.encode() + HOME_LINK + content[index:]
+    return content[:index] + USAGE_BAR.encode() + HOME_LINK + extra + content[index:]
 
 
 def login_page(settings: GatewaySettings, google: bool, message: str = "") -> str:
@@ -777,6 +786,8 @@ def create_gateway(
             return error(502, "example_unreachable", "단어장 예시 서버에 닿지 못했다")
         return await relay(request, base, full, b"")
 
+    example_url = example.url if example is not None else None
+
     async def relay(request: Request, base: str, full: str, body: bytes) -> Response:
         url = base + quote(full, safe="/") + (f"?{request.url.query}" if request.url.query else "")
         headers = {name: value for name, value in request.headers.items() if name.lower() not in DROP_REQUEST}
@@ -794,7 +805,8 @@ def create_gateway(
         content = answer.content
         # 온전한 HTML 응답에만 붙인다(Range의 206, HEAD에는 붙이지 않는다)
         if settings.landing and answer.status_code == 200 and request.method == "GET":
-            content = with_home_link(content, answer.headers.get("content-type", ""))
+            content = with_home_link(content, answer.headers.get("content-type", ""),
+                                     b"" if base == example_url else mode_filter(settings.allowed_modes))
         return Response(content, status_code=answer.status_code, headers=kept)
 
     async def check_start(
