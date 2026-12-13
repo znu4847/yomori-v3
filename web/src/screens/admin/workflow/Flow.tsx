@@ -1,0 +1,183 @@
+// 에이전트 흐름(기본, 시안 10·12·05·06·09). 고른 작업의 기록을 시간순으로 한 줄씩 보인다.
+import { useState } from "react";
+import type { MouseEvent, ReactNode } from "react";
+import type { TaskEvent, TaskTrace, WorkflowTask } from "../../../api/workflow";
+import { isTaskFinished } from "../../../api/workflow";
+import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
+import type { ScrollMemory } from "./parts";
+import { argumentsJson, callCount, EVENT_TAG, eventText, firstLine, isFoldable } from "./trace";
+
+export type FlowMemory = { scroll: ScrollMemory; open: Set<number>; showAll: boolean };
+
+export function traceBadge(task: WorkflowTask | undefined, trace: TaskTrace | undefined) {
+  const status = trace?.task.status ?? task?.status;
+  if (!status) return null;
+  if (status === "done") return <Badge tone="done">완료 로그</Badge>;
+  if (status === "failed") return <Badge tone="error">실패</Badge>;
+  if (status === "queued") return <Badge tone="waiting">대기</Badge>;
+  return <Badge tone="running">실시간</Badge>;
+}
+
+export function FlowEmpty({ task, trace, loading, failed }: {
+  task: WorkflowTask | undefined;
+  trace: TaskTrace | undefined;
+  loading: boolean;
+  failed: boolean;
+}): ReactNode {
+  if (!task) return loading ? null : <p className="wf-empty">고른 작업이 없습니다.</p>;
+  if (trace?.events.length) return null;
+  if ((trace?.task.status ?? task.status) === "queued") return <p className="wf-empty">아직 시작하지 않은 작업입니다. 시작하면 기록이 여기에 붙습니다.</p>;
+  if (failed && !trace) return <p className="wf-empty">기록을 불러오지 못했습니다. 몇 초 뒤에 다시 묻습니다.</p>;
+  if (loading) return <p className="wf-empty">기록을 불러오는 중</p>;
+  if (trace && isTaskFinished(trace.task.status)) return <p className="wf-empty">남은 기록이 없습니다.</p>;
+  return null;
+}
+
+export function Thinking({ compact = false }: { compact?: boolean }) {
+  return <div className="wf-thinking" role="status">
+    <span className="wf-dots" aria-hidden="true"><i /><i /><i /></span>
+    <strong>지금 생각하는 중</strong>
+    {!compact && <span className="wf-thinking-note">몇 초 간격으로 기록이 추가됩니다.</span>}
+  </div>;
+}
+
+function EventBody({ event, open }: { event: TaskEvent; open: boolean }) {
+  if (event.type === "call") {
+    return <span className="wf-ev-text wf-call-line">
+      <span className="wf-tool">{event.tool ?? "–"}</span> <span className="wf-args">{argumentsJson(event.arguments)}</span>
+    </span>;
+  }
+  const text = eventText(event);
+  if (isFoldable(event) && !open) return <span className="wf-ev-text wf-folded">{firstLine(text)}</span>;
+  return <span className={`wf-ev-text${isFoldable(event) ? " wf-unfolded" : ""}`}>{text}</span>;
+}
+
+// 한 줄. 왼쪽 연결선과 점, 종류 표, 내용, 펼침 단추, 시각과 토큰
+export function EventLine({ event, open, onToggle, onOpenCall, phone = false }: {
+  event: TaskEvent;
+  open: boolean;
+  onToggle: (seq: number) => void;
+  onOpenCall?: (seq: number) => void;
+  phone?: boolean;
+}) {
+  const tag = <span className={`wf-tag wf-tag-${event.type}`}>{EVENT_TAG[event.type]}</span>;
+  const body = <EventBody event={event} open={open} />;
+  const content = event.type === "call" && onOpenCall
+    ? <button type="button" className="wf-ev-content wf-ev-open" data-call-seq={event.seq}
+      aria-label={`${event.tool ?? "도구"} 호출 상세`} onClick={() => onOpenCall(event.seq)}>{body}</button>
+    : <span className="wf-ev-content">{body}</span>;
+  const toggle = isFoldable(event)
+    ? <button type="button" className={`wf-fold${open ? " is-open" : ""}`} aria-expanded={open}
+      aria-label={`${EVENT_TAG[event.type]} ${open ? "접기" : "펼치기"}`} onClick={() => onToggle(event.seq)}>›</button>
+    : <span className="wf-fold-space" />;
+  if (phone) {
+    return <li className={`wf-ev wf-ev-${event.type}`} data-seq={event.seq}>
+      <span className="wf-ev-dot" aria-hidden="true" />
+      <div className="wf-ev-top">{tag}<TimeTokens event={event} inline /></div>
+      <div className="wf-ev-row">{content}{isFoldable(event) && toggle}</div>
+    </li>;
+  }
+  return <li className={`wf-ev wf-ev-${event.type}`} data-seq={event.seq}>
+    <span className="wf-ev-dot" aria-hidden="true" />
+    {tag}
+    {content}
+    {toggle}
+    <TimeTokens event={event} />
+  </li>;
+}
+
+function useOpen(memory: FlowMemory) {
+  const [open, setOpen] = useState(() => new Set(memory.open));
+  const toggle = (seq: number) => setOpen((prior) => {
+    const next = new Set(prior);
+    if (next.has(seq)) next.delete(seq);
+    else next.add(seq);
+    memory.open = next;
+    return next;
+  });
+  return { open, toggle };
+}
+
+// 넓은 화면의 흐름 칸. 데스크톱에서는 칸을 누르면(펼침 단추는 빼고) 흐름 확대로 간다.
+export function FlowPanel({ task, trace, loading, failed, memory, onExpand, onOpenCall }: {
+  task: WorkflowTask | undefined;
+  trace: TaskTrace | undefined;
+  loading: boolean;
+  failed: boolean;
+  memory: FlowMemory;
+  onExpand?: () => void;
+  onOpenCall?: (seq: number) => void;
+}) {
+  const events = trace?.events ?? [];
+  const { open, toggle } = useOpen(memory);
+  const follow = useFollow(memory.scroll, events.length, open.size > 0);
+  const finished = trace ? isTaskFinished(trace.task.status) : false;
+  const waiting = Boolean(trace && !finished && trace.task.waiting);
+
+  const clickFlow = (event: MouseEvent) => {
+    if (!onExpand) return;
+    if ((event.target as Element).closest("button, a")) return;
+    // 글을 고르려고 끈 것은 확대로 치지 않는다
+    if (window.getSelection?.()?.toString()) return;
+    onExpand();
+  };
+
+  return <section className="wf-panel wf-flow" aria-label="에이전트 흐름">
+    <header className="wf-flow-head">
+      <KanjiBox char={task?.target ?? null} />
+      <div className="wf-flow-title">
+        <h3>에이전트 흐름</h3>
+        <span className="wf-flow-sub">Hermes Agent <span aria-hidden="true">·</span> {task?.kind ?? "–"}</span>
+      </div>
+      <span className="wf-flow-calls">도구 호출 {callCount(events)}회</span>
+      {traceBadge(task, trace)}
+      {onExpand && <button type="button" className="wf-button wf-button-soft" onClick={onExpand}>흐름 확대</button>}
+    </header>
+    <div className={`wf-flow-scroll${onExpand ? " is-expandable" : ""}`} ref={follow.ref} onScroll={follow.onScroll} onClick={clickFlow}>
+      <FlowEmpty task={task} trace={trace} loading={loading} failed={failed} />
+      {events.length > 0 && <ol className="wf-events">
+        {events.map((event) => <EventLine key={event.seq} event={event} open={open.has(event.seq)}
+          onToggle={toggle} onOpenCall={onOpenCall} />)}
+      </ol>}
+      {waiting && <Thinking />}
+    </div>
+    {follow.unseen > 0 && <button type="button" className="wf-unseen" onClick={follow.jump}>새 기록 {follow.unseen}개 ↓</button>}
+  </section>;
+}
+
+const RECENT = 3;
+
+// 좁은 화면의 흐름. 최근 기록 셋, 그 위에 이전 기록을 접어 둔다. 확대는 없다.
+export function PhoneFlow({ task, trace, loading, failed, memory, onOpenCall }: {
+  task: WorkflowTask | undefined;
+  trace: TaskTrace | undefined;
+  loading: boolean;
+  failed: boolean;
+  memory: FlowMemory;
+  onOpenCall: (seq: number) => void;
+}) {
+  const events = trace?.events ?? [];
+  const { open, toggle } = useOpen(memory);
+  const [showAll, setShowAll] = useState(memory.showAll);
+  const hidden = showAll ? 0 : Math.max(0, events.length - RECENT);
+  const finished = trace ? isTaskFinished(trace.task.status) : false;
+  const setAll = (value: boolean) => {
+    memory.showAll = value;
+    setShowAll(value);
+  };
+
+  return <section className="wf-panel wf-flow wf-flow-phone" aria-label="에이전트 흐름" tabIndex={-1}>
+    <header className="wf-flow-head">
+      <h3>에이전트 흐름</h3>
+      {traceBadge(task, trace)}
+    </header>
+    <FlowEmpty task={task} trace={trace} loading={loading} failed={failed} />
+    {hidden > 0 && <button type="button" className="wf-more" onClick={() => setAll(true)}>이전 기록 {hidden}개 보기 ›</button>}
+    {showAll && events.length > RECENT && <button type="button" className="wf-more" onClick={() => setAll(false)}>이전 기록 접기</button>}
+    {events.length > 0 && <ol className="wf-events">
+      {events.slice(hidden).map((event) => <EventLine key={event.seq} event={event} open={open.has(event.seq)}
+        onToggle={toggle} onOpenCall={onOpenCall} phone />)}
+    </ol>}
+    {trace && !finished && trace.task.waiting && <Thinking compact />}
+  </section>;
+}

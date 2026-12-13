@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { mergeTrace } from "../../../api/workflow";
+import type { EventPage, TaskEvent, TaskTrace } from "../../../api/workflow";
+import { FakeServer, SNOW_FINAL, SNOW_TASK, snowEvents } from "./fake";
+import {
+  argumentsJson, autoTask, callView, count, duration, followUp, shortValue, tableRows, tokenText, workflowBadge,
+} from "./trace";
+
+function page(events: TaskEvent[], next: number | null, status: EventPage["task"]["status"] = "running"): EventPage {
+  return { task: { id: SNOW_TASK, status, waiting: false }, events, next };
+}
+
+function trace(events: TaskEvent[], status: EventPage["task"]["status"] = "running"): TaskTrace {
+  return { task: { id: SNOW_TASK, status, waiting: false }, events, after: events.length };
+}
+
+describe("기록 이어 받기", () => {
+  it("seq로 겹친 것을 버리고, 빠진 것 없이 seq 순서로 붙이며 자리가 뒤로 물러서지 않는다", () => {
+    const all = snowEvents();
+    let held = mergeTrace(undefined, page(all.slice(0, 4), 4));
+    expect(held.after).toBe(4);
+    // 다시 접속해 같은 것이 겹쳐 와도 한 번만 든다
+    held = mergeTrace(held, page(all.slice(2, 6), 6));
+    held = mergeTrace(held, page([all[8], all[6], all[7]], 9));
+    expect(held.events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(held.after).toBe(9);
+    // 새 것이 없어 next가 비어도 가진 자리에서 다시 묻는다
+    held = mergeTrace(held, page([], null));
+    expect(held.after).toBe(9);
+  });
+});
+
+describe("응답 상태", () => {
+  const events = snowEvents();
+  const call = (seq: number) => events.find((event) => event.seq === seq)!;
+
+  it("결과 수신, 서버 거절, 응답 대기, 기록 없음", () => {
+    expect(callView(call(2), events, "running").state).toBe("received");
+    expect(callView(call(7), events, "running").state).toBe("refused");
+    expect(callView(call(9), events, "running").state).toBe("waiting");
+    expect(callView(call(9), events, "done").state).toBe("missing");
+    // 실패로 끝난 작업도 결과가 없으면 기록 없음이다
+    expect(callView(call(9), events, "failed").state).toBe("missing");
+  });
+
+  it("같은 도구를 여러 번 불러도 call_id로 결과를 잇는다", () => {
+    const repeated: TaskEvent[] = [
+      { seq: 1, type: "call", at: null, tokens: null, call_id: "a", tool: "add_example", arguments: { word: "積雪", text: "一" } },
+      { seq: 2, type: "call", at: null, tokens: null, call_id: "b", tool: "add_example", arguments: { word: "積雪", text: "二" } },
+      { seq: 3, type: "result", at: null, tokens: null, call_id: "b", text: "두 번째" },
+      { seq: 4, type: "refused", at: null, tokens: null, call_id: "a", message: "첫 번째 거절" },
+    ];
+    expect(callView(repeated[0], repeated, "running")).toMatchObject({ state: "refused", reply: { seq: 4 } });
+    expect(callView(repeated[1], repeated, "running")).toMatchObject({ state: "received", reply: { seq: 3 } });
+    const { rows } = tableRows(trace(repeated));
+    expect(rows.map((row) => row.kind)).toEqual(["call", "call"]);
+  });
+
+  it("거절 뒤의 다음 호출까지 이어 보이고, 거절은 작업을 실패로 만들지 않는다", () => {
+    const { rows, final } = tableRows(trace(events));
+    expect(final).toBeNull();
+    expect(rows.map((row) => (row.kind === "call" ? `${row.number}:${row.view.call.tool}:${row.view.state}` : `${row.number}:${row.event.type}`)))
+      .toEqual(["1:prompt", "2:read_card:received", "3:speech", "4:propose_fix:received", "5:check_examples:refused", "6:add_example:waiting"]);
+    const server = new FakeServer("running");
+    expect(server.task(SNOW_TASK)?.status).toBe("running");
+  });
+
+  it("끝난 작업은 마지막 답을 따로 두고, 잇지 못한 결과는 한 줄로 남긴다", () => {
+    const orphan: TaskEvent = { seq: 11, type: "result", at: null, tokens: null, call_id: "zz", text: "주인 없는 결과" };
+    const { rows, final } = tableRows(trace([...events, SNOW_FINAL, orphan], "done"));
+    expect(final?.seq).toBe(10);
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "span", number: 7, event: { seq: 11 } });
+    expect(rows.find((row) => row.kind === "call" && row.view.call.seq === 9)).toMatchObject({ view: { state: "missing" } });
+  });
+
+  it("이어진 일: 같은 작업의 다음 호출에서 만든다", () => {
+    expect(followUp(call(7), events)).toBe("이후 같은 단어로 add_example 호출이 이어졌습니다.");
+    expect(followUp(call(2), events)).toBe("이후 propose_fix 호출이 이어졌습니다.");
+    expect(followUp(call(9), events)).toBeNull();
+  });
+});
+
+describe("작업 고르기", () => {
+  const server = new FakeServer("running");
+
+  it("처음에는 도는 작업, 작업 사이의 틈에는 보던 작업, 끝난 넣기는 첫 작업", () => {
+    expect(autoTask(server.tasks, null)).toBe(SNOW_TASK);
+    server.setTask(SNOW_TASK, "done");
+    expect(autoTask(server.tasks, SNOW_TASK)).toBe(SNOW_TASK);
+    server.setTask(36, "running");
+    expect(autoTask(server.tasks, SNOW_TASK)).toBe(36);
+    expect(autoTask(new FakeServer("done").tasks, null)).toBe(32);
+    expect(autoTask([], null)).toBeNull();
+  });
+});
+
+describe("글", () => {
+  it("모르는 값은 –, 어림값을 만들지 않는다", () => {
+    expect(count(null)).toBe("–");
+    expect(count(18, "개")).toBe("18개");
+    expect(tokenText(null)).toBe("–");
+    expect(tokenText(380000)).toBe("38만");
+    expect(tokenText(12345)).toBe("1.2만");
+    expect(tokenText(4321)).toBe("4,321");
+    expect(duration(null)).toBe("–");
+    expect(duration(19 * 60)).toBe("19분");
+    expect(duration(3720)).toBe("1시간 2분");
+  });
+
+  it("인자 JSON 한 줄과 표의 짧은 값", () => {
+    expect(argumentsJson({ word: "除雪", field: "뜻", value: "제설" })).toBe('{"word": "除雪", "field": "뜻", "value": "제설"}');
+    expect(argumentsJson({ text: "a { b }" })).toBe('{"text": "a { b }"}');
+    expect(shortValue(["一", "二", "三"])).toBe("3개");
+    expect(shortValue(35)).toBe("35");
+  });
+
+  it("머리의 상태 표: 지금 단계와 그 단계의 끝난 작업/전체 작업", () => {
+    const running = new FakeServer("running").workflow;
+    expect(workflowBadge(running)).toEqual({ tone: "running", text: "검사 중 3/7" });
+    expect(workflowBadge(new FakeServer("done").workflow)).toEqual({ tone: "done", text: "끝남" });
+    expect(workflowBadge({ ...running, status: "error" })).toEqual({ tone: "error", text: "오류" });
+  });
+});

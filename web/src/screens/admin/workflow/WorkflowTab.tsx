@@ -1,5 +1,272 @@
-// 자리표시. 워크플로 탭의 본문(머리, 단계 줄, 작업 목록, 에이전트 흐름, 완료 로그)은 다른 브랜치가 만든다.
-// 머지할 때 그쪽 파일로 바꾼다. 관리 틀(RunTab)은 대기가 아닌 워크플로(진행, 끝남, 오류)에서 이것을 부른다.
+// 관리 > 노트 넣기 > 워크플로 탭의 본문(시안 10~13, d1~d5, 05·06, 09). 관리 틀과 탭 줄, 대기 화면은 넣기 탭의 몫이고,
+// 진행·끝남·오류인 넣기에서 이 컴포넌트를 꽂는다. 명세 "관리 > 노트 넣기"의 워크플로와 에이전트 흐름
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Workflow, WorkflowResult, WorkflowStep } from "../../../api/workflow";
+import { isTaskFinished, isWorkflowLive, useTaskTrace, useWorkflow, useWorkflowTasks } from "../../../api/workflow";
+import { QueryError } from "../../../parts/Feedback";
+import { CallDialog } from "./CallDialog";
+import { FlowPanel, PhoneFlow } from "./Flow";
+import type { FlowMemory } from "./Flow";
+import { FlowTable } from "./FlowTable";
+import { Badge, newScrollMemory, useLayout, useNow } from "./parts";
+import type { Layout, ScrollMemory } from "./parts";
+import { TaskList, TaskStrip } from "./TaskList";
+import {
+  ago, autoTask, callView, count, DASH, duration, formatName, fraction, modeName, stepFill, tokenText, workflowBadge,
+} from "./trace";
+import "../../../styles/admin-tokens.css";
+import "../../../styles/admin-workflow.css";
+
+// 넣기마다 사람이 고른 작업, 확대 여부, 흐름마다 읽던 자리. 탭을 바꿔 이 컴포넌트가 내려가도 남는다.
+type RunMemory = {
+  picked: number | null;
+  auto: number | null;
+  expanded: boolean;
+  flows: Map<number, FlowMemory>;
+  tables: Map<number, ScrollMemory>;
+};
+const runs = new Map<number, RunMemory>();
+
+function memoryOf(runId: number) {
+  let memory = runs.get(runId);
+  if (!memory) {
+    memory = { picked: null, auto: null, expanded: false, flows: new Map(), tables: new Map() };
+    runs.set(runId, memory);
+  }
+  return memory;
+}
+
+// 시험에서 넣기마다의 기억을 비운다
+export function forgetWorkflowMemory() {
+  runs.clear();
+}
+
+function flowMemory(memory: RunMemory, taskId: number) {
+  let flow = memory.flows.get(taskId);
+  if (!flow) {
+    flow = { scroll: newScrollMemory(), open: new Set(), showAll: false };
+    memory.flows.set(taskId, flow);
+  }
+  return flow;
+}
+
+function tableMemory(memory: RunMemory, taskId: number) {
+  let table = memory.tables.get(taskId);
+  if (!table) {
+    table = newScrollMemory();
+    memory.tables.set(taskId, table);
+  }
+  return table;
+}
+
+function Meta({ items }: { items: { label?: string; value: string; strong?: boolean }[] }) {
+  return <ul className="wf-meta">
+    {items.map((item, index) => <li key={index} className={item.strong ? "is-strong" : undefined}>
+      {item.label && <span className="wf-meta-label">{item.label}</span>}{item.value}
+    </li>)}
+  </ul>;
+}
+
+function Head({ workflow, layout }: { workflow: Workflow; layout: Layout }) {
+  const now = useNow();
+  const badge = workflowBadge(workflow);
+  const live = isWorkflowLive(workflow.status);
+  const started = ago(workflow.started_at, now);
+  const elapsed = duration(workflow.elapsed_s);
+  const tokens = tokenText(workflow.tokens);
+  const title = <h2 className="wf-title"><span className="wf-run">#{workflow.id}</span> {workflow.note}</h2>;
+  if (layout === "desktop") {
+    return <header className="wf-head wf-head-desktop">
+      {title}
+      <Badge tone={badge.tone}>{badge.text}</Badge>
+      <Meta items={[
+        { value: formatName(workflow.format) }, { value: modeName(workflow.mode) }, { value: workflow.model ?? DASH },
+        { value: workflow.started_at ? `${started} 시작` : `시작 ${DASH}` },
+        { value: live && workflow.elapsed_s !== null ? `${elapsed} 경과` : elapsed, strong: true },
+        { value: `${tokens} 토큰`, strong: true },
+      ]} />
+    </header>;
+  }
+  const kind = [
+    { label: layout === "phone" ? undefined : "형식", value: formatName(workflow.format) },
+    { label: "방식", value: workflow.mode ?? DASH },
+    { label: "모델", value: workflow.model ?? DASH },
+  ];
+  const time = [
+    { label: "시작", value: started },
+    { label: layout === "phone" ? "경과" : "걸린 시간", value: elapsed },
+    { label: "토큰", value: tokens },
+  ];
+  if (layout === "phone") {
+    return <header className="wf-head wf-head-phone">
+      <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge></div>
+      <Meta items={kind} />
+      <Meta items={time} />
+    </header>;
+  }
+  return <header className="wf-head wf-head-tablet">
+    <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge><Meta items={time} /></div>
+    <Meta items={kind} />
+  </header>;
+}
+
+function StepIcon({ step, index }: { step: WorkflowStep; index: number }) {
+  if (step.state === "done") return <span className="wf-step-icon" aria-hidden="true">✓</span>;
+  if (step.state === "none") return <span className="wf-step-icon" aria-hidden="true">–</span>;
+  return <span className="wf-step-icon" aria-hidden="true">{index + 1}</span>;
+}
+
+const STEP_STATE: Record<WorkflowStep["state"], string> = { done: "끝남", current: "지금 단계", todo: "남음", none: "없음" };
+
+function Steps({ steps, compact }: { steps: WorkflowStep[]; compact: boolean }) {
+  return <ol className={`wf-steps${compact ? " is-compact" : ""}`} aria-label="단계">
+    {steps.map((step, index) => <li key={step.key} className={`wf-step wf-step-${step.state}`}
+      aria-current={step.state === "current" ? "step" : undefined}>
+      <span className="wf-step-head">
+        {!compact && <StepIcon step={step} index={index} />}
+        <span className="wf-step-label">{step.label}</span>
+        {!compact && step.state === "current" && <span className="wf-step-count">{fraction(step.done, step.total)}</span>}
+        {!compact && step.state === "none" && <span className="wf-step-none">없음</span>}
+        <span className="wf-visually-hidden">{STEP_STATE[step.state]}</span>
+      </span>
+      <span className="wf-step-bar" aria-hidden="true"><span style={{ width: `${stepFill(step) * 100}%` }} /></span>
+    </li>)}
+  </ol>;
+}
+
+// 결과 요약. 워크플로 전체의 수이고 모르면 –. 고칠 후보는 확인 목록이 넣기로 거를 수 없어 아직 잇지 않는다.
+function Summary({ result }: { result: WorkflowResult | null }) {
+  return <section className="wf-summary" aria-label="결과 요약">
+    <h3>결과 요약</h3>
+    <span className="wf-summary-fixes">고칠 후보 <strong>{count(result?.fixes, "개")}</strong></span>
+    <span>넣은 단어 <strong>{count(result?.words_added, "개")}</strong></span>
+    <span>예문 <strong>{count(result?.examples, "개")}</strong></span>
+    <span>관련어 <strong>{count(result?.relations, "개")}</strong></span>
+  </section>;
+}
+
+// 넣기가 바뀌면 고른 작업과 확대, 열린 창을 그 넣기의 것으로 새로 시작한다
 export function WorkflowTab({ runId }: { runId: number }) {
-  return <div className="admin-placeholder" role="status">워크플로 #{runId}</div>;
+  return <WorkflowBody key={runId} runId={runId} />;
+}
+
+function WorkflowBody({ runId }: { runId: number }) {
+  const layout = useLayout();
+  const client = useQueryClient();
+  const workflow = useWorkflow(runId);
+  const status = workflow.data?.status;
+  const live = isWorkflowLive(status);
+  const tasks = useWorkflowTasks(runId, live);
+  const memory = memoryOf(runId);
+  const [picked, setPicked] = useState(memory.picked);
+  const [expanded, setExpanded] = useState(memory.expanded);
+  const [callSeq, setCallSeq] = useState<number | null>(null);
+  const returnTo = useRef<number | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  const items = tasks.data?.items ?? [];
+  const auto = autoTask(items, memory.auto);
+  const selectedId = picked ?? auto;
+  const selected = items.find((task) => task.id === selectedId);
+  const trace = useTaskTrace(selectedId);
+  // 기록은 고른 작업만 묻는다. 보지 않는 사이에 끝난 작업은 작업 목록이 먼저 알 수 있다.
+  const traceData = trace.data && selected && trace.data.task.status === "running" && isTaskFinished(selected.status)
+    ? { ...trace.data, task: { ...trace.data.task, status: selected.status, waiting: false } }
+    : trace.data;
+
+  useEffect(() => {
+    memory.auto = auto;
+  }, [memory, auto]);
+
+  // 워크플로가 끝나면 작업 목록을 한 번 더 받아 마지막 상태를 맞춘다
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current && !live) void client.invalidateQueries({ queryKey: ["imports", runId, "tasks"] });
+    wasLive.current = live;
+  }, [client, live, runId]);
+
+  // 사람이 고르면 새 기록이나 상태 변화가 와도 바뀌지 않는다
+  const pick = useCallback((id: number) => {
+    memory.picked = id;
+    setPicked(id);
+  }, [memory]);
+
+  const pin = () => {
+    if (picked === null && selectedId !== null) pick(selectedId);
+  };
+
+  const setExpand = (value: boolean) => {
+    if (value) pin();
+    memory.expanded = value;
+    setExpanded(value);
+  };
+
+  const openCall = (seq: number) => {
+    pin();
+    setCallSeq(seq);
+  };
+
+  const closeCall = useCallback(() => {
+    setCallSeq((seq) => {
+      returnTo.current = seq;
+      return null;
+    });
+  }, []);
+
+  // 창을 닫으면 초점을 그 호출의 줄로 돌린다
+  useEffect(() => {
+    if (callSeq !== null || returnTo.current === null) return;
+    // 좁은 화면에서 그 줄이 최근 셋 밖으로 밀렸으면 흐름 칸으로 돌린다
+    const target = root.current?.querySelector<HTMLElement>(`[data-call-seq="${returnTo.current}"]`)
+      ?? root.current?.querySelector<HTMLElement>(".wf-flow-phone");
+    returnTo.current = null;
+    target?.focus();
+  }, [callSeq]);
+
+  if (workflow.isPending) return <div className="wf"><p className="wf-empty">불러오는 중</p></div>;
+  if (workflow.isError && !workflow.data) {
+    return <div className="wf"><QueryError error={workflow.error} retry={() => void workflow.refetch()} missing="그런 넣기가 없습니다." /></div>;
+  }
+  const run = workflow.data;
+  const finished = !isWorkflowLive(run.status);
+  const flowProps = {
+    task: selected,
+    trace: traceData,
+    loading: trace.isPending || tasks.isPending,
+    failed: trace.isError,
+  };
+  const desktop = layout === "desktop";
+  const showTable = desktop && expanded;
+  const showSteps = !(desktop && !expanded && finished);
+  const dialogCall = callSeq !== null && traceData
+    ? traceData.events.find((event) => event.seq === callSeq && event.type === "call") : undefined;
+
+  return <div className={`wf wf-${layout}`} ref={root}>
+    <Head workflow={run} layout={layout} />
+    {run.status === "error" && <p className="wf-error" role="alert">오류 · {run.error ?? DASH}</p>}
+    {showSteps && <Steps steps={run.steps} compact={layout === "phone"} />}
+    {finished && !showTable && <Summary result={run.result} />}
+    {tasks.isError && !tasks.data && <QueryError error={tasks.error} retry={() => void tasks.refetch()} />}
+    {layout === "phone"
+      ? <>
+        <TaskStrip tasks={items} selected={selectedId} onPick={pick} />
+        <PhoneFlow key={selectedId ?? "none"} {...flowProps}
+          memory={flowMemory(memory, selectedId ?? -1)} onOpenCall={openCall} />
+      </>
+      : showTable
+        ? <FlowTable key={selectedId ?? "none"} {...flowProps} memory={tableMemory(memory, selectedId ?? -1)}
+          onCollapse={() => setExpand(false)} onOpenCall={openCall} />
+        : <div className="wf-body">
+          <TaskList tasks={items} selected={selectedId} loading={tasks.isPending} onPick={pick} />
+          <FlowPanel key={selectedId ?? "none"} {...flowProps} memory={flowMemory(memory, selectedId ?? -1)}
+            onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} />
+        </div>}
+    {layout === "tablet" && !finished && <p className="wf-hints">
+      <span>작업을 누르면 해당 카드의 에이전트 흐름을 볼 수 있어요.</span><span>탭을 닫아도 작업은 계속됩니다.</span>
+    </p>}
+    {dialogCall && traceData && <CallDialog workflow={run} task={selected} events={traceData.events}
+      view={callView(dialogCall, traceData.events, traceData.task.status)}
+      final={traceData.events.find((event) => event.type === "final") ?? null} onClose={closeCall} />}
+  </div>;
 }

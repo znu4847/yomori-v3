@@ -1,0 +1,144 @@
+// 서버의 워크플로 API가 생기기 전에 쓰는 가짜 응답. 시험과 하네스(workflow-harness.html)만 쓴다.
+// 값은 시안의 예(#15 0364~0370.md, 雪 카드의 read_card, propose_fix 除雪→제설, check_examples 積雪 거절,
+// add_example 積雪)다. 앱은 이것을 싣지 않는다.
+import type {
+  EventPage, TaskEvent, TaskList, TaskStatus, Workflow, WorkflowStep, WorkflowTask,
+} from "../../../api/workflow";
+
+export const FAKE_RUN = 15;
+export const SNOW_TASK = 35;
+const CARDS = ["冷", "蔵", "庫", "雪", "氷", "凍", "霜"];
+
+function event(seq: number, type: TaskEvent["type"], extra: Partial<TaskEvent> = {}): TaskEvent {
+  return { seq, type, at: null, tokens: null, ...extra };
+}
+
+// 雪 카드의 기록. 시안 10~13의 순서다. 마지막 add_example은 답을 기다린다.
+export function snowEvents(): TaskEvent[] {
+  return [
+    event(1, "prompt", { text: "카드 한 장을 처음부터 끝까지 맡는다.\nread_card로 카드를 읽고 …" }),
+    event(2, "call", { call_id: "c1", tool: "read_card", arguments: { task_id: SNOW_TASK } }),
+    event(3, "result", { call_id: "c1", text: "雪 눈 설 · 단어 6개\n積雪, 除雪, 新雪, 雪, 大雪, 雪国" }),
+    event(4, "speech", { text: "除雪의 뜻이 「재설」로 적혀 있다. 「제설」의 오타로 보인다." }),
+    event(5, "call", { call_id: "c2", tool: "propose_fix", arguments: { word: "除雪", field: "뜻", value: "제설" } }),
+    event(6, "result", { call_id: "c2", text: "고칠 후보 #41을 올렸다" }),
+    event(7, "call", {
+      call_id: "c3", tool: "check_examples",
+      arguments: { word: "積雪", examples: ["昨夜の積雪で道が…", "積雪が一メートルを超えた"] },
+    }),
+    event(8, "refused", { call_id: "c3", message: "「昨夜の積雪で道が…」 읽기가 맞지 않는다" }),
+    event(9, "call", { call_id: "c4", tool: "add_example", arguments: { word: "積雪", text: "積雪が一メートルを超えた" } }),
+  ];
+}
+
+export const SNOW_FINAL = event(10, "final", {
+  text: "단어 여섯 개를 확인해 除雪의 뜻을 고칠 후보 하나를 올리고, 예문 18개를 검사 후 넣었다.",
+});
+
+function steps(done: boolean): WorkflowStep[] {
+  const step = (key: WorkflowStep["key"], label: string, state: WorkflowStep["state"], d: number | null, t: number | null) =>
+    ({ key, label, state, done: d, total: t });
+  if (done) {
+    return [
+      step("read", "읽기", "done", 1, 1), step("check", "검사", "done", 7, 7), step("merge", "합치기", "done", 1, 1),
+      step("provisional", "임시 한자", "none", null, null), step("relate", "관련어", "done", 1, 1),
+      step("example", "예문", "done", 1, 1),
+    ];
+  }
+  return [
+    step("read", "읽기", "done", 1, 1), step("check", "검사", "current", 3, 7), step("merge", "합치기", "todo", 0, 1),
+    step("provisional", "임시 한자", "none", null, null), step("relate", "관련어", "todo", 0, 1),
+    step("example", "예문", "todo", 0, 1),
+  ];
+}
+
+export type FakeScene = "running" | "done";
+
+// 요청을 받아 가짜 응답을 내는 서버. 시험은 값을 바꾸고 기록을 붙여 가며 화면을 본다.
+export class FakeServer {
+  workflow: Workflow;
+  tasks: WorkflowTask[];
+  events = new Map<number, TaskEvent[]>();
+  waiting = new Map<number, boolean>();
+  requests: string[] = [];
+  // 기록 요청 n개를 연결 실패로 돌려준다(끊김 시험)
+  eventFailures = 0;
+
+  constructor(scene: FakeScene = "running", now = Date.now()) {
+    const done = scene === "done";
+    this.workflow = {
+      id: FAKE_RUN, note: "0364~0370.md", source: "file", format: "kanji_card", mode: "B", model: "gpt-5.6-luna",
+      status: done ? "done" : "running", position: null,
+      started_at: done ? null : new Date(now - 19 * 60 * 1000).toISOString(),
+      elapsed_s: 19 * 60, tokens: 380000, error: null, steps: steps(done),
+      result: done ? { fixes: 1, words_added: null, examples: 18, relations: null } : null,
+    };
+    this.tasks = CARDS.map((target, index) => {
+      const id = 32 + index;
+      const status: TaskStatus = done || index < 3 ? "done" : index === 3 ? "running" : "queued";
+      return {
+        id, kind: "card_agent", target, status, calls: id === SNOW_TASK ? 4 : null,
+        tokens: null, started_at: null, elapsed_s: null,
+      };
+    });
+    this.events.set(SNOW_TASK, done ? [...snowEvents(), SNOW_FINAL] : snowEvents());
+    this.waiting.set(SNOW_TASK, !done);
+  }
+
+  task(id: number) {
+    return this.tasks.find((task) => task.id === id);
+  }
+
+  setTask(id: number, status: TaskStatus) {
+    const task = this.task(id);
+    if (task) task.status = status;
+    if (status !== "running") this.waiting.set(id, false);
+  }
+
+  push(taskId: number, ...added: Omit<TaskEvent, "seq">[]) {
+    const list = this.events.get(taskId) ?? [];
+    for (const item of added) {
+      const seq = (list[list.length - 1]?.seq ?? 0) + 1;
+      list.push({ ...item, seq } as TaskEvent);
+    }
+    this.events.set(taskId, list);
+  }
+
+  respond(path: string): unknown {
+    const url = new URL(path, "http://fake");
+    const run = url.pathname.match(/^\/api\/imports\/(\d+)\/(workflow|tasks)$/);
+    if (run && Number(run[1]) === this.workflow.id) {
+      return run[2] === "workflow" ? structuredClone(this.workflow) : { items: structuredClone(this.tasks) } satisfies TaskList;
+    }
+    const trace = url.pathname.match(/^\/api\/tasks\/(\d+)\/events$/);
+    if (trace) {
+      const id = Number(trace[1]);
+      const task = this.task(id);
+      if (!task) return null;
+      const after = Number(url.searchParams.get("after") ?? "0");
+      const events = (this.events.get(id) ?? []).filter((item) => item.seq > after);
+      const last = events[events.length - 1]?.seq ?? after;
+      return {
+        task: { id, status: task.status, waiting: this.waiting.get(id) ?? false },
+        events: structuredClone(events),
+        next: last,
+      } satisfies EventPage;
+    }
+    return null;
+  }
+
+  fetch = async (input: RequestInfo | URL): Promise<Response> => {
+    const path = typeof input === "string" ? input : input instanceof URL ? input.pathname + input.search : input.url;
+    this.requests.push(path);
+    if (this.eventFailures > 0 && path.includes("/events")) {
+      this.eventFailures -= 1;
+      throw new TypeError("network");
+    }
+    const body = this.respond(path);
+    // fetchApi가 쓰는 것(ok, status, json)만 갖춘 응답. 시험의 가짜 시계에 묶이지 않는다.
+    const reply = body === null
+      ? { ok: false, status: 404, json: async () => ({ code: "not_found", message: "없다" }) }
+      : { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) };
+    return reply as unknown as Response;
+  };
+}
