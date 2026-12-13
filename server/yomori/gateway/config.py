@@ -60,6 +60,12 @@ class GatewaySettings:
     # 이메일은 Google의 확인된 이메일과 견주기만 하고 저장하지 않는다. `admin_subs`는 `google:<sub>`, `dev:<이름>`
     admin_emails: frozenset[str] = field(default_factory=frozenset, repr=False)
     admin_subs: frozenset[str] = field(default_factory=frozenset, repr=False)
+    # 공개 실습(명세 "v3 개요"의 "범위 확장"): 첫 화면에서 "단어장 예시"와 "처음부터 시작"을 고른다.
+    # 단어장 예시: 이 폴더(yomori.sqlite3, jmdict.sqlite3)를 읽기 전용 서버로 127.0.0.1:`example_port`에 띄워 보인다
+    example_dir: Path | None = None
+    example_port: int = 8809
+    # 처음부터 시작: 켜면 id 코드를 발급해 빈 단어장을 준다(Google 로그인 대신)
+    start_enabled: bool = False
     # 인스턴스에 주는 노트 하나의 상한(바이트, `YOMORI_NOTE_MAX_BYTES`). 카드 몇 장 분량이다
     note_max_bytes: int = 8 * 1024
     # 관문이 받는 요청 본문의 상한(바이트)
@@ -79,6 +85,11 @@ class GatewaySettings:
     @property
     def public(self) -> bool:
         return bool(self.public_url)
+
+    @property
+    def landing(self) -> bool:
+        """공개 실습의 첫 화면(두 갈래)을 보이는가."""
+        return self.example_dir is not None or self.start_enabled
 
     @property
     def dev_login_enabled(self) -> bool:
@@ -152,6 +163,9 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         ports=ports_value(ports) if ports else tuple(range(8811, 8821)),
         hermes_bin=env.get("YOMORI_HERMES_BIN", "~/.local/bin/hermes"),
         idle_seconds=number("YOMORI_GW_IDLE_SECONDS", 900),
+        example_dir=Path(env["YOMORI_GW_EXAMPLE_DIR"]).expanduser().resolve() if env.get("YOMORI_GW_EXAMPLE_DIR") else None,
+        example_port=number("YOMORI_GW_EXAMPLE_PORT", 8809),
+        start_enabled=env.get("YOMORI_GW_START", "") == "1",
         max_workers=number("YOMORI_GW_MAX_WORKERS", 1),
         user_token_budget=number("YOMORI_GW_USER_TOKENS", 300_000),
         total_token_cap=number("YOMORI_GW_TOTAL_TOKENS", 30_000_000),

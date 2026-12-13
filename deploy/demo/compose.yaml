@@ -1,5 +1,6 @@
-# 공개 데모: Tailscale 노드 yomori-demo가 Funnel로 443을 내보내고, yomori는 그 컨테이너의 네트워크를 함께 써서
-# 그 안의 127.0.0.1:8710에만 연다. 호스트에는 포트를 열지 않는다. 띄우는 법은 README.md
+# 공개 실습: Tailscale 노드 yomori-demo가 Funnel로 443을 내보내 그 컨테이너 안의 127.0.0.1:8710으로 넘기고,
+# relay가 그것을 붙여 받은 유닉스 소켓(호스트의 관문, `python -m yomori.gateway`)으로 잇는다.
+# 호스트에는 포트를 열지 않는다. 띄우는 법과 되돌리는 법은 README.md
 name: yomori-demo
 
 services:
@@ -22,17 +23,26 @@ services:
       - ./serve.json:/config/serve.json:ro
     restart: unless-stopped
 
-  yomori:
-    build:
-      context: ../..
-      dockerfile: deploy/demo/Dockerfile
-    image: yomori-demo:latest
+  # 바이트를 옮기기만 하는 중계. 이 컨테이너가 닿는 호스트 자원은 관문의 소켓 폴더 하나다.
+  # 예전의 읽기 전용 서버(`Dockerfile`, 서비스 `yomori`)는 관문의 "단어장 예시"가 대신한다
+  relay:
+    image: python:3.13-slim
     network_mode: service:tailscale
     depends_on:
       - tailscale
+    # 소켓을 만든 호스트 사용자(관문)와 같은 uid로 돈다. 소켓 폴더가 그 사용자만 열 수 있게(700) 되어 있다
+    user: "${YOMORI_UID:-1000}:${YOMORI_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      RELAY_SOCKET: /run/yomori/gateway.sock
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["python", "-I", "/relay/relay.py"]
     volumes:
-      # 데모 데이터(git 밖): yomori.sqlite3, jmdict.sqlite3, notes/. 읽기만 한다
-      - ${YOMORI_DEMO_DATA:-${HOME}/dev/yomori-v3-data/demo}:/data:ro
+      - ./relay.py:/relay/relay.py:ro
+      # 관문의 소켓 폴더(git 밖). 관문의 YOMORI_GW_SOCKET이 이 폴더 안의 gateway.sock이다
+      - ${YOMORI_PUBLIC_RUN:-${HOME}/dev/yomori-v3-data/public/run}:/run/yomori
     restart: unless-stopped
 
 volumes:

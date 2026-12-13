@@ -828,3 +828,66 @@ def test_an_instance_is_restarted_when_admin_status_changes(tmp_path):
     finally:
         manager.release(second)
         manager.shutdown()
+
+
+# 공개 실습의 첫 화면과 단어장 예시
+
+
+def example_settings(tmp_path: Path, **changes) -> GatewaySettings:
+    import subprocess
+    import sys
+
+    folder = tmp_path / "demo"
+    (folder / "notes").mkdir(parents=True)
+    sqlite3.connect(folder / "jmdict.sqlite3").close()
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "YOMORI_DATA_DIR": str(folder)}
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=Path(__file__).resolve().parents[1],
+                   env=env, check=True, capture_output=True)
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<!doctype html><html><body><div id='root'></div></body></html>")
+    port = free_ports(1)[0]
+    return settings_for(tmp_path, example_dir=folder, example_port=port, web_dir=web,
+                        public_url="https://example.ts.net", **changes)
+
+
+def test_landing_shows_two_choices_and_start_is_not_ready_yet(tmp_path):
+    settings = example_settings(tmp_path)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        page = client.get("/").text
+        assert "단어장 예시" in page and "처음부터 시작" in page and "준비 중" in page
+        assert "/start" not in page
+        assert client.post("/start").status_code in (401, 404, 405)
+        # 고르기 전에는 API에 닿지 않는다
+        assert client.get("/api/status").status_code == 401
+        assert client.get("/assets/x.js", follow_redirects=False).headers["location"] == "/"
+
+
+def test_example_is_read_only_and_marked_with_a_home_link(tmp_path):
+    settings = example_settings(tmp_path)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        chosen = client.get("/example", follow_redirects=False)
+        assert chosen.status_code == 303 and chosen.headers["location"] == "/"
+        cookie = chosen.headers["set-cookie"]
+        assert "yomori_view=example" in cookie and "HttpOnly" in cookie and "Secure" in cookie
+        assert client.get("/api/status").json()["read_only"] is True
+        page = client.get("/")
+        assert "data-yomori-home" in page.text and page.text.index("data-yomori-home") < page.text.index("</body>")
+        origin = {"origin": "https://example.ts.net"}
+        assert client.post("/api/kanji/明/confirm", headers=origin).json()["code"] == "read_only"
+        assert client.get("/api/lab/runs").status_code == 403
+        assert client.get("/api/tools/x").status_code == 403
+        # 처음 화면으로 돌아가면 고른 것을 지운다
+        back = client.get("/choose")
+        assert "단어장 예시" in back.text and 'yomori_view=""' in back.headers["set-cookie"]
+        client.cookies.clear()
+        assert client.get("/api/status").status_code == 401
+        # 예시 서버는 관문과 함께 내려간다
+        process = client.app.state.example.process
+    assert process.poll() is not None
+
+
+def test_without_example_dir_there_is_no_example(tmp_path):
+    with TestClient(create_gateway(settings_for(tmp_path), pump_seconds=3600)) as client:
+        assert client.get("/example").status_code == 404
+        assert client.get("/", follow_redirects=False).headers["location"] == "/login"

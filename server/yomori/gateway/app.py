@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from yomori.gateway import policy
 from yomori.gateway.config import GatewaySettings
+from yomori.gateway.example import Example
 from yomori.gateway.google import Flow, LoginFailed, read_client
 from yomori.gateway.instances import Busy, Instances
 from yomori.gateway.store import Full, Store
@@ -28,6 +29,14 @@ from yomori.gateway.store import Full, Store
 log = logging.getLogger("yomori.gateway")
 
 COOKIE = "yomori_gw"
+# 첫 화면에서 "단어장 예시"를 골랐다. 세션 쿠키보다 앞선다(처음 화면 `/choose`에서 지운다)
+VIEW_COOKIE = "yomori_view"
+# 인스턴스와 예시의 화면(HTML)에 붙이는 처음 화면으로 가는 고리. 화면 코드는 바꾸지 않는다
+HOME_LINK = (
+    b"<a href='/choose' data-yomori-home style='position:fixed;right:10px;bottom:10px;z-index:2147483647;"
+    b"font:13px/1.4 sans-serif;background:rgba(20,20,30,.72);color:#fff;padding:5px 10px;border-radius:8px;"
+    b"text-decoration:none'>\xec\xb2\x98\xec\x9d\x8c \xed\x99\x94\xeb\xa9\xb4</a>"
+)
 STATE_COOKIE = "yomori_gw_state"
 DEV_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 
@@ -85,6 +94,63 @@ DATA_SHARING_NOTICE = (
 )
 
 
+# 명세 "v3 개요"의 "공개 실습": 노트가 OpenAI(학습에 쓰일 수 있음)와 jev로 간다는 것을 시작 전에 보인다
+START_NOTICE = (
+    "넣은 노트는 형식을 가리려고 판별 서비스(jev, typesafe.ai)에 보내고, 에이전트가 모델과 주고받는 내용(API 입력과 출력)은 "
+    "OpenAI의 데이터 공유 프로그램으로 OpenAI에 공유되어 모델 학습에 쓰일 수 있다. 이메일 같은 개인 정보는 받지 않는다. "
+    "남에게 보이면 안 되는 내용은 넣지 않는다."
+)
+
+PAGE_STYLE = (
+    "<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1.2rem;line-height:1.6;"
+    "color:#1d1d24}h1{font-size:2rem;margin-bottom:.2rem}.choices{display:grid;gap:1rem;margin:2rem 0}"
+    ".choice{border:1px solid #ccd;border-radius:12px;padding:1rem 1.2rem}.choice h2{margin:.1rem 0 .4rem;font-size:1.2rem}"
+    "a.button,button{display:inline-block;font-size:1rem;padding:.55rem 1.1rem;border-radius:8px;border:0;"
+    "background:#2f3a8f;color:#fff;text-decoration:none;cursor:pointer}button[disabled]{background:#99a;cursor:default}"
+    ".notice{font-size:.9rem;color:#444;background:#f4f4f8;border-radius:8px;padding:.6rem .8rem}"
+    ".small{font-size:.85rem;color:#666}</style>"
+)
+
+
+def landing_page(settings: GatewaySettings, signed_in: bool, message: str = "") -> str:
+    """공개 실습의 첫 화면: 두 갈래."""
+    parts = ["<!doctype html><html lang='ko'><head><meta charset='utf-8'>",
+             "<meta name='viewport' content='width=device-width,initial-scale=1'><title>yomori</title>", PAGE_STYLE,
+             "</head><body><h1>yomori</h1>",
+             "<p>손으로 옮겨 적은 일본어 한자 카드 노트를 넣으면, 에이전트가 사전과 단어장 도구를 스스로 골라 쓰며 "
+             "오타를 찾고, 단어를 잇고, 예문을 붙이는 학습 단어장이다.</p>"]
+    if message:
+        parts.append(f"<p role='alert'>{html.escape(message)}</p>")
+    parts.append("<div class='choices'>")
+    if settings.example_dir is not None:
+        parts.append("<section class='choice'><h2>단어장 예시</h2><p>만든 사람이 노트를 넣어 만든 단어장을 읽기 전용으로 본다. "
+                     "구체 메뉴의 \"관리\" &gt; 노트 넣기에서 넣기를 열면 에이전트가 부른 도구와 그 입력·출력을 볼 수 있다.</p>"
+                     "<a class='button' href='/example'>단어장 예시 보기</a></section>")
+    parts.append("<section class='choice'><h2>처음부터 시작</h2>")
+    if settings.start_enabled:
+        parts.append("<p>빈 단어장에서 직접 노트를 넣고 에이전트가 검사하고 잇고 예문을 붙이는 과정을 본다.</p>"
+                     f"<p class='notice'>{html.escape(START_NOTICE)}</p>"
+                     "<form method='post' action='/start'><button>동의하고 시작</button></form>")
+        if signed_in:
+            parts.append("<p><a href='/continue'>내 단어장으로 이어서</a></p>")
+    else:
+        parts.append("<p>빈 단어장에서 직접 노트를 넣고 에이전트가 일하는 과정을 보는 실습이다.</p>"
+                     "<button disabled>준비 중</button>")
+    parts.append("</section></div>")
+    parts.append("<p class='small'>오른쪽 아래의 \"처음 화면\"으로 이 화면에 돌아온다.</p></body></html>")
+    return "".join(parts)
+
+
+def with_home_link(content: bytes, content_type: str) -> bytes:
+    """화면의 HTML에 처음 화면으로 가는 고리를 붙인다."""
+    if not content_type.startswith("text/html"):
+        return content
+    index = content.rfind(b"</body>")
+    if index < 0:
+        return content
+    return content[:index] + HOME_LINK + content[index:]
+
+
 def login_page(settings: GatewaySettings, google: bool, message: str = "") -> str:
     parts = ["<!doctype html><html lang='ko'><head><meta charset='utf-8'>",
              "<meta name='viewport' content='width=device-width,initial-scale=1'><title>yomori 로그인</title>",
@@ -111,6 +177,7 @@ def create_gateway(
 ) -> FastAPI:
     store = Store(settings.database)
     instances = Instances(settings, store)
+    example = Example(settings, store) if settings.example_dir is not None else None
     client_info = read_client(settings.google_env_file, settings.public_url)
     flow = Flow(client_info, google_exchange) if client_info else None
     limits = Limits(settings)
@@ -130,6 +197,12 @@ def create_gateway(
                 except Exception:
                     log.exception("작업꾼과 정리를 돌리다 오류가 났다")
 
+        if example is not None:
+            try:
+                await run_in_threadpool(example.ensure)
+            except RuntimeError:
+                log.exception("단어장 예시를 띄우지 못했다. 요청이 오면 다시 해 본다")
+
         thread = threading.Thread(target=pump, name="gateway-pump", daemon=True)
         thread.start()
         app.state.http = httpx.AsyncClient(transport=transport, timeout=120, follow_redirects=False)
@@ -140,10 +213,13 @@ def create_gateway(
             thread.join(10)
             await app.state.http.aclose()
             await run_in_threadpool(instances.shutdown)
+            if example is not None:
+                await run_in_threadpool(example.stop)
             store.close()
 
     app = FastAPI(title="yomori gateway", lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
     app.state.store, app.state.instances, app.state.limits = store, instances, limits
+    app.state.example = example
 
     def session_user(request: Request):
         user = store.session_user(request.cookies.get(COOKIE))
@@ -163,6 +239,23 @@ def create_gateway(
             # 브라우저는 POST에 Origin을 싣는다. 공개 모드에서는 없으면 막는다(개발에서는 curl과 시험을 위해 받는다)
             return not settings.public
         return origin in origins
+
+    @app.get("/example")
+    def choose_example():
+        if example is None:
+            return error(404, "not_found", "그런 주소가 없다")
+        response = RedirectResponse("/", status_code=303)
+        response.set_cookie(VIEW_COOKIE, "example", max_age=30 * 86400, httponly=True, secure=settings.public,
+                            samesite="lax", path="/")
+        return response
+
+    @app.get("/choose", response_class=HTMLResponse)
+    def choose(request: Request):
+        if not settings.landing:
+            return RedirectResponse("/login", status_code=303)
+        response = HTMLResponse(landing_page(settings, session_user(request) is not None))
+        response.delete_cookie(VIEW_COOKIE, path="/")
+        return response
 
     @app.get("/login", response_class=HTMLResponse)
     def login(request: Request):
@@ -246,10 +339,14 @@ def create_gateway(
         full = "/" + path
         method = request.method
         api = policy.under(full, "/api")
+        if example is not None and request.cookies.get(VIEW_COOKIE) == "example":
+            return await forward_example(request, full)
         user = session_user(request)
         if user is None:
+            if settings.landing and full == "/" and method in policy.READ_METHODS:
+                return HTMLResponse(landing_page(settings, False))
             if not api and method in policy.READ_METHODS:
-                return RedirectResponse("/login", status_code=303)
+                return RedirectResponse("/" if settings.landing else "/login", status_code=303)
             return error(401, "login_required", "로그인한다")
         if not policy.allowed(method, full, user.admin):
             return error(403, "forbidden", "실습에서는 쓸 수 없는 주소다")
@@ -281,22 +378,38 @@ def create_gateway(
         except Busy:
             return error(503, "busy", "단어장 자리가 다 찼다. 잠시 뒤에 다시 한다")
         try:
-            url = instance.url + quote(full, safe="/") + (f"?{request.url.query}" if request.url.query else "")
-            headers = {name: value for name, value in request.headers.items() if name.lower() not in DROP_REQUEST}
-            try:
-                answer = await app.state.http.request(method, url, content=body, headers=headers)
-            except httpx.HTTPError:
-                return error(502, "instance_unreachable", "단어장 서버에 닿지 못했다")
+            return await relay(request, instance.url, full, body)
         finally:
             instances.release(instance)
+
+    async def forward_example(request: Request, full: str) -> Response:
+        """단어장 예시: 읽기만 넘긴다(서버도 읽기 전용이다)."""
+        if request.method not in policy.READ_METHODS or not policy.allowed(request.method, full):
+            return error(403, "read_only", "단어장 예시는 읽기만 할 수 있어요")
+        try:
+            base = await run_in_threadpool(example.ensure)
+        except RuntimeError:
+            return error(502, "example_unreachable", "단어장 예시 서버에 닿지 못했다")
+        return await relay(request, base, full, b"")
+
+    async def relay(request: Request, base: str, full: str, body: bytes) -> Response:
+        url = base + quote(full, safe="/") + (f"?{request.url.query}" if request.url.query else "")
+        headers = {name: value for name, value in request.headers.items() if name.lower() not in DROP_REQUEST}
+        try:
+            answer = await app.state.http.request(request.method, url, content=body, headers=headers)
+        except httpx.HTTPError:
+            return error(502, "instance_unreachable", "단어장 서버에 닿지 못했다")
         kept = {name: value for name, value in answer.headers.items() if name.lower() not in DROP_RESPONSE}
         # 인스턴스가 127.0.0.1의 절대 주소로 돌려보내면 관문의 경로로 바꾼다(안쪽 주소를 밖에 보이지 않는다)
         for name in [name for name in kept if name.lower() == "location"]:
-            if kept[name].startswith(instance.url):
-                kept[name] = kept[name][len(instance.url):] or "/"
+            if kept[name].startswith(base):
+                kept[name] = kept[name][len(base):] or "/"
             elif kept[name].startswith("http://127.0.0.1") or kept[name].startswith("http://localhost"):
                 del kept[name]
-        return Response(answer.content, status_code=answer.status_code, headers=kept)
+        content = answer.content
+        if settings.landing:
+            content = with_home_link(content, answer.headers.get("content-type", ""))
+        return Response(content, status_code=answer.status_code, headers=kept)
 
     async def check_start(request: Request, full: str, body: bytes, user_id: int) -> JSONResponse | None:
         reason = await run_in_threadpool(instances.over_budget, user_id)
