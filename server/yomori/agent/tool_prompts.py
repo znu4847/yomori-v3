@@ -11,7 +11,7 @@ PROFILE = "yomori"
 # 방식마다의 MCP 서버. Hermes는 서버 `yomori-a`의 도구를 도구 모음 `mcp-yomori-a`로 싣는다.
 # C의 에이전트는 B의 도구 모음을 쓴다.
 MCP_SERVERS = {"A": "yomori-a", "B": "yomori-b", "C": "yomori-b"}
-PROMPT_VERSIONS = {"v2": "v2", "A": "A-1"}
+PROMPT_VERSIONS = {"v2": "v2", "A": "A-2"}
 # 방식 B와 C의 에이전트. 쓰기 도구로 결과를 직접 올리는 종류이고, 종류마다 지시문의 판이 따로 있다.
 AGENT_VERSIONS = {
     "card_agent": card_agent_prompt.VERSION, "kanji_agent": kanji_agent_prompt.VERSION,
@@ -76,7 +76,7 @@ candidates의 후보에는 뜻이 없다. 후보의 뜻은 도구로 찾는다.
 지킬 것
 - 관계가 없는 후보는 답에 넣지 않는다. 고를 것이 없으면 빈 배열이다.
 - 유의에는 두 단어의 쓰임이 어떻게 다른지를 note에 한국어 한 줄로 적는다. 동의와 반의는 note를 빈 문자열로 둔다.
-- why는 그 후보가 뽑힌 까닭이다. 뜻은 한국어 뜻이 같다는 것, 카테고리는 주제가 같다는 것, 한자는 같은 한자를 쓴다는 것이다. 참고만 한다.
+- why는 그 후보가 뽑힌 까닭이다. 사전은 사전(JMdict)이 참조어나 반의어로 적은 단어라는 것, 뜻은 한국어 뜻이 같다는 것, 카테고리는 주제가 같다는 것, 한자는 같은 한자를 쓴다는 것이다. 참고만 한다.
 - relations의 id에는 그 단어의 candidates에 있는 id만 쓴다. find_related가 돌려준 단어라도 candidates에 없으면 쓰지 않는다. 같은 묶음의 다른 단어를 대지 않는다.
 
 candidates에 없지만 그 단어의 동의어, 유의어, 반의어로 먼저 떠오르는 단어가 있으면 others에 적는다. 위의 "잇지 않는 짝"은 others에도 똑같이 쓴다. 단어마다 셋까지만 적는다.

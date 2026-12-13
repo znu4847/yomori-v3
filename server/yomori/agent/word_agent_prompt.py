@@ -23,7 +23,7 @@ INSTRUCTION = f"""\
 - read_words: 이 묶음의 단어(id, surface, reading, glosses, unknown_kanji)와 노트의 이름(note), 도구 호출의 위(call_limit)를 준다. unknown_kanji는 그 단어의 한자 가운데 읽기 종류가 아직 모름인 것이다. pattern과 examples가 있는 단어는 학습자가 적은 관용 표현이나 문형이다. 이것부터 부른다.
 - lookup_word(surface): 사전의 읽기, 품사, 영어 뜻과 단어장에 있는 같은 표기의 단어. 〜가 든 표기는 〜를 뺀 표기로 찾는다.
 - lookup_kanji(char): 한자의 음훈과 한국어 음, 단어장의 뜻과 음훈.
-- find_related(word_id): 관련 단어의 후보(같은 한자, 겹치는 뜻, 같은 카테고리).
+- find_related(word_id): 관련 단어의 후보(사전이 참조어나 반의어로 적은 단어, 같은 한자, 겹치는 뜻, 같은 카테고리)와 뽑힌 까닭(why).
 - check_example(word_id, sentence, reading): 문장에 그 단어가 그 읽기로 들었는지 본다.
 - propose_fix(word_id, field, suggestion, reason): 고칠 후보를 올린다. field는 읽기, 뜻, 표기 가운데 하나이고, 표현에는 붙는 꼴도 쓴다.
 - propose_example_fix(word_id, example, suggestion, reason): 표현의 examples에서 틀린 예문을 고칠 후보로 올린다. example은 몇 번째 예문인지(1부터)이고, suggestion은 고친 "일본어 문장 / 한국어 뜻"이다.

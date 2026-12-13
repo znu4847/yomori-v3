@@ -39,7 +39,7 @@ def build_server() -> MCPServer:
 
     @server.tool()
     def find_related(task_id: int, word_id: int) -> str:
-        """관련 단어(동의어, 유의어, 반의어)의 후보. 뜻, 카테고리, 한자가 겹치는 단어장의 단어와 뽑힌 까닭(why)."""
+        """관련 단어(동의어, 유의어, 반의어)의 후보. 사전(JMdict)이 참조어나 반의어로 적은 단어, 뜻, 카테고리, 한자가 겹치는 단어장의 단어와 뽑힌 까닭(why: 사전, 뜻, 카테고리, 한자)."""
         return answer("find_related", {"task_id": task_id, "word_id": word_id})
 
     @server.tool()

@@ -16,16 +16,20 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from yomori.config import get_settings
 from yomori.importer.report import ImportReport
 from yomori.importer.tasks import ACTIVE_STATUSES, close_finished_runs, number_words, prune_words, word_input
 from yomori.importer.words import ImportedWord
+from yomori.jmdict.lookup import open_dictionary
+from yomori.jmdict.refs import links
 from yomori.models import Intake, Run, Task, Word, WordCategory, WordGloss, WordKanji, WordRelation
 
-# 단어 하나에 딸려 보내는 후보의 위. 뜻, 카테고리, 한자의 차례로 채운다.
+# 단어 하나에 딸려 보내는 후보의 위. 사전, 뜻, 카테고리, 한자의 차례로 채운다.
 RELATE_CANDIDATES = 12
 # 한 작업에 묶는 단어의 수
 RELATE_BATCH = 20
-WHY = ("뜻", "카테고리", "한자")
+# 사전은 사전(JMdict)이 참조나 반의어로 가리키는 단어다(`yomori.jmdict.refs`). 잇지는 않고 후보로만 준다
+WHY = ("사전", "뜻", "카테고리", "한자")
 # 품사를 견줄 때 치지 않는 이름. 명사에도 동사에도 붙어서, 이것만 같아서는 같은 품사가 아니다.
 POS_ATTRIBUTES = {"する동사", "타동사", "자동사"}
 # 화면 입력의 단계가 아직 남은 줄의 상태. 그런 단어는 뜻이나 카테고리가 덜 들어와 있다.
@@ -53,6 +57,8 @@ class Vocabulary:
     by_key: dict[str, set[int]] = field(default_factory=lambda: defaultdict(set))
     by_category: dict[int, set[int]] = field(default_factory=lambda: defaultdict(set))
     by_kanji: dict[int, set[int]] = field(default_factory=lambda: defaultdict(set))
+    # 사전이 참조나 반의어로 잇는 단어장의 단어(양쪽으로 든다)
+    dictionary: dict[int, set[int]] = field(default_factory=lambda: defaultdict(set))
     # 이미 이어졌거나, 대기 중이거나 받아 간 작업이 보고 있는 짝. 작은 id가 앞이다.
     seen: set[tuple[int, int]] = field(default_factory=set)
     # 화면에서 넣어 단계를 지나는 중인 단어. 남의 후보로 넣지 않는다. 그 짝은 그 단어의 관련 단어 단계가 본다.
@@ -67,6 +73,14 @@ def active_relate_tasks(session: Session, *statuses: str) -> list[Task]:
     return list(session.scalars(
         select(Task).where(Task.kind == "relate", Task.status.in_(statuses or ACTIVE_STATUSES)).order_by(Task.id)
     ))
+
+
+def dictionary_links(words: dict[int, Word]) -> dict[int, set[int]]:
+    """사전이 잇는 단어장의 단어끼리의 짝. 사전이 없거나 참조가 없는 옛 사본이면 비어 있다."""
+    if not get_settings().dictionary_path.is_file():
+        return {}
+    with open_dictionary() as connection:
+        return links(connection, ((word.id, word.surface, word.reading) for word in words.values()))
 
 
 def load_vocabulary(session: Session) -> Vocabulary:
@@ -87,6 +101,7 @@ def load_vocabulary(session: Session) -> Vocabulary:
     for task in active_relate_tasks(session):
         for word_id, row in zip(task.target["word"], task.input["words"]):
             vocabulary.seen.update(pair(word_id, candidate["id"]) for candidate in row["candidates"])
+    vocabulary.dictionary.update(dictionary_links(vocabulary.words))
     vocabulary.stepping.update(session.scalars(
         select(Intake.word_id).where(Intake.word_id.is_not(None), Intake.status.in_(STEPPING))
     ))
@@ -106,7 +121,7 @@ def find_candidates(
     vocabulary: Vocabulary, word_id: int, queued: set[int], limit: int = RELATE_CANDIDATES,
     *, earlier_only: bool = False,
 ) -> list[tuple[int, str]]:
-    """단어 하나의 후보. (후보의 id, 뽑힌 까닭)을 뜻, 카테고리, 한자의 차례로 `limit`개까지 낸다.
+    """단어 하나의 후보. (후보의 id, 뽑힌 까닭)을 사전, 뜻, 카테고리, 한자의 차례로 `limit`개까지 낸다.
 
     짝은 한 번만 본다. 이번에 함께 올리는 단어(`queued`)끼리는 뒤에 들어온 쪽의 후보에만 앞의 단어가 든다.
     이미 이어진 짝과 다른 작업이 보고 있는 짝은 넣지 않는다.
@@ -116,6 +131,7 @@ def find_candidates(
     pos = main_pos(word.pos)
     found: dict[int, str] = {}
     tiers = (
+        Counter(vocabulary.dictionary.get(word_id, ())),
         shared(word_id, vocabulary.keys, vocabulary.by_key),
         shared(word_id, vocabulary.categories, vocabulary.by_category),
         shared(word_id, vocabulary.kanji, vocabulary.by_kanji),

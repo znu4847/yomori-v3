@@ -31,6 +31,20 @@ class DictSense(DictionaryBase):
     applies_to_kana: Mapped[list[str]] = mapped_column(JSON)
 
 
+class DictRef(DictionaryBase):
+    # 뜻 하나가 가리키는 다른 단어: 참조(xref)와 반의어(ant). 원본의 꼴 그대로 표기, 읽기(없을 수 있다)를 둔다.
+    # 그 뜻이 특정 표기나 읽기에만 쓰이면 applies_to_*에 그것이 든다("*"는 모두). 없는 사전(옛 사본)도 있다
+    __tablename__ = "dict_ref"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entry_id: Mapped[str] = mapped_column(index=True)
+    kind: Mapped[str]
+    text: Mapped[str] = mapped_column(index=True)
+    reading: Mapped[str | None]
+    applies_to_kanji: Mapped[list[str]] = mapped_column(JSON)
+    applies_to_kana: Mapped[list[str]] = mapped_column(JSON)
+
+
 class DictMeta(DictionaryBase):
     __tablename__ = "dict_meta"
 

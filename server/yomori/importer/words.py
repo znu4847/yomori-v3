@@ -260,6 +260,8 @@ def save_words(
     session.flush()
     # 다른 단어에 "단어장에 없는 말"로 남겨 둔 단어가 들어왔으면 관련어로 잇는다(명세 "화면/v3 단어 상세")
     outside.settle(session, created_words)
+    # 새 단어에 사전의 참조와 반의어 가운데 단어장에 없는 것을 남긴다
+    outside.from_dictionary(session, connection, created_words)
     report.needs_review.extend(
         {"kind": "word", "id": word.id, "label": str(word), "note": word.review_note}
         for word in review

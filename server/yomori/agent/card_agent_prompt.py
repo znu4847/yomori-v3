@@ -20,7 +20,7 @@ INSTRUCTION = f"""\
 - read_card: 카드의 한자와 뜻, 카드에 적힌 단어(id, surface, reading, glosses, reading_type, unknown_kanji)를 준다. reading_type은 카드의 한자의 읽기 종류이고, unknown_kanji는 그 단어의 한자 가운데 읽기 종류가 아직 모름인 것이다. 이것부터 부른다.
 - lookup_word(surface): 사전의 읽기, 품사, 영어 뜻과 단어장에 있는 같은 표기의 단어.
 - lookup_kanji(char): 한자의 음훈과 한국어 음, 단어장의 카드.
-- find_related(word_id): 관련 단어의 후보(같은 한자, 겹치는 뜻, 같은 카테고리).
+- find_related(word_id): 관련 단어의 후보(사전이 참조어나 반의어로 적은 단어, 같은 한자, 겹치는 뜻, 같은 카테고리)와 뽑힌 까닭(why).
 - check_example(word_id, sentence, reading): 문장에 그 단어가 그 읽기로 들었는지 본다.
 - propose_fix(word_id, field, suggestion, reason): 고칠 후보를 올린다. field는 읽기, 뜻, 표기 가운데 하나다.
 - set_reading_type(word_id, kanji, type): unknown_kanji에 있는 한자의 읽기 종류를 정한다. type은 음독, 훈독, 특 가운데 하나다.

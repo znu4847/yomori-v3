@@ -3,10 +3,16 @@
 관련어를 찾는 에이전트가 후보 밖에서 떠올린 동의어·유의어·반의어(`others`)를 그 단어에 남긴다. 단어장에 같은 표기와
 읽기의 단어가 있으면 남기지 않고 관련어로 잇는다. 남긴 단어가 나중에 단어장에 들어오면(넣기의 `save_words`) 그때
 관련어로 잇고 남긴 줄은 지운다.
+
+사전의 참조와 반의어(`yomori.jmdict.refs`)도 단어장에 없는 것은 같은 줄로 남긴다(출처 "사전"). 사전이 가리킨 것은 에이전트가
+판단하지 않았으므로 단어장에 들어와도 저절로 잇지 않는다. 그 단어는 관련어의 후보(`find_related`)에 들고 에이전트가 정한다.
+줄의 "단어장에 넣기"로 넣은 것만 학습자가 고른 것이라 잇는다.
 """
+import argparse
 from collections.abc import Iterable
 
 from sqlalchemy import select
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from yomori import values
@@ -73,9 +79,52 @@ def settle(session: Session, words: Iterable[Word]) -> int:
         match = next((word for word in by_surface[row.surface] if hiragana(word.reading) == row.reading), None)
         if match is None:
             continue
-        if match.id != row.word_id:
+        # 사전이 가리킨 것은 "단어장에 넣기"로 넣었을 때만 잇는다. 아니면 관련어의 후보로 에이전트가 정한다
+        if match.id != row.word_id and (row.source == "에이전트" or row.import_run_id is not None):
             link(session, row.word_id, match.id, row.kind, None, judged=False)
             linked += 1
         session.delete(row)
     session.flush()
     return linked
+
+
+def from_dictionary(session: Session, connection: Connection, words: Iterable[Word]) -> int:
+    """단어마다 사전의 참조와 반의어 가운데 단어장에 없는 것을 남긴다. 단어장에 있는 것은 남기지 않는다(관련어의 후보다).
+    이미 남긴 것(에이전트가 남긴 것도)은 그대로 둔다. 남긴 수."""
+    from yomori.jmdict.refs import references
+
+    kept = 0
+    for word in words:
+        for kind, surface, reading in references(connection, word.surface, word.reading):
+            reading = hiragana(reading)
+            if same_word(session, surface, reading) is not None:
+                continue
+            if session.scalar(select(WordOutside.id).where(
+                WordOutside.word_id == word.id, WordOutside.surface == surface, WordOutside.reading == reading,
+            )) is not None:
+                continue
+            session.add(WordOutside(word_id=word.id, surface=surface, reading=reading, kind=kind, source="사전"))
+            kept += 1
+    session.flush()
+    return kept
+
+
+def main() -> None:
+    """이미 단어장에 있는 단어 모두에 사전의 참조와 반의어를 남긴다. 사전을 `dict_ref`가 있는 것으로 다시 만든 뒤 한 번 돌린다.
+    몇 번 돌려도 같은 줄이 늘지 않는다."""
+    from yomori.db import make_engine
+    from yomori.jmdict.lookup import open_dictionary
+    from yomori.jmdict.refs import has_refs
+
+    argparse.ArgumentParser(description="단어장의 단어에 사전의 참조와 반의어(단어장에 없는 것)를 남깁니다.").parse_args()
+    with Session(make_engine()) as session, open_dictionary() as connection:
+        if not has_refs(connection):
+            raise SystemExit("사전에 참조가 없습니다. python -m yomori.jmdict.load로 사전을 다시 만드세요.")
+        words = list(session.scalars(select(Word).order_by(Word.id)))
+        kept = from_dictionary(session, connection, words)
+        session.commit()
+    print(f"단어 {len(words):,}개에 사전의 참조와 반의어 {kept:,}줄을 남겼습니다.")
+
+
+if __name__ == "__main__":
+    main()

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from yomori import import_queue, outside, values
+from yomori.agent.relate import link
 from yomori.api.imports import error
 from yomori.api.notes import Refused, enqueue, queued
 from yomori.db import get_session
@@ -69,9 +70,12 @@ def import_outside(word_id: int, outside_id: int, request: Request, session: Dat
         row.import_run_id = running.id
         session.commit()
         return queued(session, running, status=200)
-    # 그 사이 다른 넣기로 단어장에 들어왔으면 넣지 않고 지금 잇는다
+    # 그 사이 다른 넣기로 단어장에 들어왔으면 넣지 않고 지금 잇는다. 학습자가 고른 줄이라 사전이 가리킨 것도 잇는다
     other = outside.same_word(session, row.surface, row.reading)
     if other is not None:
+        if other.id != row.word_id:
+            link(session, row.word_id, other.id, row.kind, None, judged=False)
+        session.delete(row)
         outside.settle(session, [other])
         session.commit()
         return JSONResponse(status_code=200, content={"linked": True, "word_id": other.id})

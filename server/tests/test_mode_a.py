@@ -107,7 +107,7 @@ def test_kinds_without_tools_keep_v2_prompt_in_mode_a():
 
 
 def test_prompt_version():
-    assert [prompt_version(kind, "A") for kind in ("check_words", "relate", "example")] == ["A-1"] * 3
+    assert [prompt_version(kind, "A") for kind in ("check_words", "relate", "example")] == ["A-2"] * 3
     assert prompt_version("categorize", "A") == "v2"
     assert prompt_version("check_words", "v2") == "v2"
 
@@ -148,7 +148,7 @@ def test_claim_gives_mode_a_input_and_records_prompt_version(session, client, no
     assert got["mode"] == "A" and got["id"] == stored.id
     assert all("in_dict" not in row and "dict_en" not in row for row in got["input"]["words"])
     session.expire_all()
-    assert stored.prompt_version == "A-1" and "in_dict" in stored.input["words"][0]
+    assert stored.prompt_version == "A-2" and "in_dict" in stored.input["words"][0]
     assert run.mode == "A"
 
 
@@ -170,7 +170,7 @@ def test_worker_runs_mode_a_task(session, client, post, hermes, notes, tmp_path,
     assert done == 1 and "끝남" in lines[0], lines
     task = session.scalars(select(Task).where(Task.kind == "check_words")).one()
     session.refresh(task)
-    assert (task.status, task.prompt_version) == ("끝남", "A-1")
+    assert (task.status, task.prompt_version) == ("끝남", "A-2")
     args = json.loads(record.read_text(encoding="utf-8"))
     assert args[:2] == ["-p", PROFILE]
     prompt = args[args.index("-z") + 1]
