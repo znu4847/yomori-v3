@@ -17,21 +17,21 @@ export interface SpaceState {
   start: boolean;
 }
 
-export interface PracticeNote {
-  index: number;
+// 새로 넣기의 "샘플" 하나: 이름(JLPT N2 01), 넣기 이름이 될 파일 이름(JLPT N2 01.md), 글
+export interface Sample {
   name: string;
-  first: boolean;
+  file: string;
   text: string;
 }
 
-// 시작 전의 안내(노트가 가는 곳, 한도)와 실습 노트 안내, 고를 수 있는 연습 노트
+// 내 단어장을 시작하기 전의 안내(노트가 가는 곳, 한도)와 새로 넣기의 샘플(출처 한 줄, 안내 문서 주소)
 export interface Practice {
   notice: string;
   limits: string;
   seed: boolean;
-  guide_html: string;
-  mode: string;
-  notes: PracticeNote[];
+  samples: Sample[];
+  source: string;
+  guide: string | null;
 }
 
 function isSpaceState(value: unknown): value is SpaceState {
@@ -74,6 +74,23 @@ export function fetchPractice(signal?: AbortSignal): Promise<Practice> {
   });
 }
 
+function isSample(value: unknown): value is Sample {
+  const v = value as Sample | null;
+  return !!v && typeof v.name === "string" && typeof v.file === "string" && typeof v.text === "string";
+}
+
+// 새로 넣기의 샘플. 내 단어장(관문 뒤의 "mine")에서만 묻는다. 8790이나 읽기 전용 데모, 줄 샘플이 없으면 null
+export async function fetchSamples(signal?: AbortSignal): Promise<Pick<Practice, "samples" | "source" | "guide"> | null> {
+  if (typeof window === "undefined" || (window as { yomoriSpace?: unknown }).yomoriSpace !== "mine") return null;
+  const response = await fetch("/gw/practice", { signal, credentials: "same-origin" });
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) return null;
+  const body = await response.json().catch(() => null) as Partial<Practice> | null;
+  const samples = Array.isArray(body?.samples) ? body.samples.filter(isSample) : [];
+  if (samples.length === 0) return null;
+  return { samples, source: typeof body?.source === "string" ? body.source : "",
+    guide: typeof body?.guide === "string" && body.guide.startsWith("/gw/") ? body.guide : null };
+}
+
 export function chooseSpace(space: Space): Promise<{ space: Space }> {
   return send("/gw/space", { space });
 }
@@ -81,8 +98,4 @@ export function chooseSpace(space: Space): Promise<{ space: Space }> {
 // 내 단어장을 처음 고를 때: 관문이 id를 발급해 쿠키에 둔다
 export function startMine(): Promise<{ space: Space }> {
   return send("/start", undefined);
-}
-
-export function insertPractice(sample: number, requestKey: string): Promise<{ id: number | null }> {
-  return send("/start/sample", { sample, request_key: requestKey });
 }

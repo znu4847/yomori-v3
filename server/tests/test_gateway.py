@@ -1047,47 +1047,56 @@ def test_one_ip_cannot_make_many_ids(tmp_path):
 
 
 def practice_folder(tmp_path: Path) -> tuple[Path, Path]:
-    """가짜 연습 노트(어휘 두 장)와 안내 문서."""
+    """가짜 테스터 샘플(어휘 노트 셋)과 안내 문서."""
     notes = tmp_path / "practice" / "notes"
     notes.mkdir(parents=True)
-    (notes / "연습 A.md").write_text("山 やま 산\n川 かわ 강\n", encoding="utf-8")
-    (notes / "연습 B.md").write_text("硬い かたい 단단하다\n", encoding="utf-8")
+    (notes / "JLPT N1 01.md").write_text("硬い かたい 단단하다\n", encoding="utf-8")
+    (notes / "JLPT N2 02.md").write_text("川 かわ 강\n", encoding="utf-8")
+    (notes / "JLPT N2 01.md").write_text("山 やま 산\n山道 やまみち 산길\n", encoding="utf-8")
     guide = tmp_path / "practice" / "안내.md"
-    guide.write_text("# 안내\n\n먼저 **연습 B**를 넣는다.\n\n## 확인해 볼 것\n\n- 山의 읽기\n"
+    guide.write_text("# 안내\n\n## 확인해 볼 것\n\n- 山의 읽기\n"
                      "- [고리](https://example.org/x) [안쪽](notes/x.md) [나쁜](javascript:alert(1))\n", encoding="utf-8")
     return notes, guide
 
 
-def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
+def test_samples_are_offered_for_new_import_with_names_and_source(tmp_path):
     notes, guide = practice_folder(tmp_path)
-    settings = start_settings(tmp_path, notes_per_day=1, practice_notes=notes, practice_guide=guide,
-                              practice_first="연습 B")
+    settings = start_settings(tmp_path, practice_notes=notes, practice_guide=guide, practice_first="JLPT N2 01")
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        assert client.post("/start/sample", json={"sample": 0}, headers=PUBLIC).status_code == 401
-        # 시작 전에 앱이 보이는 안내: 노트가 가는 곳(OpenAI, jev), 한도, 실습 노트 안내
         info = client.get("/gw/practice").json()
+        # 시작 전의 안내: 노트가 가는 곳(OpenAI, jev)과 한도. 샘플 안내 문서의 내용은 싣지 않는다
         assert "OpenAI" in info["notice"] and "jev" in info["notice"] and "6,000,000" in info["limits"]
-        # 먼저 넣을 노트가 맨 앞, 안내 문서(확인해 볼 것, 바깥 고리만 고리로)
-        assert [note["name"] for note in info["notes"]] == ["연습 B", "연습 A"] and info["notes"][0]["first"]
-        assert "硬い" in info["notes"][0]["text"]
-        html_guide = info["guide_html"]
-        assert "<h3>확인해 볼 것</h3>" in html_guide and "<strong>연습 B</strong>" in html_guide
-        assert "href='https://example.org/x'" in html_guide and "notes/x.md" not in html_guide
-        assert "javascript:" not in html_guide
+        assert "확인해 볼 것" not in json.dumps(info, ensure_ascii=False)
+        # 샘플: 맨 앞의 노트, 같은 묶음(JLPT N2), 나머지. 이름과 파일 이름과 글
+        assert [sample["name"] for sample in info["samples"]] == ["JLPT N2 01", "JLPT N2 02", "JLPT N1 01"]
+        assert info["samples"][0] == {"name": "JLPT N2 01", "file": "JLPT N2 01.md", "text": "山 やま 산\n山道 やまみち 산길\n"}
+        assert info["source"] == "샘플: OpenJLPT 기반, CC BY-SA 4.0" and info["guide"] == "/gw/practice/guide"
+        # 출처 줄이 가리키는 안내 문서(바깥 고리만 고리로)
+        page = client.get("/gw/practice/guide")
+        assert page.status_code == 200 and "<h3>확인해 볼 것</h3>" in page.text
+        assert "href='https://example.org/x'" in page.text and "notes/x.md" not in page.text and "javascript:" not in page.text
+        # 메뉴에서 바로 넣던 길은 없다
         start(client)
+        assert client.post("/start/sample", json={"sample": 0}, headers=PUBLIC).status_code in (403, 404, 405)  # 관문의 경로 정책이 모르는 주소를 막는다
+        # 앱은 고른 샘플을 그 이름의 파일로 보낸다. 그러면 넣기 목록에 샘플의 이름이 보인다
         user = client.get("/auth/me").json()["user"]
-        answer = client.post("/start/sample", json={"sample": 0, "request_key": "k1"}, headers=PUBLIC)
-        assert answer.status_code == 201 and isinstance(answer.json()["id"], int), answer.text
-        # 판별기 키가 없어 형식을 물었고, 관문이 연습 노트의 형식(어휘)으로 정해 넣기가 섰다
-        assert count_runs(settings, user) == 1
+        asked = client.post("/api/imports/note", headers=PUBLIC, data={"mode": "v2"},
+                            files={"file": ("JLPT N2 01.md", info["samples"][0]["text"].encode(), "text/markdown")})
+        assert asked.status_code in (200, 201), asked.text
+        if asked.json().get("status") == "ask":  # 판별기 키가 없는 시험에서는 형식을 묻는다
+            chosen = client.post(f"/api/imports/note/{asked.json()['draft']}/format", headers=PUBLIC,
+                                 json={"format": "vocab", "mode": "v2"})
+            assert chosen.status_code in (200, 201), chosen.text
         with sqlite3.connect(database(settings, user)) as connection:
-            assert connection.execute("SELECT format, mode, note, source FROM run").fetchall() == [("vocab", "v2", "연습 B.md", "file")]
-        # 하루 노트 수를 넘으면 넣지 않는다
-        again = client.post("/start/sample", json={"sample": 0}, headers=PUBLIC)
-        assert again.status_code == 429 and "하루" in again.json()["message"]
-        for wrong in (9, -1, "0", True, None):
-            assert client.post("/start/sample", json={"sample": wrong}, headers=PUBLIC).status_code == 400
-        assert database(settings, user).is_file()
+            assert connection.execute("SELECT note, source FROM run").fetchall() == [("JLPT N2 01.md", "file")]
+
+
+def test_samples_are_not_offered_without_notes(tmp_path):
+    settings = start_settings(tmp_path)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        info = client.get("/gw/practice").json()
+        assert info["samples"] == [] and info["source"] == "" and info["guide"] is None
+        assert client.get("/gw/practice/guide").status_code == 404
 
 
 def test_start_is_refused_when_users_are_full(tmp_path):
@@ -1221,16 +1230,12 @@ def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_pa
         assert "yomori-usage" in client.get("/").text
 
 
-def test_ip_keys_group_ipv6_by_64_and_forms_before_login_stay_small(tmp_path):
+def test_ip_keys_group_ipv6_by_64():
     from yomori.gateway.app import ip_key
 
     assert ip_key("2001:db8:1:2:aaaa::1") == ip_key("2001:db8:1:2:bbbb::9") == "2001:db8:1:2::/64"
     assert ip_key("::ffff:203.0.113.7") == "203.0.113.7" and ip_key("203.0.113.7") == "203.0.113.7"
-    settings = start_settings(tmp_path)
-    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        start(client)
-        big = client.post("/start/sample", content=b"{" + b" " * 5000 + b"}", headers={**PUBLIC, "content-type": "application/json"})
-        assert big.status_code == 413
+    # 로그인 전의 짧은 본문(POST /gw/space)이 크면 읽지 않는 것은 test_menu_switches_between_demo_and_my_vocabulary에서 본다
 
 
 def test_leftover_dev_session_does_not_hide_the_id_code(tmp_path):

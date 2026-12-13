@@ -120,19 +120,23 @@ export type Form = {
   // 이 글의 형식에는 쓸 수 없는, 직접 고른 워크플로(B나 C). 넣을 글이 바뀌면 풀린다
   unfit: ImportMode | null;
   phase: Phase;
+  // 고른 샘플의 파일 이름(JLPT N2 01.md). 글은 붙여넣기 상자에 들어가고 고칠 수 있다. 넣기 이름이 된다
+  sample: string | null;
   // 이 실행의 요청 키. 답을 받지 못한 실패 뒤에만 남아 다시 실행에 쓰이고, 답을 받거나 넣을 것·방식이 바뀌면 지운다
   requestKey: string | null;
 };
 
 export const INITIAL_FORM: Form = {
   open: false, path: "paste", text: "", file: null, checking: false, fileProblem: null,
-  mode: "v2", unfit: null, phase: { kind: "idle" }, requestKey: null,
+  mode: "v2", unfit: null, phase: { kind: "idle" }, requestKey: null, sample: null,
 };
 
 export type FormAction =
   | { type: "toggle"; open: boolean }
   | { type: "path"; path: Path }
   | { type: "text"; text: string }
+  // 샘플을 골랐다: 붙여넣기 상자를 열고 그 글을 넣는다
+  | { type: "sample"; file: string; text: string }
   | { type: "file"; file: File | null }
   | { type: "fileChecked"; file: File; problem: string | null }
   | { type: "mode"; mode: ImportMode }
@@ -162,7 +166,11 @@ export function formReducer(form: Form, action: FormAction): Form {
       return form.path === action.path ? form : fresh({ ...form, path: action.path });
     case "text":
       if (inputLocked(form)) return form;
-      return fresh({ ...form, text: action.text });
+      // 글을 다 지우면 샘플의 이름도 놓는다
+      return fresh({ ...form, text: action.text, sample: action.text.trim() ? form.sample : null });
+    case "sample":
+      if (inputLocked(form)) return form;
+      return fresh({ ...form, path: "paste", text: action.text, sample: action.file });
     case "file":
       if (inputLocked(form)) return form;
       return fresh({ ...form, path: "file", file: action.file, checking: action.file !== null, fileProblem: null });
@@ -177,7 +185,7 @@ export function formReducer(form: Form, action: FormAction): Form {
       return { ...form, phase: { kind: "sending" }, requestKey: action.key };
     case "queued":
       // 줄에 들어갔다. 같은 글을 두 번 넣지 않게 입력을 비운다
-      return { ...form, text: "", file: null, checking: false, fileProblem: null, unfit: null, phase: IDLE, requestKey: null };
+      return { ...form, text: "", file: null, checking: false, fileProblem: null, unfit: null, phase: IDLE, requestKey: null, sample: null };
     case "ask":
       return { ...form, requestKey: null, phase: { kind: "ask", draft: action.draft, probabilities: action.probabilities, choosing: null, error: null } };
     case "choose": {
@@ -205,7 +213,10 @@ export function formReducer(form: Form, action: FormAction): Form {
 
 // 넣을 것. 없거나 쓸 수 없으면 null
 export function noteInput(form: Form): NoteInput | null {
-  if (form.path === "paste") return pasteProblem(form.text) === null ? { kind: "paste", text: form.text } : null;
+  if (form.path === "paste") {
+    if (pasteProblem(form.text) !== null) return null;
+    return form.sample ? { kind: "paste", text: form.text, name: form.sample } : { kind: "paste", text: form.text };
+  }
   if (!form.file || form.checking || form.fileProblem) return null;
   return { kind: "file", file: form.file };
 }

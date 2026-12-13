@@ -1,10 +1,12 @@
 // "넣기" 탭: 새로 넣기(펼치고 접는다)와 넣기 목록. 명세 "관리"의 "넣기 목록", "새로 넣기"
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
 import { chooseFormat, importListKey, submitNote, useImportList, useModeNames } from "../../api/admin";
 import type { ImportItem, ImportMode, ModeNames, NoteFormat } from "../../api/admin";
 import { ApiError } from "../../api/fetch";
+import { fetchSamples } from "../../api/gateway";
+import type { Practice } from "../../api/gateway";
 import { QueryError } from "../../parts/Feedback";
 import { useNarrow } from "../../state/narrow";
 import { useAdmin } from "../../state/admin";
@@ -91,7 +93,23 @@ function FormatAsk({ form, onChoose, modes }: { form: Form; onChoose: (format: N
   </div>;
 }
 
-export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false, modes }: {
+type Samples = Pick<Practice, "samples" | "source" | "guide">;
+
+// 테스터 샘플 고르기(공개 실습의 관문이 샘플을 줄 때만). 노트 이름만 보이고, 고르면 그 글이 붙여넣기 상자에 들어간다.
+// 출처 한 줄(이용 조건이 출처 표시를 요구한다)과 안내 문서 고리만 작게 둔다. 명세 "v3 노트 넣기"의 "새로 넣기"
+export function SamplePicker({ samples, open, onPick }: { samples: Samples; open: boolean; onPick: (file: string, text: string) => void }) {
+  if (!open) return null;
+  return <div className="admin-samples">
+    <div className="admin-sample-list" id="admin-sample-list" role="group" aria-label="샘플 노트">
+      {samples.samples.map((sample) => <button key={sample.file} type="button" className="admin-sample"
+        onClick={() => onPick(sample.file, sample.text)}>{sample.name}</button>)}
+    </div>
+    {samples.source && <p className="admin-sample-source">{samples.source}
+      {samples.guide && <> · <a href={samples.guide} target="_blank" rel="noopener noreferrer">안내 문서</a></>}</p>}
+  </div>;
+}
+
+export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false, modes, samples = null }: {
   form: Form;
   dispatch: Dispatch<FormAction>;
   onRun: () => void;
@@ -99,9 +117,14 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false,
   // 관리자에게만 워크플로를 직접 고르는 단추(카드 에이전트, 단어 에이전트)를 보인다
   admin?: boolean;
   modes?: ModeNames;
+  // 관문이 주는 테스터 샘플. 없으면(8790) "샘플" 단추가 없다
+  samples?: Samples | null;
 }) {
+  const [picking, setPicking] = useState(false);
+  const pasteBox = useRef<HTMLTextAreaElement>(null);
   const { phase } = form;
   const locked = inputLocked(form);
+  const listOpen = picking && !locked;
   // 거절이나 오류 뒤에는 "다시 실행"이다
   const again = phase.kind === "reject" || phase.kind === "error";
   const pasteReason = form.path === "paste" ? pasteProblem(form.text) : null;
@@ -126,10 +149,20 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false,
       </label>
       <button type="button" className={"admin-segment" + (form.path === "paste" ? " on" : "")} disabled={locked}
         aria-pressed={form.path === "paste"} onClick={() => dispatch({ type: "path", path: "paste" })}>글 붙여넣기</button>
+      {samples && <button type="button" className={"admin-segment admin-sample-toggle" + (listOpen ? " open" : "")}
+        disabled={locked} aria-expanded={listOpen} aria-controls="admin-sample-list"
+        onClick={() => setPicking(!picking)}>샘플</button>}
       <span className="admin-hint">{FILE_HINT}</span>
     </div>
+    {samples && <SamplePicker samples={samples} open={listOpen} onPick={(file, text) => {
+      dispatch({ type: "sample", file, text });
+      setPicking(false);
+      // 고른 단추가 목록과 함께 사라지므로 글이 들어간 상자로 초점을 옮긴다
+      requestAnimationFrame(() => pasteBox.current?.focus());
+    }} />}
+    {form.path === "paste" && form.sample && <p className="admin-hint">샘플 {form.sample.replace(/\.md$/, "")}</p>}
     {form.path === "paste"
-      ? <textarea className="admin-note-input" lang="ja" aria-label="붙여넣을 글" value={form.text} readOnly={locked}
+      ? <textarea ref={pasteBox} className="admin-note-input" lang="ja" aria-label="붙여넣을 글" value={form.text} readOnly={locked}
           placeholder="일본어 학습 노트를 붙여넣으세요." onChange={(event) => dispatch({ type: "text", text: event.target.value })} />
       : <div className="admin-file-box">
           {form.file
@@ -263,6 +296,7 @@ export function ImportTab({ form, dispatch, onOpen }: {
     return () => { live = false; };
   }, [dispatch, form.checking, form.file]);
 
+  const samples = useQuery({ queryKey: ["gw", "samples"], queryFn: ({ signal }) => fetchSamples(signal), staleTime: Infinity, retry: false });
   const items = list.data?.items ?? [];
   const count = list.data ? <span className="admin-count">{items.length}</span> : null;
   const body = list.error ? <QueryError error={list.error} retry={() => void list.refetch()} />
@@ -278,7 +312,7 @@ export function ImportTab({ form, dispatch, onOpen }: {
         <button type="button" className="admin-button" onClick={() => dispatch({ type: "toggle", open: false })}>접기</button>
       </div>
       <NewImportPanel form={form} dispatch={dispatch} onRun={() => void sender.run()} onChoose={(format) => void sender.choose(format)}
-        admin={admin} modes={modes} />
+        admin={admin} modes={modes} samples={samples.data ?? null} />
       <h2 className="admin-subheading">넣기 목록 {count}</h2>
     </> : <div className="admin-heading">
       <h1>넣기 목록 {count}</h1>

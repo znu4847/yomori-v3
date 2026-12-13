@@ -73,14 +73,11 @@ class GatewaySettings:
     # id 코드 사용자의 자리(로그인 사용자의 `max_users`와 따로 센다). 차면 새 id를 만들지 않는다
     max_code_users: int = 100
     ids_per_hour: int = 30
-    # 고를 수 있는 연습 노트(저장소 밖의 폴더, 설정으로만 준다): 이 폴더의 .md 노트, 함께 보일 안내 문서,
-    # 먼저 넣어 보라고 앞에 둘 노트(파일 이름에서 .md를 뺀 것), 넣을 형식
+    # 새로 넣기의 "샘플"(저장소 밖의 폴더, 설정으로만 준다): 이 폴더의 .md 노트, 출처 줄이 가리킬 안내 문서,
+    # 맨 앞에 둘 노트(파일 이름에서 .md를 뺀 것). 넣는 형식과 방식은 붙여넣은 글과 같다(사람이 고르고 jev가 가린다)
     practice_notes: Path | None = None
     practice_guide: Path | None = None
     practice_first: str = ""
-    practice_format: str = "vocab"
-    # 연습 노트를 넣는 방식. 방식 B는 지금 한자 카드 전용이라(어휘를 B로 넣으면 관련어와 예문이 만들어지지 않는다) v2다
-    practice_mode: str = "v2"
     # 새 사용자의 단어장을 빈 것 대신 이 시드 단어장(yomori.sqlite3)의 사본으로 시작한다(저장소 밖, 설정으로만)
     seed_database: Path | None = None
     # 모델별 정가 단가표(JSON, 100만 토큰당 달러: {"모델": {"input": .., "cached_input": .., "cache_write": .., "output": ..}}).
@@ -219,8 +216,6 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         practice_notes=path_or_none("YOMORI_GW_PRACTICE_NOTES"),
         practice_guide=path_or_none("YOMORI_GW_PRACTICE_GUIDE"),
         practice_first=env.get("YOMORI_GW_PRACTICE_FIRST", "").strip(),
-        practice_format=env.get("YOMORI_GW_PRACTICE_FORMAT", "vocab").strip() or "vocab",
-        practice_mode=env.get("YOMORI_GW_PRACTICE_MODE", "v2").strip() or "v2",
         seed_database=path_or_none("YOMORI_GW_SEED"),
         prices_file=Path(env.get("YOMORI_GW_PRICES", "~/.config/yomori/prices.json")).expanduser(),
     )

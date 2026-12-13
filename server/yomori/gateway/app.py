@@ -238,13 +238,19 @@ def render_markdown(text: str) -> str:
 
 
 def practice_notes(settings: GatewaySettings) -> list[Path]:
-    """고를 수 있는 연습 노트. `practice_first`를 맨 앞에."""
+    """새로 넣기의 "샘플"에 보일 테스터 샘플 노트. `practice_first`(예 "JLPT N2 01")를 맨 앞에,
+    그와 같은 묶음(이름의 마지막 낱말을 뺀 것, 예 "JLPT N2")을 그다음에, 나머지는 이름 차례로."""
     folder = settings.practice_notes
     if folder is None or not folder.is_dir():
         return []
-    notes = sorted(path for path in folder.glob("*.md") if path.is_file())
-    first = [path for path in notes if path.stem == settings.practice_first]
-    return first + [path for path in notes if path not in first]
+    first = settings.practice_first
+    group = first.rsplit(" ", 1)[0] if " " in first else first
+    notes = [path for path in folder.glob("*.md") if path.is_file()]
+    return sorted(notes, key=lambda path: (path.stem != first, not (group and path.stem.startswith(group + " ")), path.stem))
+
+
+# 샘플의 출처(이용 조건이 출처 표시를 요구한다). 안내 문서는 /gw/practice/guide에서 본다
+SAMPLE_SOURCE = "샘플: OpenJLPT 기반, CC BY-SA 4.0"
 
 
 # 관리 화면의 넣기 방식 단추에 보이는 글. 화면이 코드(B)를 보이든 이름(카드 에이전트)을 보이든 알아본다
@@ -464,25 +470,39 @@ def create_gateway(
 
     @app.get("/gw/practice")
     def practice(request: Request):
-        """시작 전에 보일 안내(노트가 가는 곳, 한도)와 실습 노트 안내(확인해 볼 것, 출처, 이용 조건), 고를 수 있는 연습 노트."""
+        """내 단어장을 시작하기 전에 보일 안내(노트가 가는 곳, 한도)와 새로 넣기의 "샘플"(이름과 글, 출처 한 줄).
+        샘플 안내 문서의 다른 내용(확인해 볼 것, 참고 한자)은 보이지 않는다."""
         if not settings.start_enabled:
             return error(404, "not_found", "그런 주소가 없다")
-        guide = settings.practice_guide
-        notes = [{"index": index, "name": path.stem, "first": path.stem == settings.practice_first,
-                  "text": path.read_text(encoding="utf-8")}
-                 for index, path in enumerate(practice_notes(settings))]
+        samples = [{"name": path.stem, "file": path.name, "text": path.read_text(encoding="utf-8")}
+                   for path in practice_notes(settings)]
+        guide = settings.practice_guide is not None and settings.practice_guide.is_file()
         return {
             "notice": START_NOTICE, "limits": limits_text(settings), "seed": settings.seed_database is not None,
-            "guide_html": render_markdown(guide.read_text(encoding="utf-8")) if guide is not None and guide.is_file() else "",
-            "mode": settings.practice_mode, "notes": notes,
+            "samples": samples, "source": SAMPLE_SOURCE if samples else "",
+            "guide": "/gw/practice/guide" if samples and guide else None,
         }
+
+    @app.get("/gw/practice/guide", response_class=HTMLResponse)
+    def practice_guide():
+        """샘플 안내 문서(출처와 이용 조건). 새로 넣기의 출처 줄이 가리킨다."""
+        guide = settings.practice_guide
+        if not settings.start_enabled or guide is None or not guide.is_file():
+            return error(404, "not_found", "그런 주소가 없다")
+        return HTMLResponse(
+            "<!doctype html><html lang='ko'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'><title>샘플 안내</title>"
+            "<style>body{max-width:720px;margin:24px auto;padding:0 16px;font:15px/1.6 system-ui,sans-serif;color:#1a1a1a}"
+            "a{color:#2563eb}code{background:#f4f4f6;padding:0 4px;border-radius:4px}</style></head><body>"
+            + render_markdown(guide.read_text(encoding="utf-8")) + "</body></html>"
+        )
 
     # 예전의 따로 된 화면은 앱으로 넘긴다(고르기는 앱의 메뉴에서 한다)
     for old in ("/choose", "/welcome", "/continue"):
         app.add_api_route(old, lambda: RedirectResponse("/", status_code=303), methods=["GET"])
 
     def small_body(request: Request) -> JSONResponse | None:
-        """로그인 전에도 받는 짧은 본문(쪽, 연습 노트 번호). 크면 읽지 않는다."""
+        """로그인 전에도 받는 짧은 본문(쪽). 크면 읽지 않는다."""
         length = request.headers.get("content-length", "")
         if not length.isdigit() or int(length) > 4096:
             return error(413, "too_large", "보낸 것이 너무 크다")
@@ -512,69 +532,6 @@ def create_gateway(
         set_id(response, code)
         set_space(response, "mine")
         return response
-
-    @app.post("/start/sample")
-    async def start_sample(request: Request):
-        """연습 노트 하나를 내 단어장에 넣는다(앱의 "연습 노트" 창에서)."""
-        user = session_user(request)
-        if user is None:
-            return error(401, "login_required", "내 단어장을 먼저 시작한다")
-        if not origin_ok(request):
-            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
-        if not limits.write(user.id, time.monotonic()):
-            return error(429, "too_many_writes", "잠시 뒤에 다시 한다")
-        if (refused := small_body(request)) is not None:
-            return refused
-        try:
-            body = await request.json()
-            sample, request_key = body.get("sample"), str(body.get("request_key") or "")
-        except (ValueError, AttributeError):
-            sample, request_key = None, ""
-        # 인스턴스의 키는 100자까지다. 앞에 "practice-"를 붙이므로 그만큼 줄인다
-        request_key = request_key[:100 - len("practice-")]
-        notes = practice_notes(settings)
-        if not isinstance(sample, int) or isinstance(sample, bool) or not 0 <= sample < len(notes):
-            return error(400, "bad_sample", "없는 연습 노트다")
-        chosen = notes[sample]
-        text = chosen.read_bytes()
-        refused = await check_start(request, "/api/imports/note", b"", user.id, mode=settings.practice_mode)
-        if refused is not None:
-            return refused
-        try:
-            instance = await run_in_threadpool(instances.ensure, user.id, user.admin)
-        except Busy:
-            return error(503, "busy", "단어장 자리가 다 찼다. 잠시 뒤에 다시 한다")
-        except Exception:
-            log.exception("u%s의 인스턴스를 띄우지 못했다", user.id)
-            return error(503, "start_failed", "단어장을 띄우지 못했다. 잠시 뒤에 다시 한다")
-        try:
-            # 같은 단추를 두 번 눌러도 넣기는 하나(인스턴스가 같은 키에 처음 것을 돌려준다)
-            fields = {"mode": settings.practice_mode}
-            if request_key:
-                fields["request_key"] = f"practice-{request_key}"
-            # 파일로 보내야 넣기 목록에 노트 이름(예 "JLPT N2 01.md")이 보인다. 붙여넣은 글은 이름이 없다
-            answer = await app.state.http.post(instance.url + "/api/imports/note", data=fields,
-                                               files={"file": (chosen.name, text, "text/markdown")})
-            asked = answer.json() if answer.status_code == 200 else {}
-            if isinstance(asked, dict) and asked.get("status") == "ask" and isinstance(asked.get("draft"), str):
-                # 판별기가 정하지 못하면 형식을 묻는다. 연습 노트의 형식은 정해져 있어(`practice_format`) 사람이 고르는 것과
-                # 같게 정해 준다
-                answer = await app.state.http.post(
-                    instance.url + f"/api/imports/note/{quote(asked['draft'], safe='')}/format",
-                    json={"format": settings.practice_format, "mode": settings.practice_mode},
-                )
-        except (httpx.HTTPError, ValueError):
-            return error(502, "instance_unreachable", "단어장 서버에 닿지 못했다")
-        finally:
-            instances.release(instance)
-        try:
-            body = answer.json()
-        except ValueError:
-            body = {}
-        if answer.status_code >= 400:
-            message = (body.get("message") if isinstance(body, dict) else None) or "넣지 못했다"
-            return error(answer.status_code, "not_imported", message)
-        return JSONResponse({"id": body.get("id") if isinstance(body, dict) else None}, status_code=201)
 
     @app.get("/login", response_class=HTMLResponse)
     def login(request: Request):
@@ -746,17 +703,13 @@ def create_gateway(
             content = changed
         return Response(content, status_code=answer.status_code, headers=kept)
 
-    async def check_start(
-        request: Request, full: str, body: bytes, user_id: int, mode: str | None = None,
-    ) -> JSONResponse | None:
+    async def check_start(request: Request, full: str, body: bytes, user_id: int) -> JSONResponse | None:
         reason = await run_in_threadpool(instances.over_budget, user_id)
         if reason == "user_budget":
             return error(429, "budget", "이 계정의 실습 토큰을 다 썼다")
         if reason == "total_cap":
             return error(429, "budget", "실습 전체의 토큰 상한에 닿았다. 다음 회차를 기다린다")
-        if mode is not None:
-            pass
-        elif policy.is_note(request.method, full):
+        if policy.is_note(request.method, full):
             mode = (await request.form()).get("mode") or "v2"
         else:
             try:
