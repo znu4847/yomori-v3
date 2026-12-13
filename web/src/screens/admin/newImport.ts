@@ -13,12 +13,12 @@ const directMode = (mode: ImportMode) => DIRECT_MODES.includes(mode);
 export const AGENT_WAITING = "agent_waiting";
 export const FORMATS: NoteFormat[] = ["vocab", "expression", "kanji_card"];
 
-export const FILE_HINT = "파일은 .md, .txt만 가능해요.";
+export const FILE_HINT = "파일은 .md, .txt만 넣을 수 있습니다.";
 // 명세 "v3 워크플로" 1. 읽기: 표기에 한자가 없는 단어와 표현은 넣지 않는다. 넣기 전에 미리 알린다
-export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있어요.";
+export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있습니다.";
 // 직접 고른 워크플로가 그 형식을 받지 않을 때. name은 방식의 화면 이름(이름표를 받기 전에는 코드)
-export const bOnly = (name: string) => `${name} 방식은 한자 카드에만 쓸 수 있어요.`;
-export const cOnly = (name: string) => `${name} 방식은 어휘와 표현 노트에만 쓸 수 있어요.`;
+export const bOnly = (name: string) => `${name} 방식은 한자 카드에만 쓸 수 있습니다.`;
+export const cOnly = (name: string) => `${name} 방식은 어휘와 표현 노트에만 쓸 수 있습니다.`;
 
 // 직접 고른 워크플로가 그 형식을 받는가. 카드 에이전트(B)는 한자 카드만, 단어 에이전트(C)는 어휘와 표현만 받는다
 export function fits(mode: ImportMode, format: NoteFormat): boolean {
@@ -26,12 +26,12 @@ export function fits(mode: ImportMode, format: NoteFormat): boolean {
   if (mode === "C") return format !== "kanji_card";
   return true;
 }
-export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있어요.";
-export const DRAFT_GONE = "형식을 묻던 초안이 지났어요. 다시 실행해 주세요.";
+export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있습니다.";
+export const DRAFT_GONE = "형식을 묻던 초안이 지났습니다. 다시 실행해 주십시오.";
 
 // 한 번에 넣는 노트의 상한. 서버의 YOMORI_NOTE_MAX_BYTES(기본 262144)와 같게 둔다. 넘으면 서버는 413 too_large다
 export const NOTE_MAX_BYTES = 262_144;
-export const TOO_LARGE = `노트가 너무 커요. ${NOTE_MAX_BYTES / 1024}KB까지 넣을 수 있어요.`;
+export const TOO_LARGE = `노트가 너무 큽니다. ${NOTE_MAX_BYTES / 1024}KB까지 넣을 수 있습니다.`;
 
 const encoder = new TextEncoder();
 const BOM = [0xef, 0xbb, 0xbf];
@@ -120,19 +120,23 @@ export type Form = {
   // 이 글의 형식에는 쓸 수 없는, 직접 고른 워크플로(B나 C). 넣을 글이 바뀌면 풀린다
   unfit: ImportMode | null;
   phase: Phase;
+  // 고른 샘플의 파일 이름(JLPT N2 01.md). 글은 붙여넣기 상자에 들어가고 고칠 수 있다. 넣기 이름이 된다
+  sample: string | null;
   // 이 실행의 요청 키. 답을 받지 못한 실패 뒤에만 남아 다시 실행에 쓰이고, 답을 받거나 넣을 것·방식이 바뀌면 지운다
   requestKey: string | null;
 };
 
 export const INITIAL_FORM: Form = {
   open: false, path: "paste", text: "", file: null, checking: false, fileProblem: null,
-  mode: "v2", unfit: null, phase: { kind: "idle" }, requestKey: null,
+  mode: "v2", unfit: null, phase: { kind: "idle" }, requestKey: null, sample: null,
 };
 
 export type FormAction =
   | { type: "toggle"; open: boolean }
   | { type: "path"; path: Path }
   | { type: "text"; text: string }
+  // 샘플을 골랐다: 붙여넣기 상자를 열고 그 글을 넣는다
+  | { type: "sample"; file: string; text: string }
   | { type: "file"; file: File | null }
   | { type: "fileChecked"; file: File; problem: string | null }
   | { type: "mode"; mode: ImportMode }
@@ -162,7 +166,11 @@ export function formReducer(form: Form, action: FormAction): Form {
       return form.path === action.path ? form : fresh({ ...form, path: action.path });
     case "text":
       if (inputLocked(form)) return form;
-      return fresh({ ...form, text: action.text });
+      // 글을 다 지우면 샘플의 이름도 놓는다
+      return fresh({ ...form, text: action.text, sample: action.text.trim() ? form.sample : null });
+    case "sample":
+      if (inputLocked(form)) return form;
+      return fresh({ ...form, path: "paste", text: action.text, sample: action.file });
     case "file":
       if (inputLocked(form)) return form;
       return fresh({ ...form, path: "file", file: action.file, checking: action.file !== null, fileProblem: null });
@@ -177,7 +185,7 @@ export function formReducer(form: Form, action: FormAction): Form {
       return { ...form, phase: { kind: "sending" }, requestKey: action.key };
     case "queued":
       // 줄에 들어갔다. 같은 글을 두 번 넣지 않게 입력을 비운다
-      return { ...form, text: "", file: null, checking: false, fileProblem: null, unfit: null, phase: IDLE, requestKey: null };
+      return { ...form, text: "", file: null, checking: false, fileProblem: null, unfit: null, phase: IDLE, requestKey: null, sample: null };
     case "ask":
       return { ...form, requestKey: null, phase: { kind: "ask", draft: action.draft, probabilities: action.probabilities, choosing: null, error: null } };
     case "choose": {
@@ -205,7 +213,10 @@ export function formReducer(form: Form, action: FormAction): Form {
 
 // 넣을 것. 없거나 쓸 수 없으면 null
 export function noteInput(form: Form): NoteInput | null {
-  if (form.path === "paste") return pasteProblem(form.text) === null ? { kind: "paste", text: form.text } : null;
+  if (form.path === "paste") {
+    if (pasteProblem(form.text) !== null) return null;
+    return form.sample ? { kind: "paste", text: form.text, name: form.sample } : { kind: "paste", text: form.text };
+  }
   if (!form.file || form.checking || form.fileProblem) return null;
   return { kind: "file", file: form.file };
 }

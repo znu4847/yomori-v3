@@ -489,59 +489,6 @@ button:focus-visible, a:focus-visible {
   color: var(--muted);
 }
 
-.space-guide {
-  padding: var(--s4) var(--s14);
-  border: var(--stroke) solid var(--line);
-  border-radius: var(--s10);
-  font-size: var(--font-13);
-}
-
-.space-guide h2,
-.space-guide h3,
-.space-guide h4 {
-  margin: var(--s10) 0 var(--s4);
-  padding: 0;
-  font-size: var(--font-14);
-}
-
-.space-guide ul {
-  margin: var(--s4) 0;
-  padding-left: var(--s20);
-}
-
-.space-guide a {
-  color: var(--blue);
-}
-
-.space-notes {
-  display: grid;
-  gap: var(--s8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.space-notes details {
-  margin-top: var(--s4);
-  font-size: var(--font-13);
-  color: var(--muted);
-}
-
-.space-notes pre {
-  margin: var(--s4) 0 0;
-  padding: var(--s8);
-  border-radius: var(--s6);
-  background: var(--gray);
-  font-family: var(--font-ja);
-  font-size: var(--font-13);
-  white-space: pre-wrap;
-}
-
-.space-first {
-  margin-left: var(--s8);
-  font-size: var(--font-13);
-}
-
 .space-dialog button {
   min-height: var(--touch-target);
   border: var(--stroke) solid var(--strong-line);

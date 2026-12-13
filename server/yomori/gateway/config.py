@@ -8,6 +8,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from yomori.config import threshold_value
+
 SERVER_DIR = Path(__file__).resolve().parents[2]
 
 
@@ -73,14 +75,11 @@ class GatewaySettings:
     # id 코드 사용자의 자리(로그인 사용자의 `max_users`와 따로 센다). 차면 새 id를 만들지 않는다
     max_code_users: int = 100
     ids_per_hour: int = 30
-    # 고를 수 있는 연습 노트(저장소 밖의 폴더, 설정으로만 준다): 이 폴더의 .md 노트, 함께 보일 안내 문서,
-    # 먼저 넣어 보라고 앞에 둘 노트(파일 이름에서 .md를 뺀 것), 넣을 형식
+    # 새로 넣기의 "샘플"(저장소 밖의 폴더, 설정으로만 준다): 이 폴더의 .md 노트, 출처 줄이 가리킬 안내 문서,
+    # 맨 앞에 둘 노트(파일 이름에서 .md를 뺀 것). 넣는 형식과 방식은 붙여넣은 글과 같다(사람이 고르고 jev가 가린다)
     practice_notes: Path | None = None
     practice_guide: Path | None = None
     practice_first: str = ""
-    practice_format: str = "vocab"
-    # 연습 노트를 넣는 방식. 방식 B는 지금 한자 카드 전용이라(어휘를 B로 넣으면 관련어와 예문이 만들어지지 않는다) v2다
-    practice_mode: str = "v2"
     # 새 사용자의 단어장을 빈 것 대신 이 시드 단어장(yomori.sqlite3)의 사본으로 시작한다(저장소 밖, 설정으로만)
     seed_database: Path | None = None
     # 모델별 정가 단가표(JSON, 100만 토큰당 달러: {"모델": {"input": .., "cached_input": .., "cache_write": .., "output": ..}}).
@@ -104,6 +103,14 @@ class GatewaySettings:
     session_days: int = 14
     python: str = sys.executable
     server_dir: Path = SERVER_DIR
+    # 형식 판별의 선(명세 "v3 워크플로"의 "형식 판별": 가장 큰 확률이 0.8을 넘으면 묻지 않고 정하고, "학습 노트 아님"이
+    # 넘으면 거절한다). 사용자 서버의 `YOMORI_FORMAT_THRESHOLD`가 된다. None이면 넘기지 않아 늘 묻는다
+    format_threshold: float | None = 0.8
+    # MCP 등록 뒤 작업꾼을 띄우기까지. Hermes 데몬이 프로필 설정을 다시 읽어 그 등록의 도구를 실은 것을 데몬의 로그
+    # (`hermes_log`의 "MCP server '<이름>' (stdio): registered N tool(s)")로 보거나, 그 줄이 없으면 이만큼 기다린다.
+    # `YOMORI_GW_MCP_WAIT`(옛 이름 `YOMORI_GW_MCP_SETTLE`)
+    mcp_wait_seconds: int = 70
+    hermes_log: Path = Path("~/.hermes/profiles/yomori/logs/agent.log").expanduser()
     # 인스턴스와 작업꾼에 더 줄 환경(시험에서 HOME을 바꿀 때)
     extra_env: dict[str, str] = field(default_factory=dict)
 
@@ -219,8 +226,9 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         practice_notes=path_or_none("YOMORI_GW_PRACTICE_NOTES"),
         practice_guide=path_or_none("YOMORI_GW_PRACTICE_GUIDE"),
         practice_first=env.get("YOMORI_GW_PRACTICE_FIRST", "").strip(),
-        practice_format=env.get("YOMORI_GW_PRACTICE_FORMAT", "vocab").strip() or "vocab",
-        practice_mode=env.get("YOMORI_GW_PRACTICE_MODE", "v2").strip() or "v2",
         seed_database=path_or_none("YOMORI_GW_SEED"),
         prices_file=Path(env.get("YOMORI_GW_PRICES", "~/.config/yomori/prices.json")).expanduser(),
+        format_threshold=threshold_value(env.get("YOMORI_GW_FORMAT_THRESHOLD", "0.8")),
+        mcp_wait_seconds=number("YOMORI_GW_MCP_WAIT", number("YOMORI_GW_MCP_SETTLE", 70)),
+        hermes_log=Path(env.get("YOMORI_GW_HERMES_LOG", "~/.hermes/profiles/yomori/logs/agent.log")).expanduser(),
     )

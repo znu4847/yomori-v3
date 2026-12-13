@@ -44,7 +44,8 @@ def settings_for(tmp_path: Path, **changes) -> GatewaySettings:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     values = dict(root=tmp_path / "gw", dictionary=dictionary, dev_login=True, ports=free_ports(3),
-                  google_env_file=tmp_path / "none.env", extra_env={"HOME": str(home)})
+                  google_env_file=tmp_path / "none.env", extra_env={"HOME": str(home)},
+                  hermes_log=tmp_path / "hermes-agent.log")
     values.update(changes)
     return GatewaySettings(**values)
 
@@ -200,7 +201,7 @@ def test_dev_login_is_off_in_public_mode_and_google_is_off_without_client(tmp_pa
     with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
         assert client.post("/auth/dev", data={"name": "alice"}).status_code == 404
         assert client.get("/auth/google/start", follow_redirects=False).status_code == 404
-        assert "로그인을 받지 않는다" in client.get("/login").text
+        assert "로그인을 받지 않습니다" in client.get("/login").text
 
 
 def test_session_token_is_stored_only_as_hash(gateway):
@@ -413,6 +414,42 @@ def test_instance_env_drops_gateway_and_lab_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("YOMORI_HERMES_STREAM_IDLE", "90")
     assert manager.worker_env(instance)["YOMORI_HERMES_STREAM_IDLE"] == "90"
     assert "YOMORI_HERMES_STREAM_IDLE" not in manager.server_env(tmp_path, 9001)
+    # 형식 판별의 선(기본 0.8)을 사용자 서버(관리자 것도)에 넘긴다. 비워 두면 넘기지 않는다(늘 묻는다)
+    assert manager.server_env(tmp_path, 9001)["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    assert manager.server_env(tmp_path, 9001, admin=True)["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    assert Instances(settings_for(tmp_path, format_threshold=0.9)).server_env(tmp_path, 9001)["YOMORI_FORMAT_THRESHOLD"] == "0.9"
+    assert "YOMORI_FORMAT_THRESHOLD" not in Instances(settings_for(tmp_path, format_threshold=None)).server_env(tmp_path, 9001)
+    # luna 자리 모델은 관문의 설정이 있을 때만 작업꾼에 넘긴다. terra 자리(HEAVY)는 관문에 있어도 넘기지 않는다
+    assert "YOMORI_HERMES_MODEL" not in manager.worker_env(instance)
+    monkeypatch.setenv("YOMORI_HERMES_MODEL", "gpt-6-luna")
+    monkeypatch.setenv("YOMORI_HERMES_HEAVY_MODEL", "other-terra")
+    env = manager.worker_env(instance)
+    assert env["YOMORI_HERMES_MODEL"] == "gpt-6-luna" and "YOMORI_HERMES_HEAVY_MODEL" not in env
+    assert "YOMORI_HERMES_MODEL" not in manager.server_env(tmp_path, 9001)
+
+
+def test_instance_server_gets_the_format_threshold_and_price_table(tmp_path, monkeypatch):
+    # 관문의 환경에 같은 이름이 있어도 `YOMORI_*`는 빠지고, 관문의 설정에서 온 값만 들어간다
+    monkeypatch.setenv("YOMORI_FORMAT_THRESHOLD", "0.3")
+    prices = tmp_path / "prices.json"
+    manager = Instances(settings_for(tmp_path, prices_file=prices))
+    env = manager.server_env(tmp_path, 9001)
+    assert env["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    # 단가표 파일이 없으면 넘기지 않는다(서버는 가격 없이 돈다)
+    assert "YOMORI_PRICES" not in env
+    prices.write_text('{"gpt-5.6-luna": {"input": 1, "output": 2}}', encoding="utf-8")
+    assert manager.server_env(tmp_path, 9001)["YOMORI_PRICES"] == str(prices)
+    assert manager.server_env(tmp_path, 9001, admin=True)["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    # 관문의 띠도 같은 파일(서버의 모양, 모델이 `models` 밑)을 읽는다. 예전 모양(모델이 맨 위)도 읽는다
+    from yomori.gateway.instances import read_prices
+    prices.write_text('{"_about": "x", "models": {"gpt-5.6-luna": {"input": 0.2, "cached_input": 0.02, '
+                      '"output": 1.2, "free_share": true}}}', encoding="utf-8")
+    assert read_prices(prices) == {"gpt-5.6-luna": {"input": 0.2, "cached_input": 0.02, "output": 1.2}}
+    prices.write_text('{"gpt-5.6-luna": {"input": 0.2, "output": 1.2}}', encoding="utf-8")
+    assert read_prices(prices) == {"gpt-5.6-luna": {"input": 0.2, "output": 1.2}}
+    # 기준을 비우면 넘기지 않는다(늘 사람에게 묻는다)
+    off = Instances(settings_for(tmp_path, format_threshold=None))
+    assert "YOMORI_FORMAT_THRESHOLD" not in off.server_env(tmp_path, 9001)
 
 
 def test_settings_from_env(tmp_path):
@@ -420,6 +457,13 @@ def test_settings_from_env(tmp_path):
                          "YOMORI_GW_PUBLIC_URL": "https://x.ts.net/", "YOMORI_GW_CONFIG": str(tmp_path / "none.env")})
     assert settings.ports == (8811, 8812, 8813) and settings.public_url == "https://x.ts.net"
     assert settings.dev_login and not settings.dev_login_enabled
+    assert settings.format_threshold == 0.8 and settings.mcp_wait_seconds == 70
+    # 9d6fc16의 이름(YOMORI_GW_MCP_SETTLE)도 받는다. 틀린 기준은 관문이 뜰 때 알린다
+    assert from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_MCP_SETTLE": "75",
+                     "YOMORI_GW_CONFIG": str(tmp_path / "none.env")}).mcp_wait_seconds == 75
+    with pytest.raises(ValueError):
+        from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_FORMAT_THRESHOLD": "1.5",
+                  "YOMORI_GW_CONFIG": str(tmp_path / "none.env")})
 
 
 def test_daily_note_limit_resets(tmp_path):
@@ -899,7 +943,8 @@ def test_demo_is_read_only_and_marked_for_the_app(tmp_path):
         page = client.get("/").text
         # 앱이 쪽을 알고(화면 기억을 따로 둔다), 맨 위 띠가 붙는다. 처음 화면으로 가는 고리는 없다
         assert "window.yomoriSpace=\"demo\"" in page and "yomori-usage" in page and "data-yomori-home" not in page
-        assert "모든 방문자가 오늘 함께 쓴 양" in page
+        # 띠 문구: "사용량 제한 1M / 10M - 09:00 리셋". 가격과 무료 몫은 띠에 없다
+        assert "'사용량 제한 '" in page and "' 리셋'" in page and "정가" not in page and "무료 몫" not in page
         # 앱의 고정된 틀(구체, 관리)이 띠 밑에 놓이게 #root가 그 기준이 된다
         assert "margin-top:24px!important;transform:translate(0)" in page
         assert client.post("/api/kanji/明/confirm", headers=PUBLIC).json()["code"] == "read_only"
@@ -1047,47 +1092,56 @@ def test_one_ip_cannot_make_many_ids(tmp_path):
 
 
 def practice_folder(tmp_path: Path) -> tuple[Path, Path]:
-    """가짜 연습 노트(어휘 두 장)와 안내 문서."""
+    """가짜 테스터 샘플(어휘 노트 셋)과 안내 문서."""
     notes = tmp_path / "practice" / "notes"
     notes.mkdir(parents=True)
-    (notes / "연습 A.md").write_text("山 やま 산\n川 かわ 강\n", encoding="utf-8")
-    (notes / "연습 B.md").write_text("硬い かたい 단단하다\n", encoding="utf-8")
+    (notes / "JLPT N1 01.md").write_text("硬い かたい 단단하다\n", encoding="utf-8")
+    (notes / "JLPT N2 02.md").write_text("川 かわ 강\n", encoding="utf-8")
+    (notes / "JLPT N2 01.md").write_text("山 やま 산\n山道 やまみち 산길\n", encoding="utf-8")
     guide = tmp_path / "practice" / "안내.md"
-    guide.write_text("# 안내\n\n먼저 **연습 B**를 넣는다.\n\n## 확인해 볼 것\n\n- 山의 읽기\n"
+    guide.write_text("# 안내\n\n## 확인해 볼 것\n\n- 山의 읽기\n"
                      "- [고리](https://example.org/x) [안쪽](notes/x.md) [나쁜](javascript:alert(1))\n", encoding="utf-8")
     return notes, guide
 
 
-def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
+def test_samples_are_offered_for_new_import_with_names_and_source(tmp_path):
     notes, guide = practice_folder(tmp_path)
-    settings = start_settings(tmp_path, notes_per_day=1, practice_notes=notes, practice_guide=guide,
-                              practice_first="연습 B")
+    settings = start_settings(tmp_path, practice_notes=notes, practice_guide=guide, practice_first="JLPT N2 01")
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        assert client.post("/start/sample", json={"sample": 0}, headers=PUBLIC).status_code == 401
-        # 시작 전에 앱이 보이는 안내: 노트가 가는 곳(OpenAI, jev), 한도, 실습 노트 안내
         info = client.get("/gw/practice").json()
+        # 시작 전의 안내: 노트가 가는 곳(OpenAI, jev)과 한도. 샘플 안내 문서의 내용은 싣지 않는다
         assert "OpenAI" in info["notice"] and "jev" in info["notice"] and "6,000,000" in info["limits"]
-        # 먼저 넣을 노트가 맨 앞, 안내 문서(확인해 볼 것, 바깥 고리만 고리로)
-        assert [note["name"] for note in info["notes"]] == ["연습 B", "연습 A"] and info["notes"][0]["first"]
-        assert "硬い" in info["notes"][0]["text"]
-        html_guide = info["guide_html"]
-        assert "<h3>확인해 볼 것</h3>" in html_guide and "<strong>연습 B</strong>" in html_guide
-        assert "href='https://example.org/x'" in html_guide and "notes/x.md" not in html_guide
-        assert "javascript:" not in html_guide
+        assert "확인해 볼 것" not in json.dumps(info, ensure_ascii=False)
+        # 샘플: 맨 앞의 노트, 같은 묶음(JLPT N2), 나머지. 이름과 파일 이름과 글
+        assert [sample["name"] for sample in info["samples"]] == ["JLPT N2 01", "JLPT N2 02", "JLPT N1 01"]
+        assert info["samples"][0] == {"name": "JLPT N2 01", "file": "JLPT N2 01.md", "text": "山 やま 산\n山道 やまみち 산길\n"}
+        assert info["source"] == "샘플: OpenJLPT 기반, CC BY-SA 4.0" and info["guide"] == "/gw/practice/guide"
+        # 출처 줄이 가리키는 안내 문서(바깥 고리만 고리로)
+        page = client.get("/gw/practice/guide")
+        assert page.status_code == 200 and "<h3>확인해 볼 것</h3>" in page.text
+        assert "href='https://example.org/x'" in page.text and "notes/x.md" not in page.text and "javascript:" not in page.text
+        # 메뉴에서 바로 넣던 길은 없다
         start(client)
+        assert client.post("/start/sample", json={"sample": 0}, headers=PUBLIC).status_code in (403, 404, 405)  # 관문의 경로 정책이 모르는 주소를 막는다
+        # 앱은 고른 샘플을 그 이름의 파일로 보낸다. 그러면 넣기 목록에 샘플의 이름이 보인다
         user = client.get("/auth/me").json()["user"]
-        answer = client.post("/start/sample", json={"sample": 0, "request_key": "k1"}, headers=PUBLIC)
-        assert answer.status_code == 201 and isinstance(answer.json()["id"], int), answer.text
-        # 판별기 키가 없어 형식을 물었고, 관문이 연습 노트의 형식(어휘)으로 정해 넣기가 섰다
-        assert count_runs(settings, user) == 1
+        asked = client.post("/api/imports/note", headers=PUBLIC, data={"mode": "v2"},
+                            files={"file": ("JLPT N2 01.md", info["samples"][0]["text"].encode(), "text/markdown")})
+        assert asked.status_code in (200, 201), asked.text
+        if asked.json().get("status") == "ask":  # 판별기 키가 없는 시험에서는 형식을 묻는다
+            chosen = client.post(f"/api/imports/note/{asked.json()['draft']}/format", headers=PUBLIC,
+                                 json={"format": "vocab", "mode": "v2"})
+            assert chosen.status_code in (200, 201), chosen.text
         with sqlite3.connect(database(settings, user)) as connection:
-            assert connection.execute("SELECT format, mode, note, source FROM run").fetchall() == [("vocab", "v2", "연습 B.md", "file")]
-        # 하루 노트 수를 넘으면 넣지 않는다
-        again = client.post("/start/sample", json={"sample": 0}, headers=PUBLIC)
-        assert again.status_code == 429 and "하루" in again.json()["message"]
-        for wrong in (9, -1, "0", True, None):
-            assert client.post("/start/sample", json={"sample": wrong}, headers=PUBLIC).status_code == 400
-        assert database(settings, user).is_file()
+            assert connection.execute("SELECT note, source FROM run").fetchall() == [("JLPT N2 01.md", "file")]
+
+
+def test_samples_are_not_offered_without_notes(tmp_path):
+    settings = start_settings(tmp_path)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        info = client.get("/gw/practice").json()
+        assert info["samples"] == [] and info["source"] == "" and info["guide"] is None
+        assert client.get("/gw/practice/guide").status_code == 404
 
 
 def test_start_is_refused_when_users_are_full(tmp_path):
@@ -1097,7 +1151,7 @@ def test_start_is_refused_when_users_are_full(tmp_path):
         assert start(client).status_code == 201
         client.cookies.clear()
         full = start(client)
-        assert full.status_code == 503 and "자리가 다 찼다" in full.json()["message"]
+        assert full.status_code == 503 and "자리가 다 찼습니다" in full.json()["message"]
 
 
 def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
@@ -1148,7 +1202,65 @@ def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
     # 꺼 두면 Hermes를 부르지 않는다
     calls.clear()
     off = Registry(settings_for(tmp_path), run=run)
-    assert off.ensure(8811) and calls == []
+    assert off.ensure(8811) and calls == [] and off.ready(8811)
+
+
+def test_a_new_mcp_registration_waits_until_the_hermes_daemon_loads_its_tools(tmp_path, monkeypatch):
+    import subprocess
+    from datetime import datetime
+
+    from yomori.gateway.registry import Registry
+
+    def run(command, **kwargs):
+        listed = "  yomori-gw-8811   python  all  ✓ enabled\n" if command[-1] == "list" else ""
+        return subprocess.CompletedProcess(command, 0, stdout=listed, stderr="")
+
+    log_file = tmp_path / "hermes-agent.log"
+    settings = settings_for(tmp_path, ports=(8811,), mcp_register=True, mcp_wait_seconds=70, hermes_log=log_file)
+    registry = Registry(settings, run=run)
+    added = 1_800_000_000.0
+    monkeypatch.setattr("yomori.gateway.registry.time.time", lambda: added)
+    # 앞 관문이 남긴 등록처럼 이 관문이 더하지 않은 것은 기다리지 않는다
+    assert registry.ready(8811, now=added)
+    assert registry.ensure(8811)
+    stamp = lambda wall: datetime.fromtimestamp(wall).strftime("%Y-%m-%d %H:%M:%S,000")
+    line = lambda wall, name: (f"{stamp(wall)} INFO tools.mcp_tool: MCP server '{name}' (stdio): registered 18 tool(s): "
+                               f"mcp__x__lookup_word\n")
+    # 로그가 없거나, 더하기 전의 줄(지난 등록)과 다른 등록의 줄만 있으면 기다린다
+    assert not registry.ready(8811, now=added + 5)
+    log_file.write_text(line(added - 600, "yomori-gw-8811") + line(added + 10, "yomori-gw-88110"))
+    assert not registry.ready(8811, now=added + 20)
+    # 데몬이 실었다는 줄이 보이면 70초 전이라도 된다. 한 번 되면 다시 보지 않는다
+    log_file.write_text(log_file.read_text() + line(added + 30, "yomori-gw-8811"))
+    assert registry.ready(8811, now=added + 31)
+    log_file.unlink()
+    assert registry.ready(8811, now=added + 32)
+    # 줄이 끝내 없으면 70초가 지나서 된다
+    registry.remove(8811)
+    assert registry.ensure(8811)
+    assert not registry.ready(8811, now=added + 69)
+    registry.remove(8811)
+    assert 8811 not in registry.added_at
+    assert registry.ensure(8811)
+    assert not registry.ready(8811, now=added + 69) and registry.ready(8811, now=added + 70)
+
+
+def test_pump_does_not_start_a_worker_before_the_registration_is_ready(tmp_path, monkeypatch):
+    manager = Instances(settings_for(tmp_path, max_workers=1, idle_seconds=100))
+    started = []
+    ready = {"now": False}
+    monkeypatch.setattr(manager.registry, "ensure", lambda _port: True)
+    monkeypatch.setattr(manager.registry, "ready", lambda _port: ready["now"])
+    monkeypatch.setattr(manager, "start_worker", lambda instance: (started.append(instance.user_id),
+                                                                    setattr(instance, "worker", FakeProcess())))
+    monkeypatch.setattr(manager, "over_budget", lambda _user: None)
+    manager.instances[1] = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0)
+    status = lambda _instance: {"queue_length": 3, "paused": False}
+    manager.pump(now=100, status=status)
+    assert started == [] and manager.instances[1].waiting_since == 100
+    ready["now"] = True
+    manager.pump(now=110, status=status)
+    assert started == [1]
 
 
 def test_new_vocabulary_starts_from_a_seed_copy_without_its_token_records(tmp_path):
@@ -1221,16 +1333,12 @@ def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_pa
         assert "yomori-usage" in client.get("/").text
 
 
-def test_ip_keys_group_ipv6_by_64_and_forms_before_login_stay_small(tmp_path):
+def test_ip_keys_group_ipv6_by_64():
     from yomori.gateway.app import ip_key
 
     assert ip_key("2001:db8:1:2:aaaa::1") == ip_key("2001:db8:1:2:bbbb::9") == "2001:db8:1:2::/64"
     assert ip_key("::ffff:203.0.113.7") == "203.0.113.7" and ip_key("203.0.113.7") == "203.0.113.7"
-    settings = start_settings(tmp_path)
-    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        start(client)
-        big = client.post("/start/sample", content=b"{" + b" " * 5000 + b"}", headers={**PUBLIC, "content-type": "application/json"})
-        assert big.status_code == 413
+    # 로그인 전의 짧은 본문(POST /gw/space)이 크면 읽지 않는 것은 test_menu_switches_between_demo_and_my_vocabulary에서 본다
 
 
 def test_leftover_dev_session_does_not_hide_the_id_code(tmp_path):

@@ -466,6 +466,43 @@
   color: var(--paper);
 }
 
+/* 테스터 샘플 고르기: 노트 이름 단추와 출처 한 줄 */
+.admin-samples {
+  display: grid;
+  gap: var(--s8);
+}
+
+.admin-sample-toggle.open {
+  border-color: var(--admin-ink);
+}
+
+.admin-sample-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s8);
+}
+
+.admin-sample {
+  min-height: var(--admin-touch);
+  padding: 0 var(--s16);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--s10);
+  background: var(--paper);
+  color: var(--admin-ink);
+  font-size: var(--font-15);
+}
+
+.admin-sample-source {
+  margin: 0;
+  font-size: var(--font-12);
+  color: var(--muted);
+}
+
+.admin-sample-source a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* 파일 고르기 단추 안의 입력. 보이지 않지만 키보드로 고를 수 있다 */
 .admin-file-input {
   position: absolute;

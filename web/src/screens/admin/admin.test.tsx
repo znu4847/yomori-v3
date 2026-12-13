@@ -188,19 +188,19 @@ describe("넣기 목록", () => {
 
   it("방식은 서버의 이름표로 적고 설명은 마우스를 올리면 보인다. 이름표에 없는 코드는 코드 그대로", () => {
     const modes = new Map([
-      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" }],
+      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다" }],
       ["B", { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다" }],
     ]);
     expect(cellText(item({ mode: "B" }), "mode", now, modes)).toBe("카드 에이전트");
     expect(cellText(item({ mode: "C" as ImportItem["mode"] }), "mode", now, modes)).toBe("C");
     expect(cellText(item({ mode: "B" }), "mode", now)).toBe("B");
     const html = render(<ImportTable now={now} narrow={false} onOpen={() => {}} modes={modes} items={[item({ mode: "v2" })]} />);
-    expect(html).toContain('<td class="col-mode" title="코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다">단계별 · 도구 없음</td>');
+    expect(html).toContain('<td class="col-mode" title="코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다">단계별 · 도구 없음</td>');
   });
 
   it("새로 넣기의 방식 단추는 이름표로 적고, 고른 방식의 한 줄 설명을 그 아래에 보인다", () => {
     const modes = new Map([
-      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" }],
+      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다" }],
       ["A", { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" }],
     ]);
     const form = { ...pasted("雪"), mode: "A" as const };
@@ -251,7 +251,7 @@ describe("새로 넣기: 입력", () => {
   it("파일은 .md, .txt만", () => {
     expect(extensionProblem("0364~0370.md")).toBeNull();
     expect(extensionProblem("어휘 메모.TXT")).toBeNull();
-    expect(extensionProblem("노트.pdf")).toBe("파일은 .md, .txt만 가능해요.");
+    expect(extensionProblem("노트.pdf")).toBe("파일은 .md, .txt만 넣을 수 있습니다.");
     expect(extensionProblem("노트.md.docx")).not.toBeNull();
   });
 
@@ -261,7 +261,7 @@ describe("새로 넣기: 입력", () => {
     expect(utf8Problem(new Uint8Array([0x82, 0xc6, 0x82, 0xc1, 0x82, 0xad, 0x82, 0xc9]))).toBe(NOT_UTF8);
     expect(await fileProblem(new File(["とっくに 벌써, 진작에"], "어휘 메모.md"))).toBeNull();
     expect(await fileProblem(new File([new Uint8Array([0x82, 0xc6])], "1121~1127.md"))).toBe(NOT_UTF8);
-    expect(await fileProblem(new File(["x"], "notes.csv"))).toBe("파일은 .md, .txt만 가능해요.");
+    expect(await fileProblem(new File(["x"], "notes.csv"))).toBe("파일은 .md, .txt만 넣을 수 있습니다.");
   });
 
   it("파일을 고르면 읽어 보는 동안과 문제가 있으면 실행을 끈다", () => {
@@ -294,7 +294,7 @@ describe("새로 넣기: 입력", () => {
 
   it("상한은 서버와 같은 256KB이고 같은 규칙으로 잰다(UTF-8 바이트, CRLF는 LF로, 파일 앞의 BOM은 빼고)", async () => {
     expect(NOTE_MAX_BYTES).toBe(262_144);
-    expect(TOO_LARGE).toBe("노트가 너무 커요. 256KB까지 넣을 수 있어요.");
+    expect(TOO_LARGE).toBe("노트가 너무 큽니다. 256KB까지 넣을 수 있습니다.");
     expect(noteSize("a\r\nb\n")).toBe(4);
     expect(noteSize("とっくに")).toBe(12);
     // 줄바꿈이 CRLF인 붙여넣은 글은 LF로 세어 상한 안이다
@@ -337,7 +337,7 @@ describe("새로 넣기: 입력", () => {
     expect(INITIAL_FORM.mode).toBe("v2");
     expect(INITIAL_FORM.open).toBe(false);
     const html = render(<NewImportPanel form={pasted()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} modes={serverModes()} />);
-    expect(html).toContain("파일은 .md, .txt만 가능해요.");
+    expect(html).toContain("파일은 .md, .txt만 넣을 수 있습니다.");
     expect(html).toMatch(/aria-pressed="true"[^>]*>단계별 · 도구 없음</);
     // 넣는 사람이 고르는 방식은 셋이다. 화면에는 이름을 쓰고 코드(v2, A, B, C)는 보이지 않는다
     const names = [...html.matchAll(/class="admin-mode(?: [^"]*)?">([^<]+)</g)].map((match) => match[1]);
@@ -475,7 +475,7 @@ describe("새로 넣기: 서버의 판별", () => {
     expect(it.opened).toEqual([]);
     expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d7" });
     const html = render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
-    expect(html).toContain("이 노트를 무엇으로 읽을까요");
+    expect(html).toContain("이 노트를 무엇으로 읽을지 골라 주십시오");
     expect(html).toContain("jev가 예측한 확률");
     expect(html).toMatch(/어휘<\/span><span class="admin-choice-chance">0.58/);
     expect(html).toMatch(/한자 카드<\/span><span class="admin-choice-chance">0.07/);
@@ -517,7 +517,7 @@ describe("새로 넣기: 서버의 판별", () => {
     expect(it.form().text).toBe("우유\n달걀");
     const html = render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
     expect(html).toContain("jev · 거절");
-    expect(html).toContain("넣지 않았다: 일본어 학습 노트가 아니다(장보기 목록으로 보인다).");
+    expect(html).toContain("넣지 않았습니다: 일본어 학습 노트가 아니다(장보기 목록으로 보인다).");
     expect(html).toContain("다시 실행");
     expect(html).toContain("우유\n달걀");
   });
