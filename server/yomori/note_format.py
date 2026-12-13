@@ -13,9 +13,10 @@ from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from yomori.importer.parse import (
-    CARD, EXPRESSIONS, UPLOADS, VOCABULARY, Excluded, Fixed, Notes, Unreadable, exclude_kana_words, read_card_file, read_expressions,
-    read_vocabulary,
+    CARD, EXPRESSIONS, UPLOADS, VOCABULARY, Excluded, Fixed, Notes, Unreadable, WordLine, exclude_kana_words, read_card_file,
+    read_expressions, read_vocabulary,
 )
+from yomori.importer.readings import is_kana, is_kanji
 
 log = logging.getLogger(__name__)
 
@@ -145,6 +146,29 @@ def decide(probabilities: dict[str, float] | None, threshold: float | None) -> s
     return choice if probabilities.get(choice, 0.0) > threshold else None
 
 
+# 학습 노트가 아닌 입력. 명세 "v3 워크플로"의 "학습 노트가 아닌 입력은 넣지 않는다"(2026-12-14 znu).
+# 판별기(jev)의 "학습 노트 아님"에 더해, 넣기 전에 코드가 꼴을 본다. 모델이나 에이전트를 부르기 전이다.
+
+# 반각 가타카나(`ｦ`부터 `ﾟ`까지)
+HALF_WIDTH_KANA = ("\uff66", "\uff9f")
+# 일본어 문장의 끝과 사이에 오는 문장 부호. 단어 줄에는 오지 않는다
+SENTENCE_MARKS = set("。！？")
+
+
+def has_japanese(text: str) -> bool:
+    """가나나 한자가 한 글자라도 있다. 한자만 있는 글(중국어일 수 있다)은 여기서 거르지 않고 판별기가 가른다."""
+    return any(is_kana(char) or is_kanji(char) or HALF_WIDTH_KANA[0] <= char <= HALF_WIDTH_KANA[1] for char in text)
+
+
+def word_form(word: WordLine) -> bool:
+    """단어/읽기/뜻 꼴의 단어. 표기에 일본어가 있고, 줄에 일본어 문장 부호(`。！？`)가 없다.
+
+    영어나 한국어 낱말을 표기 자리에 둔 줄(`apple りんご 사과`)은 표기에 일본어가 없다. 일본어 문장을 띄어 쓴 줄
+    (`今日は いい 天気です。`)은 문장 부호가 있다. 뜻은 어느 글자로 적어도 된다(일본어 풀이, 한자어, 가타카나)."""
+    text = word.surface + word.reading + "".join(word.glosses)
+    return has_japanese(word.surface) and not SENTENCE_MARKS & set(text)
+
+
 # 형식별 읽기
 
 @dataclass
@@ -156,6 +180,8 @@ class Reading:
     # 표기에 한자가 없어 뺀 단어와 표현
     excluded: list[Excluded]
     cards: int = 0
+    # 단어/읽기/뜻 꼴인 항목(`word_form`)의 수. 한자 카드는 카드의 수, 표현은 읽은 표현의 수다(파서가 꼴을 본다)
+    word_forms: int = 0
     # 읽지 못한 부분(형식 오류)과 저절로 고친 것. 넣기의 실행 기록과 같은 모양이다
     rejected: list[Unreadable] = field(default_factory=list)
     fixed: list[Fixed] = field(default_factory=list)
@@ -181,15 +207,18 @@ def read_as(format: str, name: str, text: str) -> Reading:
     if format == "kanji_card":
         read_card_file(file, text, set(), notes)
         items, words = len(notes.cards), sum(len(card.words) for card in notes.cards)
+        forms = items
     elif format == "vocab":
         notes.vocabulary.append(read_vocabulary(file, text, notes))
         words = items = len(notes.vocabulary[0].words)
+        forms = sum(word_form(word) for word in notes.vocabulary[0].words)
     else:
         notes.expressions.append(read_expressions(file, text, notes))
-        words = items = len(notes.expressions[0].words)
+        words = items = forms = len(notes.expressions[0].words)
+    # 한자 없는 항목을 빼기 전에 센다(빼는 것은 일본어 단어이고, 꼴은 맞는다)
     excluded = exclude_kana_words(notes)
     return Reading(
         items, words, len(notes.unreadable), excluded, cards=len(notes.cards),
-        rejected=notes.unreadable, fixed=notes.fixed,
+        rejected=notes.unreadable, fixed=notes.fixed, word_forms=forms,
     )
 
