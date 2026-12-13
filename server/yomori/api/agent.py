@@ -4,7 +4,7 @@ from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from yomori.agent import queue
+from yomori.agent import prompts, queue
 from yomori.agent.tokens import RESET_AT, tokens_today
 from yomori.config import get_settings
 from yomori.db import get_session, utc_now
@@ -43,7 +43,27 @@ def claim_task(session: Annotated[Session, Depends(get_session)], body: AnyBody 
     kinds = (body or {}).get("kinds")
     if kinds is not None and not (isinstance(kinds, list) and all(isinstance(kind, str) for kind in kinds)):
         return invalid("kinds는 작업 이름의 목록이다")
-    return queue.claim(session, get_settings(), utc_now(), kinds)
+    settings = get_settings()
+    return only_allowed_models(queue.claim(session, settings, utc_now(), kinds), settings.allowed_models)
+
+
+def only_allowed_models(answer: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
+    """관문 아래의 사용자 인스턴스: 작업꾼에게 허용 목록 안의 모델로만 작업을 내준다. 목록이 비면 그대로 둔다.
+
+    - 넣기에 정한 모델이 목록 밖이면 목록의 모델로 바꾸어 내준다. 공급자는 늘 기본값(없음)이다
+    - 정한 모델이 없고 그 종류의 기본 모델(코드의 값)이 목록 안이면 모델을 비워 둔다. 작업꾼은 기본 모델로 부르고,
+      Hermes가 잇달아 실패하면 내려가는 작업꾼의 안전장치가 그대로 돈다(모델을 정해 주면 그 실패를 세지 않는다).
+      관문은 작업꾼의 환경에서 모델을 바꾸는 변수(`YOMORI_HERMES_*MODEL`)를 뺀다
+    - 기본 모델이 목록 밖이면 목록의 모델을 정해 준다"""
+    task = answer.get("task")
+    if not allowed or task is None:
+        return answer
+    chosen = task.get("model")
+    if chosen is None and prompts.MODELS.get(task["kind"], prompts.MODEL) in allowed:
+        return {**answer, "task": {**task, "provider": None}}
+    if chosen not in allowed:
+        chosen = prompts.MODEL if prompts.MODEL in allowed else allowed[0]
+    return {**answer, "task": {**task, "model": chosen, "provider": None}}
 
 
 @router.post("/agent/tasks/{id}/result", response_model=None)

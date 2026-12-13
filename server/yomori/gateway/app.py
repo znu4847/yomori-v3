@@ -77,12 +77,21 @@ class Limits:
             return True
 
 
+# 명세 "v3 워크플로"의 "토큰": 무료 몫의 조건은 API 입력과 출력을 OpenAI와 공유하는 것이다. 로그인할 때 알린다
+DATA_SHARING_NOTICE = (
+    "이 실습의 에이전트는 OpenAI의 데이터 공유 프로그램으로 받는 무료 몫으로 돈다. "
+    "넣은 노트와 에이전트가 모델과 주고받는 내용(API 입력과 출력)은 OpenAI에 공유되고 모델 학습에 쓰일 수 있다. "
+    "남에게 보이면 안 되는 내용은 넣지 않는다. 로그인하면 이에 동의한 것으로 본다."
+)
+
+
 def login_page(settings: GatewaySettings, google: bool, message: str = "") -> str:
     parts = ["<!doctype html><html lang='ko'><head><meta charset='utf-8'>",
              "<meta name='viewport' content='width=device-width,initial-scale=1'><title>yomori 로그인</title>",
              "<style>body{font-family:sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem}"
              "button,input{font-size:1rem;padding:.5rem}form{margin:1rem 0}</style></head><body>",
-             "<h1>yomori</h1><p>로그인하면 빈 단어장에서 시작한다. 넣은 노트와 기록은 다시 들어와도 이어진다.</p>"]
+             "<h1>yomori</h1><p>로그인하면 빈 단어장에서 시작한다. 넣은 노트와 기록은 다시 들어와도 이어진다.</p>",
+             f"<p id='data-sharing'><strong>알림</strong> {html.escape(DATA_SHARING_NOTICE)}</p>"]
     if message:
         parts.append(f"<p role='alert'>{html.escape(message)}</p>")
     if google:
@@ -105,6 +114,7 @@ def create_gateway(
     client_info = read_client(settings.google_env_file, settings.public_url)
     flow = Flow(client_info, google_exchange) if client_info else None
     limits = Limits(settings)
+    store.keep_admins(settings.admin_subs)
     origins = ({settings.public_url} if settings.public else
                {f"http://127.0.0.1:{settings.port}", f"http://localhost:{settings.port}"})
 
@@ -171,7 +181,7 @@ def create_gateway(
         if not isinstance(name, str) or not DEV_NAME.fullmatch(name):
             return HTMLResponse(login_page(settings, flow is not None, "이름은 영소문자, 숫자, -로 32자까지"), 400)
         try:
-            user = store.user("dev", name, settings.max_users)
+            user = store.user("dev", name, settings.max_users, admin=f"dev:{name}" in settings.admin_subs)
         except Full:
             return HTMLResponse(login_page(settings, flow is not None, "실습 인원이 다 찼다"), 403)
         response = RedirectResponse("/", status_code=303)
@@ -193,8 +203,9 @@ def create_gateway(
         if flow is None:
             return error(404, "not_found", "Google 로그인이 꺼져 있다")
         try:
-            subject = await run_in_threadpool(flow.finish, state, request.cookies.get(STATE_COOKIE), code)
-            user = store.user("google", subject, settings.max_users)
+            subject, email = await run_in_threadpool(flow.finish, state, request.cookies.get(STATE_COOKIE), code)
+            admin = f"google:{subject}" in settings.admin_subs or (email is not None and email in settings.admin_emails)
+            user = store.user("google", subject, settings.max_users, admin=admin)
         except LoginFailed as exc:
             return HTMLResponse(login_page(settings, True, f"로그인하지 못했다: {exc}"), 400)
         except Full:
@@ -219,8 +230,16 @@ def create_gateway(
         if user is None:
             return error(401, "login_required", "로그인한다")
         used = await run_in_threadpool(instances.tokens_used, user.id)
-        return {"user": user.id, "provider": user.provider, "tokens_used": used,
-                "token_budget": settings.user_token_budget}
+        daily = await run_in_threadpool(instances.daily, instances.admin_ids())
+        answer = {"user": user.id, "provider": user.provider, "admin": user.admin, "tokens_used": used,
+                  "token_budget": settings.user_token_budget,
+                  # 하루 몫에 닿았으면 작업은 9시(UTC 0시)까지 기다렸다가 이어서 돈다
+                  "waiting_for_reset": daily["reason"] is not None and not user.admin, "resets_at": "09:00",
+                  "data_sharing": DATA_SHARING_NOTICE}
+        if user.admin:
+            # 관리자가 설정 파일의 YOMORI_ADMIN_SUBS에 옮겨 적을 수 있게(관문을 다시 띄워도 관리자로 남는다)
+            answer["subject"] = f"{user.provider}:{user.subject}"
+        return answer
 
     @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
     async def forward(request: Request, path: str):
@@ -232,13 +251,13 @@ def create_gateway(
             if not api and method in policy.READ_METHODS:
                 return RedirectResponse("/login", status_code=303)
             return error(401, "login_required", "로그인한다")
-        if not policy.allowed(method, full):
+        if not policy.allowed(method, full, user.admin):
             return error(403, "forbidden", "실습에서는 쓸 수 없는 주소다")
         body = b""
         if method not in policy.READ_METHODS:
             if not origin_ok(request):
                 return error(403, "bad_origin", "다른 곳에서 온 요청이다")
-            if not limits.write(user.id, time.monotonic()):
+            if not user.admin and not limits.write(user.id, time.monotonic()):
                 return error(429, "too_many_writes", "잠시 뒤에 다시 한다")
             length = request.headers.get("content-length", "")
             if length.isdigit() and int(length) > settings.max_body_bytes:
@@ -253,12 +272,12 @@ def create_gateway(
             body = b"".join(chunks)
             # 아래에서 폼을 다시 읽을 수 있게(starlette는 읽어 둔 본문을 다시 쓴다)
             request._body = body
-            if policy.starts_import(method, full):
+            if policy.starts_import(method, full) and not user.admin:
                 refused = await check_start(request, full, body, user.id)
                 if refused is not None:
                     return refused
         try:
-            instance = await run_in_threadpool(instances.ensure, user.id)
+            instance = await run_in_threadpool(instances.ensure, user.id, user.admin)
         except Busy:
             return error(503, "busy", "단어장 자리가 다 찼다. 잠시 뒤에 다시 한다")
         try:

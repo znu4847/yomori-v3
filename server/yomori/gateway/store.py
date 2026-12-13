@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS user (
     subject TEXT NOT NULL,
     created_at REAL NOT NULL,
     last_seen REAL NOT NULL,
+    -- 관리자인가. 설정 파일의 목록과 로그인할 때마다 다시 견준다(이메일은 저장하지 않는다)
+    admin INTEGER NOT NULL DEFAULT 0,
     UNIQUE (provider, subject)
 );
 -- 포트 자리의 울타리: 그 사용자의 작업꾼(과 그것이 띄운 Hermes, MCP 서버)이 `fence`까지는 이 포트로 보낼 수 있다.
@@ -53,6 +55,7 @@ class User:
     id: int
     provider: str
     subject: str
+    admin: bool = False
 
 
 def token_hash(token: str) -> str:
@@ -66,13 +69,17 @@ class Store:
         self.connection = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.connection.execute("PRAGMA foreign_keys=ON")
         self.connection.executescript(SCHEMA)
+        columns = {row[1] for row in self.connection.execute("PRAGMA table_info(user)")}
+        if "admin" not in columns:
+            self.connection.execute("ALTER TABLE user ADD COLUMN admin INTEGER NOT NULL DEFAULT 0")
         path.chmod(0o600)
 
     def close(self) -> None:
         self.connection.close()
 
-    def user(self, provider: str, subject: str, max_users: int) -> User:
-        """있으면 그 사용자, 없으면 새로 만든다. 새로 만들 자리가 없으면 `Full`."""
+    def user(self, provider: str, subject: str, max_users: int, admin: bool = False) -> User:
+        """있으면 그 사용자, 없으면 새로 만든다. 새로 만들 자리가 없으면 `Full`(관리자는 늘 받는다).
+        관리자인지는 로그인할 때마다 다시 적는다."""
         now = time.time()
         with self.lock:
             row = self.connection.execute(
@@ -80,20 +87,29 @@ class Store:
             ).fetchone()
             if row is None:
                 count = self.connection.execute("SELECT COUNT(*) FROM user").fetchone()[0]
-                if count >= max_users:
+                if count >= max_users and not admin:
                     raise Full()
                 cursor = self.connection.execute(
-                    "INSERT INTO user (provider, subject, created_at, last_seen) VALUES (?, ?, ?, ?)",
-                    (provider, subject, now, now),
+                    "INSERT INTO user (provider, subject, created_at, last_seen, admin) VALUES (?, ?, ?, ?, ?)",
+                    (provider, subject, now, now, int(admin)),
                 )
-                return User(cursor.lastrowid, provider, subject)
-            self.connection.execute("UPDATE user SET last_seen = ? WHERE id = ?", (now, row[0]))
-            return User(row[0], provider, subject)
+                return User(cursor.lastrowid, provider, subject, admin)
+            self.connection.execute("UPDATE user SET last_seen = ?, admin = ? WHERE id = ?", (now, int(admin), row[0]))
+            return User(row[0], provider, subject, admin)
 
     def users(self) -> list[User]:
         with self.lock:
-            rows = self.connection.execute("SELECT id, provider, subject FROM user ORDER BY id").fetchall()
-        return [User(*row) for row in rows]
+            rows = self.connection.execute("SELECT id, provider, subject, admin FROM user ORDER BY id").fetchall()
+        return [User(user_id, provider, subject, bool(admin)) for user_id, provider, subject, admin in rows]
+
+    def keep_admins(self, subjects: frozenset[str]) -> None:
+        """관문이 뜰 때. 설정의 `admin_subs`에 없는 관리자 표시를 지운다(이메일로 관리자가 된 사람은 다시 로그인하면 돌아온다)."""
+        with self.lock:
+            for user_id, provider, subject in self.connection.execute(
+                "SELECT id, provider, subject FROM user WHERE admin = 1"
+            ).fetchall():
+                if f"{provider}:{subject}" not in subjects:
+                    self.connection.execute("UPDATE user SET admin = 0 WHERE id = ?", (user_id,))
 
     def open_session(self, user: User, days: int) -> str:
         token = secrets.token_urlsafe(32)
@@ -111,11 +127,11 @@ class Store:
             return None
         with self.lock:
             row = self.connection.execute(
-                "SELECT user.id, user.provider, user.subject FROM session JOIN user ON user.id = session.user_id "
+                "SELECT user.id, user.provider, user.subject, user.admin FROM session JOIN user ON user.id = session.user_id "
                 "WHERE session.token_hash = ? AND session.expires_at > ?",
                 (token_hash(token), time.time()),
             ).fetchone()
-        return User(*row) if row else None
+        return User(row[0], row[1], row[2], bool(row[3])) if row else None
 
     def leases(self) -> dict[int, tuple[int, float]]:
         with self.lock:

@@ -6,7 +6,8 @@
     GOOGLE_CLIENT_SECRET=...
 
 ID 토큰은 관문이 TLS로 Google의 토큰 주소에서 직접 받는다. OIDC Core 3.1.3.7에 따라 이때는 서명 대신 TLS로 발급자를
-믿고, `iss`, `aud`, `exp`, `nonce`를 본다. 쓰는 것은 `sub` 하나다. 이메일과 이름은 저장하지 않는다.
+믿고, `iss`, `aud`, `exp`, `nonce`를 본다. 사용자는 `sub`로 정한다. 이메일은 관리자 목록과 견주는 데만 쓰고 저장하지 않는다
+(범위 `openid email`).
 """
 import base64
 import hashlib
@@ -88,13 +89,13 @@ class Flow:
             self.pending[state] = Pending(nonce, verifier, now)
         query = urlencode({
             "client_id": self.client.client_id, "redirect_uri": self.client.redirect_uri, "response_type": "code",
-            "scope": "openid", "state": state, "nonce": nonce,
+            "scope": "openid email", "state": state, "nonce": nonce,
             "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "select_account",
         })
         return f"{AUTHORIZE_URL}?{query}", state
 
-    def finish(self, state: str | None, cookie_state: str | None, code: str | None) -> str:
-        """돌아온 요청을 확인하고 Google의 `sub`을 돌려준다."""
+    def finish(self, state: str | None, cookie_state: str | None, code: str | None) -> tuple[str, str | None]:
+        """돌아온 요청을 확인하고 (Google의 `sub`, 확인된 이메일 또는 None)을 돌려준다. 이메일은 저장하지 않는다."""
         if not state or not code or not cookie_state or not secrets.compare_digest(state.encode(), cookie_state.encode()):
             raise LoginFailed("state가 맞지 않는다")
         with self.lock:
@@ -104,7 +105,8 @@ class Flow:
         answer = self.exchange(self.client, code, pending.verifier)
         claims = id_claims(answer.get("id_token"))
         check_claims(claims, self.client.client_id, pending.nonce, time.time())
-        return claims["sub"]
+        email = claims.get("email") if claims.get("email_verified") is True else None
+        return claims["sub"], email.lower() if isinstance(email, str) else None
 
 
 def id_claims(token: object) -> dict:

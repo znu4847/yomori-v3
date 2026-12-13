@@ -244,7 +244,7 @@ def test_google_login_makes_one_user_per_sub(tmp_path):
         query = parse_qs(urlparse(start.headers["location"]).query)
         seen["nonce"] = query["nonce"][0]
         assert query["redirect_uri"] == ["https://example.ts.net/auth/google/callback"]
-        assert query["code_challenge_method"] == ["S256"] and query["scope"] == ["openid"]
+        assert query["code_challenge_method"] == ["S256"] and query["scope"] == ["openid email"]
         done = client.get(f"/auth/google/callback?state={state}&code=c1", follow_redirects=False)
         assert done.status_code == 303 and COOKIE in done.cookies
         assert seen["code"] == "c1" and seen["redirect"] == "https://example.ts.net/auth/google/callback"
@@ -401,7 +401,7 @@ def test_instance_env_drops_gateway_and_lab_settings(tmp_path, monkeypatch):
 
 def test_settings_from_env(tmp_path):
     settings = from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_PORTS": "8811-8813", "YOMORI_GW_DEV_LOGIN": "1",
-                         "YOMORI_GW_PUBLIC_URL": "https://x.ts.net/"})
+                         "YOMORI_GW_PUBLIC_URL": "https://x.ts.net/", "YOMORI_GW_CONFIG": str(tmp_path / "none.env")})
     assert settings.ports == (8811, 8812, 8813) and settings.public_url == "https://x.ts.net"
     assert settings.dev_login and not settings.dev_login_enabled
 
@@ -589,3 +589,242 @@ def test_recover_stops_what_a_crashed_gateway_left_and_fences_its_port(tmp_path)
         for process in (left, other):
             process.kill()
             process.wait()
+
+
+# 토큰 규칙(명세 "v3 워크플로"의 "토큰"): 하루 몫, 관리자, 모델 고정, 데이터 공유 안내
+# 관리자 주소는 가짜다(admin@example.test)
+
+
+def today() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def spend(path: Path, tokens: int, when: str | None = None) -> None:
+    with sqlite3.connect(path) as connection:
+        connection.execute("INSERT INTO token_use (kind, tokens, used_at) VALUES ('card_agent', ?, ?)",
+                           (tokens, when or today()))
+
+
+def test_login_page_tells_about_openai_data_sharing(gateway):
+    _settings, _app, client = gateway
+    page = client.get("/login").text
+    assert "data-sharing" in page and "OpenAI" in page and "학습" in page
+    alice = login(client, "alice")
+    assert "OpenAI" in client.get("/auth/me", headers=alice).json()["data_sharing"]
+
+
+def test_admin_from_settings_is_exempt_and_may_choose_models(tmp_path):
+    settings = settings_for(tmp_path, admin_subs=frozenset({"dev:boss"}), notes_per_day=1)
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        boss, alice = login(client, "boss"), login(client, "alice")
+        me = client.get("/auth/me", headers=boss).json()
+        assert me["admin"] is True and me["subject"] == "dev:boss"
+        assert client.get("/auth/me", headers=alice).json()["admin"] is False
+        assert "subject" not in client.get("/auth/me", headers=alice).json()
+        # 관리자는 v2도, 하루 노트 수를 넘어서도 넣는다
+        for _ in range(2):
+            assert client.post("/api/imports/note", headers=boss, data={"text": CARD, "mode": "v2"}).status_code == 200
+        # 모델을 고르는 넣기는 관리자만 관문을 지난다(작업꾼과 도구의 주소는 관리자도 막는다)
+        assert client.post("/api/imports", headers=alice, json={"mode": "B", "model": "x"}).status_code == 403
+        assert client.post("/api/imports", headers=boss, json={"mode": "B", "model": "x"}).status_code != 403
+        assert client.post("/api/tools/read_card", headers=boss).status_code == 403
+        # 관리자의 인스턴스에는 모델 허용 목록이 없고, 사용자의 인스턴스에는 있다
+        manager = client.app.state.instances
+        assert "YOMORI_ALLOWED_MODELS" not in manager.server_env(tmp_path, 1, admin=True)
+        assert manager.server_env(tmp_path, 1)["YOMORI_ALLOWED_MODELS"] == "gpt-5.6-terra,gpt-5.6-luna"
+
+
+def test_admin_flag_is_cleared_when_removed_from_settings(tmp_path):
+    settings = settings_for(tmp_path, admin_subs=frozenset({"dev:boss"}))
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        boss = login(client, "boss")
+        assert client.get("/auth/me", headers=boss).json()["admin"] is True
+    with TestClient(create_gateway(settings_for(tmp_path), pump_seconds=3600)) as client:
+        assert client.get("/auth/me", headers=boss).json()["admin"] is False
+
+
+def test_google_admin_by_verified_email_without_storing_it(tmp_path):
+    claims = {"email": "Admin@Example.test", "email_verified": True}
+
+    def exchange(_client, _code, _verifier):
+        return {"id_token": id_token({"iss": "accounts.google.com", "aud": "client-1", "exp": time.time() + 60,
+                                      "nonce": nonce["value"], "sub": "77", **claims})}
+
+    nonce = {}
+    settings = google_settings(tmp_path)
+    settings = GatewaySettings(**{**settings.__dict__, "admin_emails": frozenset({"admin@example.test"})})
+    app = create_gateway(settings, google_exchange=exchange, pump_seconds=3600)
+    with TestClient(app, base_url="https://example.ts.net") as client:
+        def sign_in():
+            start = client.get("/auth/google/start", follow_redirects=False)
+            nonce["value"] = parse_qs(urlparse(start.headers["location"]).query)["nonce"][0]
+            return client.get(f"/auth/google/callback?state={start.cookies[STATE_COOKIE]}&code=c",
+                              follow_redirects=False)
+
+        assert sign_in().status_code == 303
+        assert app.state.store.users()[0].admin is True
+        assert b"xample.test" not in settings.database.read_bytes()
+        # 확인되지 않은 이메일은 관리자로 보지 않는다
+        claims["email_verified"] = False
+        sign_in()
+        assert app.state.store.users()[0].admin is False
+
+
+def test_daily_pool_counts_all_users_and_shared_databases_but_not_admins(tmp_path):
+    shared = tmp_path / "personal.sqlite3"
+    with sqlite3.connect(shared) as connection:
+        connection.execute("CREATE TABLE token_use (id INTEGER PRIMARY KEY, task_id INT, kind TEXT, tokens INT, used_at TEXT)")
+    settings = settings_for(tmp_path, daily_tokens=1000, users_daily_tokens=600, daily_reserve=50,
+                            shared_databases=(shared,))
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        alice, bob = login(client, "alice"), login(client, "bob")
+        client.get("/api/status", headers=alice), client.get("/api/status", headers=bob)
+        manager = client.app.state.instances
+        spend(database(settings, 1), 300)
+        spend(database(settings, 1), 900, "2000-01-01 00:00:00")  # 어제 것은 세지 않는다
+        state = manager.daily(max_age=0)
+        assert (state["users"], state["others"], state["reason"]) == (300, 0, None)
+        spend(database(settings, 2), 260)
+        assert manager.daily(max_age=0)["reason"] == "users_daily"
+        # 관리자의 것은 사용자들의 몫에 들지 않고 전체 몫에만 든다
+        assert manager.daily(frozenset({2}), max_age=0)["reason"] is None
+        spend(shared, 400)
+        state = manager.daily(frozenset({2}), max_age=0)
+        assert (state["users"], state["others"], state["reason"]) == (300, 660, "daily")
+
+
+def test_pump_waits_for_the_reset_and_stops_user_workers_but_not_admins(tmp_path, monkeypatch):
+    manager = Instances(settings_for(tmp_path, max_workers=2))
+    started = []
+    monkeypatch.setattr(manager, "start_worker", lambda instance: (started.append(instance.user_id),
+                                                                    setattr(instance, "worker", FakeProcess())))
+    monkeypatch.setattr(manager, "over_budget", lambda _user: None)
+    reason = {"value": "daily"}
+    monkeypatch.setattr(manager, "daily", lambda *_args, **_kw: {"reason": reason["value"]})
+    running = FakeProcess()
+    manager.instances[1] = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0, worker=running)
+    manager.instances[2] = Instance(2, 9002, tmp_path, FakeProcess(), last_used=0)
+    manager.instances[3] = Instance(3, 9003, tmp_path, FakeProcess(), last_used=0, admin=True)
+    status = lambda _instance: {"queue_length": 2, "paused": False}
+    manager.pump(now=100, status=status)
+    # 사용자의 작업꾼은 하던 것을 끝내고 내려가고, 기다리는 사용자에게는 붙이지 않는다. 관리자는 돈다
+    assert not running.alive and started == [3]
+    # 9시(UTC 0시)가 지나 몫이 다시 차면 남은 작업이 이어서 돈다
+    reason["value"] = None
+    manager.instances[3].worker.alive = False
+    manager.pump(now=200, status=status)
+    assert started == [3, 1, 2]
+
+
+def test_settings_file_holds_admins_and_env_wins(tmp_path):
+    config = tmp_path / "gateway.env"
+    config.write_text("YOMORI_ADMIN_EMAILS=Admin@Example.test, other@example.test\nYOMORI_GW_DAILY_TOKENS=500\n")
+    settings = from_env({"YOMORI_GW_CONFIG": str(config), "YOMORI_GW_ROOT": str(tmp_path),
+                         "YOMORI_GW_DAILY_TOKENS": "700"})
+    assert settings.admin_emails == {"admin@example.test", "other@example.test"}
+    assert settings.daily_tokens == 700 and settings.allowed_models == ("gpt-5.6-terra", "gpt-5.6-luna")
+
+
+@pytest.mark.parametrize("given, kind, expected", [
+    # 정한 모델이 없고 기본 모델이 목록 안이면 비워 둔다(작업꾼이 기본 모델로 부르고 실패를 센다)
+    (None, "card_agent", None),
+    (None, "kanji_readings", None),
+    ("gpt-5.6-sol", "card_agent", "gpt-5.6-luna"),
+    ("o-paid-model", "kanji_readings", "gpt-5.6-luna"),
+    ("gpt-5.6-terra", "example", "gpt-5.6-terra"),
+])
+def test_server_hands_out_only_allowed_models(given, kind, expected):
+    from yomori.api.agent import only_allowed_models
+
+    answer = {"task": {"id": 1, "kind": kind, "model": given, "provider": "yomori-gemma"}}
+    allowed = ("gpt-5.6-terra", "gpt-5.6-luna")
+    task = only_allowed_models(answer, allowed)["task"]
+    assert task["model"] == expected and task["provider"] is None
+    # 목록이 없으면(개인용, 관리자) 그대로
+    assert only_allowed_models(answer, ()) is answer
+
+
+def test_allowed_models_setting_from_env(monkeypatch, tmp_path):
+    from yomori.config import get_settings
+
+    monkeypatch.setenv("YOMORI_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("YOMORI_ALLOWED_MODELS", "gpt-5.6-terra, gpt-5.6-luna")
+    assert get_settings().allowed_models == ("gpt-5.6-terra", "gpt-5.6-luna")
+    monkeypatch.delenv("YOMORI_ALLOWED_MODELS")
+    assert get_settings().allowed_models == ()
+
+
+def test_default_model_outside_the_list_is_replaced(monkeypatch):
+    from yomori.agent import prompts
+    from yomori.api.agent import only_allowed_models
+
+    monkeypatch.setitem(prompts.MODELS, "kanji_readings", "gpt-5.6-sol")
+    task = only_allowed_models({"task": {"id": 1, "kind": "kanji_readings", "model": None}},
+                               ("gpt-5.6-terra", "gpt-5.6-luna"))["task"]
+    assert task["model"] == "gpt-5.6-luna"
+
+
+def test_empty_model_list_is_refused(tmp_path):
+    with pytest.raises(ValueError):
+        from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_MODELS": " ,", "YOMORI_GW_CONFIG": str(tmp_path / "x")})
+    manager = Instances(settings_for(tmp_path, allowed_models=()))
+    with pytest.raises(ValueError):
+        manager.server_env(tmp_path, 1)
+
+
+def test_admin_emails_are_not_in_repr(tmp_path):
+    settings = settings_for(tmp_path, admin_emails=frozenset({"admin@example.test"}))
+    assert "example.test" not in repr(settings)
+
+
+def make_task_table(path: Path, status: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE IF NOT EXISTS task (id INTEGER PRIMARY KEY, status TEXT)")
+        connection.execute("CREATE TABLE IF NOT EXISTS token_use (id INTEGER PRIMARY KEY, task_id INT, kind TEXT, "
+                           "tokens INT, used_at TEXT)")
+        connection.execute("INSERT INTO task (status) VALUES (?)", (status,))
+
+
+def test_after_the_reset_queued_work_resumes_without_the_user(tmp_path, monkeypatch):
+    settings = settings_for(tmp_path)
+    manager = Instances(settings)
+    make_task_table(settings.users_dir / "u1" / "yomori.sqlite3", "대기")
+    make_task_table(settings.users_dir / "u2" / "yomori.sqlite3", "끝남")
+    woken = []
+    monkeypatch.setattr(manager, "ensure", lambda user_id, admin=False: (woken.append(user_id),
+                                                                        Instance(user_id, 1, tmp_path, FakeProcess(), 0, inflight=1))[1])
+    monkeypatch.setattr(manager, "over_budget", lambda _user: None)
+    reason = {"value": "daily"}
+    monkeypatch.setattr(manager, "daily", lambda *_a, **_k: {"reason": reason["value"], "broken": frozenset()})
+    manager.pump(now=100, status=lambda _i: None)
+    assert woken == []  # 몫을 기다리는 동안은 깨우지 않는다
+    reason["value"] = None
+    manager.pump(now=200, status=lambda _i: None)
+    assert woken == [1]  # 할 일이 남은 사용자만
+
+
+def test_one_unreadable_database_stops_only_its_user(tmp_path):
+    settings = settings_for(tmp_path, users_daily_tokens=1000, daily_reserve=0)
+    manager = Instances(settings)
+    make_task_table(settings.users_dir / "u1" / "yomori.sqlite3", "대기")
+    (settings.users_dir / "u2").mkdir(parents=True)
+    (settings.users_dir / "u2" / "yomori.sqlite3").write_bytes(b"not a database")
+    state = manager.daily(max_age=0)
+    assert state["reason"] is None and state["broken"] == {2}
+
+
+def test_an_instance_is_restarted_when_admin_status_changes(tmp_path):
+    settings = settings_for(tmp_path, admin_subs=frozenset({"dev:boss"}))
+    manager = Instances(settings)
+    first = manager.ensure(1, admin=False)
+    manager.release(first)
+    old = first.server
+    second = manager.ensure(1, admin=True)
+    try:
+        assert second is first and second.admin is True and old.poll() is not None and second.server is not old
+        assert second.port == first.port
+    finally:
+        manager.release(second)
+        manager.shutdown()

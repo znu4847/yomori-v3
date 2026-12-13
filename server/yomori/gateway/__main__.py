@@ -33,6 +33,10 @@ def main() -> None:
     if settings.socket is not None and not settings.public:
         # 소켓은 Funnel(인터넷)로 가는 길이다. 공개 주소가 없으면 개발용 로그인과 느슨한 Origin 검사가 켜진 채로 나간다
         raise SystemExit("YOMORI_GW_SOCKET을 쓰려면 YOMORI_GW_PUBLIC_URL도 준다")
+    missing = [str(path) for path in settings.shared_databases if not path.is_file()]
+    if missing:
+        # 없는 단어장은 0으로 세어 하루 몫이 새므로 뜨지 않는다
+        raise SystemExit(f"YOMORI_GW_SHARED_DATABASES의 파일이 없다: {', '.join(missing)}")
     if not settings.dictionary.is_file():
         raise SystemExit(f"사전이 없다: {settings.dictionary}")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")

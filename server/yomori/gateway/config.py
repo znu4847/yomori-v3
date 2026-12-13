@@ -43,8 +43,23 @@ class GatewaySettings:
     max_workers: int = 1
     # 사용자 하나가 쓸 수 있는 토큰(넣기 전부의 합). 닿으면 새 노트를 받지 않고 작업꾼도 붙이지 않는다
     user_token_budget: int = 300_000
-    # 모든 사용자의 토큰 합의 상한. 닿으면 모두 멈춘다
-    total_token_cap: int = 3_000_000
+    # 모든 사용자의 토큰 합의 상한(누적). 닿으면 모두 멈춘다
+    total_token_cap: int = 30_000_000
+    # 하루 몫(명세 "v3 워크플로"의 "토큰"). OpenAI 데이터 공유 프로그램의 무료 몫(terra, luna 합쳐 하루 10M)을
+    # 이 관문 밖(개인용 8790, 실험실)과 함께 쓴다. 날은 UTC 0시(한국 9시)에 바뀐다
+    daily_tokens: int = 10_000_000
+    # 그 가운데 사용자들(관리자 빼고)이 합쳐 쓸 수 있는 몫
+    users_daily_tokens: int = 6_000_000
+    # 하루 몫의 끝에 남겨 두는 여유. 도는 작업은 끝까지 가므로(카드 한 장 약 100k) 그만큼 먼저 멈춘다
+    daily_reserve: int = 300_000
+    # 같은 무료 몫을 쓰는 이 관문 밖의 단어장(개인용, 실험실). 읽기만 해서 오늘 쓴 토큰을 더한다
+    shared_databases: tuple[Path, ...] = ()
+    # 사용자 인스턴스의 작업이 쓸 수 있는 모델(무료 몫의 모델). 인스턴스의 `YOMORI_ALLOWED_MODELS`가 된다
+    allowed_models: tuple[str, ...] = ("gpt-5.6-terra", "gpt-5.6-luna")
+    # 관리자: 한도에서 빠지고, 모델을 골라 넣을 수 있다. 저장소가 아니라 설정 파일(`config_file`)에서 읽는다.
+    # 이메일은 Google의 확인된 이메일과 견주기만 하고 저장하지 않는다. `admin_subs`는 `google:<sub>`, `dev:<이름>`
+    admin_emails: frozenset[str] = field(default_factory=frozenset, repr=False)
+    admin_subs: frozenset[str] = field(default_factory=frozenset, repr=False)
     # 인스턴스에 주는 노트 하나의 상한(바이트, `YOMORI_NOTE_MAX_BYTES`). 카드 몇 장 분량이다
     note_max_bytes: int = 8 * 1024
     # 관문이 받는 요청 본문의 상한(바이트)
@@ -87,8 +102,34 @@ def ports_value(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split(",") if part.strip())
 
 
+def read_env_file(path: Path) -> dict[str, str]:
+    """`이름=값` 줄. 없으면 빈 것. 값은 찍지 않는다."""
+    path = path.expanduser()
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        values[name.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def words(text: str) -> list[str]:
+    return [part.strip() for part in text.replace(",", " ").split() if part.strip()]
+
+
 def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
-    env = os.environ if environ is None else environ
+    """서버 설정 파일(`YOMORI_GW_CONFIG`, 기본 `~/.config/yomori/gateway.env`)의 값 위에 환경 변수를 얹는다."""
+    env = dict(os.environ if environ is None else environ)
+    config_file = Path(env.get("YOMORI_GW_CONFIG", "~/.config/yomori/gateway.env")).expanduser()
+    env = {**read_env_file(config_file), **env}
+    models = tuple(words(env.get("YOMORI_GW_MODELS", "gpt-5.6-terra,gpt-5.6-luna")))
+    if not models:
+        # 비우면 사용자의 모델이 풀린다. 막는 쪽으로
+        raise ValueError("YOMORI_GW_MODELS가 비었다")
     root = Path(env.get("YOMORI_GW_ROOT", "~/dev/yomori-v3-data/gateway")).expanduser().resolve()
 
     def number(name: str, default: int) -> int:
@@ -113,8 +154,16 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         idle_seconds=number("YOMORI_GW_IDLE_SECONDS", 900),
         max_workers=number("YOMORI_GW_MAX_WORKERS", 1),
         user_token_budget=number("YOMORI_GW_USER_TOKENS", 300_000),
-        total_token_cap=number("YOMORI_GW_TOTAL_TOKENS", 3_000_000),
+        total_token_cap=number("YOMORI_GW_TOTAL_TOKENS", 30_000_000),
         note_max_bytes=number("YOMORI_GW_NOTE_MAX_BYTES", 8 * 1024),
+        daily_tokens=number("YOMORI_GW_DAILY_TOKENS", 10_000_000),
+        users_daily_tokens=number("YOMORI_GW_USERS_DAILY_TOKENS", 6_000_000),
+        daily_reserve=number("YOMORI_GW_DAILY_RESERVE", 300_000),
+        shared_databases=tuple(Path(path).expanduser() for path in env.get("YOMORI_GW_SHARED_DATABASES", "").split(":")
+                               if path.strip()),
+        allowed_models=models,
+        admin_emails=frozenset(word.lower() for word in words(env.get("YOMORI_ADMIN_EMAILS", ""))),
+        admin_subs=frozenset(words(env.get("YOMORI_ADMIN_SUBS", ""))),
         allowed_modes=tuple(m.strip() for m in env.get("YOMORI_GW_MODES", "A,B").split(",") if m.strip()),
         fence_seconds=number("YOMORI_GW_FENCE_SECONDS", 900),
         writes_per_minute=number("YOMORI_GW_WRITES_PER_MINUTE", 30),

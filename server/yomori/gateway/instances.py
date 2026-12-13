@@ -20,6 +20,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -47,8 +48,12 @@ class Instance:
     worker: subprocess.Popen | None = None
     worker_ended: float = -1e18
     waiting_since: float | None = None
+    # 하루 몫에 닿아 작업꾼에 SIGTERM을 보냈다(한 번만 보낸다)
+    stopping: bool = False
     # 이 인스턴스로 가는 중인 요청의 수. 0이 아니면 내리지도 포트를 넘기지도 않는다
     inflight: int = 0
+    # 관리자의 인스턴스: 하루 몫과 예산에서 빠지고 모델을 고를 수 있다
+    admin: bool = False
 
     @property
     def url(self) -> str:
@@ -89,13 +94,15 @@ class Instances:
         self.instances: dict[int, Instance] = {}
         self.reserved: set[int] = set()  # 띄우는 중인 포트
         self._total: tuple[float, int] = (0.0, 0)
+        self._daily: tuple[float, dict] = (-1e18, {})
+        self._last_wake = -1e18
 
     # 폴더
 
     def folder(self, user_id: int) -> Path:
         return self.settings.users_dir / f"u{int(user_id)}"
 
-    def prepare(self, user_id: int) -> Path:
+    def prepare(self, user_id: int, admin: bool = False) -> Path:
         """빈 단어장(마이그레이션), 노트 폴더, 공유 사전을 가리키는 링크. 이미 있으면 마이그레이션만 한다."""
         folder = self.folder(user_id)
         (folder / "notes").mkdir(parents=True, exist_ok=True)
@@ -106,20 +113,30 @@ class Instances:
             link.symlink_to(self.settings.dictionary)
         subprocess.run(
             [self.settings.python, "-m", "alembic", "upgrade", "head"], cwd=self.settings.server_dir,
-            env=self.server_env(folder, 0), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            env=self.server_env(folder, 0, admin), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
         return folder
 
-    def server_env(self, folder: Path, port: int) -> dict[str, str]:
+    def server_env(self, folder: Path, port: int, admin: bool = False) -> dict[str, str]:
         s = self.settings
         env = clean_env(s.extra_env)
         env.update({
             "YOMORI_DATA_DIR": str(folder), "YOMORI_NOTES_DIR": str(folder / "notes"),
             "YOMORI_HOST": "127.0.0.1", "YOMORI_PORT": str(port),
-            # 하루치 멈춤 선도 사용자의 예산이다. 예산 전체는 관문이 넣기 전과 작업꾼을 붙이기 전에 본다
-            "YOMORI_TOKEN_LIMIT": str(s.user_token_budget), "YOMORI_TOKEN_PAUSE_AT": str(s.user_token_budget),
             "YOMORI_NOTE_MAX_BYTES": str(s.note_max_bytes),
         })
+        if admin:
+            # 관리자의 단어장은 개인용과 같은 기본 한도다(관문의 하루 몫에서 빠진다)
+            env.update({"YOMORI_TOKEN_LIMIT": str(s.daily_tokens), "YOMORI_TOKEN_PAUSE_AT": str(s.daily_tokens)})
+        else:
+            if not s.allowed_models:
+                raise ValueError("사용자 인스턴스의 모델 허용 목록이 비었다")
+            env.update({
+                # 하루치 멈춤 선도 사용자의 예산이다. 예산 전체와 하루 몫은 관문이 작업꾼을 붙이기 전에 본다
+                "YOMORI_TOKEN_LIMIT": str(s.user_token_budget), "YOMORI_TOKEN_PAUSE_AT": str(s.user_token_budget),
+                # 서버가 작업꾼에게 이 모델로만 작업을 내준다(무료 몫의 모델)
+                "YOMORI_ALLOWED_MODELS": ",".join(s.allowed_models),
+            })
         if s.web_dir is not None:
             env["YOMORI_WEB_DIR"] = str(s.web_dir)
         return env
@@ -151,6 +168,55 @@ class Instances:
         except sqlite3.Error:
             return 1 << 62 if strict else 0
 
+    def tokens_today(self, database: Path, since: str) -> int:
+        """그 단어장이 `since`(UTC, `YYYY-MM-DD HH:MM:SS`) 뒤에 쓴 토큰. 읽지 못하면 하루 몫을 넘은 것으로 친다."""
+        if not database.is_file():
+            return 0
+        try:
+            connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
+            try:
+                return int(connection.execute(
+                    "SELECT COALESCE(SUM(tokens), 0) FROM token_use WHERE used_at >= ?", (since,),
+                ).fetchone()[0])
+            finally:
+                connection.close()
+        except sqlite3.Error:
+            return 1 << 62
+
+    def daily(self, admins: frozenset[int] = frozenset(), max_age: float = 15) -> dict:
+        """오늘(UTC 0시부터) 쓴 토큰: 사용자들(관리자 빼고), 그 밖(관리자, 이 관문 밖의 단어장)과 멈출지(`reason`)."""
+        stamp, cached = self._daily
+        if time.monotonic() - stamp < max_age and cached.get("admins") == admins:
+            return cached
+        since = datetime.now(timezone.utc).strftime("%Y-%m-%d 00:00:00")
+        users_dir = self.settings.users_dir
+        ids = [int(p.name[1:]) for p in users_dir.glob("u*") if p.name[1:].isdigit()] if users_dir.is_dir() else []
+        users = others = 0
+        broken: set[int] = set()
+        for user_id in ids:
+            used = self.tokens_today(self.folder(user_id) / "yomori.sqlite3", since)
+            if used >= 1 << 62:
+                # 읽지 못한 단어장(마이그레이션 중 등)은 그 사용자만 멈춘다. 모두를 멈추지 않는다
+                broken.add(user_id)
+            elif user_id in admins:
+                others += used
+            else:
+                users += used
+        others += sum(self.tokens_today(path, since) for path in self.settings.shared_databases)
+        s = self.settings
+        reason = None
+        if users >= s.users_daily_tokens - s.daily_reserve:
+            reason = "users_daily"
+        elif users + others >= s.daily_tokens - s.daily_reserve:
+            reason = "daily"
+        state = {"users": users, "others": others, "reason": reason, "since": since, "admins": admins,
+                 "broken": frozenset(broken)}
+        self._daily = (time.monotonic(), state)
+        return state
+
+    def admin_ids(self) -> frozenset[int]:
+        return frozenset(user.id for user in self.store.users() if user.admin)
+
     def total_tokens(self, max_age: float = 15) -> int:
         stamp, total = self._total
         if time.monotonic() - stamp < max_age:
@@ -175,7 +241,7 @@ class Instances:
         with self.lock:
             return self.user_locks.setdefault(user_id, threading.Lock())
 
-    def ensure(self, user_id: int) -> Instance:
+    def ensure(self, user_id: int, admin: bool = False) -> Instance:
         """그 사용자의 인스턴스. 없으면 띄운다(몇 초). 돌려준 인스턴스는 `release`할 때까지 내리지 않는다.
 
         서버만 죽고 작업꾼이 남았으면 같은 포트(그 사용자의 자리)에 서버를 다시 띄운다. 포트를 바꾸지 않는다."""
@@ -183,9 +249,13 @@ class Instances:
             with self.lock:
                 instance = self.instances.get(user_id)
                 if instance is not None and instance.server.poll() is None:
-                    instance.last_used = time.monotonic()
-                    instance.inflight += 1
-                    return instance
+                    if instance.admin == admin or instance.worker_running() or instance.inflight:
+                        instance.last_used = time.monotonic()
+                        instance.inflight += 1
+                        return instance
+                    # 관리자인지가 바뀌었다(설정을 바꾸고 다시 로그인했다). 서버의 환경이 다르므로 같은 포트에 다시 띄운다
+                    terminate(instance.server)
+                    self.store.remove_process(instance.server.pid)
                 if instance is not None:
                     # 같은 포트에 다시 띄우는 동안 이 인스턴스를 내리지도 포트를 넘기지도 않는다
                     port = instance.port
@@ -194,7 +264,7 @@ class Instances:
                 else:
                     port = self._claim_port(user_id)
             try:
-                started = self._start(user_id, port, keep=instance)
+                started = self._start(user_id, port, keep=instance, admin=admin)
             except BaseException:
                 if instance is not None:
                     with self.lock:
@@ -247,8 +317,8 @@ class Instances:
             self.store.set_lease(port, user_id, 0.0)
         return port
 
-    def _start(self, user_id: int, port: int, keep: Instance | None = None) -> Instance:
-        folder = self.prepare(user_id)
+    def _start(self, user_id: int, port: int, keep: Instance | None = None, admin: bool = False) -> Instance:
+        folder = self.prepare(user_id, admin)
         # 누가 이미 이 포트에서 듣고 있으면 띄우지 않는다. 그 서버가 대신 답해 남의 단어장에 붙는 것을 막는다
         if port_open(port):
             raise Busy()
@@ -256,13 +326,13 @@ class Instances:
         try:
             server = subprocess.Popen(
                 [self.settings.python, "-m", "yomori"], cwd=self.settings.server_dir,
-                env=self.server_env(folder, port), stdout=log_file, stderr=subprocess.STDOUT,
+                env=self.server_env(folder, port, admin), stdout=log_file, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, start_new_session=True,
             )
         finally:
             log_file.close()
         self.store.add_process(server.pid, proc_start(server.pid), port, user_id, "server")
-        instance = keep if keep is not None else Instance(user_id, port, folder, server, time.monotonic())
+        instance = keep if keep is not None else Instance(user_id, port, folder, server, time.monotonic(), admin=admin)
         candidate = Instance(user_id, port, folder, server, time.monotonic())
         deadline = time.monotonic() + READY_SECONDS
         while time.monotonic() < deadline:
@@ -273,7 +343,7 @@ class Instances:
                 if server.poll() is not None:
                     break
                 with self.lock:
-                    instance.server, instance.last_used = server, time.monotonic()
+                    instance.server, instance.last_used, instance.admin = server, time.monotonic(), admin
                     if keep is None:
                         instance.inflight += 1
                     self.instances[user_id] = instance
@@ -324,7 +394,7 @@ class Instances:
             log_file.close()
         self.store.add_process(instance.worker.pid, proc_start(instance.worker.pid), instance.port, instance.user_id,
                                "worker")
-        instance.waiting_since = None
+        instance.waiting_since, instance.stopping = None, False
         log.info("u%s에 작업꾼을 붙였다(MCP %s%s)", instance.user_id, self.settings.mcp_prefix, instance.port)
 
     def pump(self, now: float | None = None, status=get_status, wall: float | None = None) -> None:
@@ -333,7 +403,16 @@ class Instances:
         wall = time.time() if wall is None else wall
         with self.lock:
             instances = list(self.instances.values())
+        # 하루 몫(관리자 빼고 모든 사용자의 합). 닿으면 사용자의 작업꾼을 내리고(하던 작업은 끝낸다) 9시(UTC 0시)까지 붙이지 않는다.
+        # 남은 작업은 각자의 큐에 그대로 있다가 날이 바뀌면 이어서 돈다
+        daily = self.daily(self.admin_ids())
+        stopped_for_today = daily["reason"] is not None
+        broken = daily.get("broken", frozenset())
         for instance in instances:
+            held = (stopped_for_today or instance.user_id in broken) and not instance.admin
+            if held and instance.worker_running() and not instance.stopping:
+                instance.worker.terminate()
+                instance.stopping = True
             if instance.worker is not None and instance.worker.poll() is not None:
                 self.store.remove_process(instance.worker.pid)
                 instance.worker, instance.worker_ended = None, now
@@ -352,7 +431,8 @@ class Instances:
                 continue
             state = status(instance)
             queued = bool(state and state.get("queue_length") and not state.get("paused"))
-            if queued and self.over_budget(instance.user_id) is None:
+            allowed = instance.admin or (not held and self.over_budget(instance.user_id) is None)
+            if queued and allowed:
                 if instance.waiting_since is None:
                     instance.waiting_since = now
                 instance.last_used = now
@@ -374,6 +454,36 @@ class Instances:
                 if (not instance.worker_running() and instance.waiting_since is None and instance.inflight == 0
                         and now - instance.last_used > self.settings.idle_seconds):
                     self._stop(instance)
+        if not stopped_for_today:
+            self.wake_queued(now, broken)
+
+    def wake_queued(self, now: float, broken: frozenset[int] = frozenset()) -> None:
+        """할 일이 남았는데 인스턴스가 내려가 있는 사용자(하루 몫을 기다리다 내려갔거나 관문이 다시 떴다)를 깨운다.
+        사용자가 다시 오지 않아도 9시가 지나면 남은 작업이 이어서 돈다. 1분에 한 번만 훑는다."""
+        if now - self._last_wake < 60:
+            return
+        self._last_wake = now
+        users_dir = self.settings.users_dir
+        if not users_dir.is_dir():
+            return
+        admins = self.admin_ids()
+        for path in sorted(users_dir.glob("u*")):
+            if not path.name[1:].isdigit():
+                continue
+            user_id = int(path.name[1:])
+            with self.lock:
+                if user_id in self.instances:
+                    continue
+            if user_id in broken or not queued_in(path / "yomori.sqlite3"):
+                continue
+            if user_id not in admins and self.over_budget(user_id) is not None:
+                continue
+            try:
+                instance = self.ensure(user_id, user_id in admins)
+            except Exception:
+                log.info("u%s를 깨우지 못했다(자리가 없거나 뜨지 않았다). 다음에 다시", user_id)
+                continue
+            self.release(instance)
 
     def shutdown(self) -> None:
         with self.lock:
@@ -400,6 +510,22 @@ class Instances:
                     pass
                 self.store.set_lease(port, user_id, wall + self.settings.fence_seconds)
             self.store.remove_process(pid)
+
+
+def queued_in(database: Path) -> bool:
+    """그 단어장에 남은 작업(대기, 진행 중)이 있는가. 읽지 못하면 없다고 본다."""
+    if not database.is_file():
+        return False
+    try:
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
+        try:
+            return connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM task WHERE status IN ('대기', '진행 중'))",
+            ).fetchone()[0] == 1
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return False
 
 
 def proc_start(pid: int) -> str | None:

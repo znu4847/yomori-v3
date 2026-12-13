@@ -26,6 +26,11 @@ NOTE = re.compile(r"/api/imports/note")
 
 READ_DENIED = ("/api/lab", "/api/tools", "/api/agent/tasks/claim")
 
+# 관리자만: 모델과 공급자를 골라 넣기(유료 몫의 모델을 시험할 때), 판정
+ADMIN_WRITES = [re.compile(pattern) for pattern in (
+    r"/api/imports", r"/api/imports/upload", r"/api/experiment/judgments",
+)]
+
 
 def safe_path(path: str) -> bool:
     """`..`, `.`, 빈 마디, 역슬래시가 없는 경로만. 관문이 본 경로와 인스턴스가 받는 경로가 같게."""
@@ -39,7 +44,7 @@ def under(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + "/")
 
 
-def allowed(method: str, path: str) -> bool:
+def allowed(method: str, path: str, admin: bool = False) -> bool:
     if not safe_path(path):
         return False
     api = under(path, "/api")
@@ -47,7 +52,7 @@ def allowed(method: str, path: str) -> bool:
         return not any(under(path, prefix) for prefix in READ_DENIED)
     if not api or method != "POST":
         return False
-    return any(pattern.fullmatch(path) for pattern in WRITES)
+    return any(pattern.fullmatch(path) for pattern in WRITES + (ADMIN_WRITES if admin else []))
 
 
 def starts_import(method: str, path: str) -> bool:
