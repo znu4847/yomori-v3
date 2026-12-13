@@ -4,6 +4,7 @@
 // 값이 null이면 화면은 `–`로 적는다. 어림값을 만들지 않는다.
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, fetchApi } from "./fetch";
+import type { TokenUsage } from "./usage";
 
 export type ImportMode = "v2" | "A" | "B";
 export type NoteFormat = "kanji_card" | "vocab" | "expression";
@@ -49,6 +50,8 @@ export type Excluded = { count: number; surfaces: string[]; items: number; kept:
 export type FormatDecidedBy = "auto" | "person";
 export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   model: string | null;
+  // 그 넣기의 작업들이 쓴 토큰의 종류와 정가(api/usage.ts). 이것을 주기 전의 서버면 없다
+  usage?: TokenUsage | null;
   probabilities: Probabilities | null;
   format_decided_by?: FormatDecidedBy | null;
   // 형식을 정할 때의 선(YOMORI_FORMAT_THRESHOLD). 선이 없었거나 이 기록을 두기 전의 넣기는 null
@@ -138,6 +141,8 @@ export type WorkflowTask = {
   tokens: number | null;
   started_at: string | null;
   elapsed_s: number | null;
+  // 이 작업이 쓴 토큰의 종류와 정가. 쓴 기록이 없으면 null
+  usage?: TokenUsage | null;
 };
 export type TaskList = { items: WorkflowTask[] };
 

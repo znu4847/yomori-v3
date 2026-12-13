@@ -30,6 +30,7 @@ from yomori.importer.parse import UPLOADS
 from yomori.importer.report import ImportReport
 from yomori.importer.run import run_import
 from yomori.importer.tasks import ACTIVE_STATUSES
+from yomori import usage
 from yomori.models import Run, Task
 from yomori.note_format import FOLDERS, read_as
 
@@ -483,7 +484,7 @@ def workflow(session: Session, run: Run) -> dict[str, Any]:
     )}
     report = run.report or {}
     return {
-        **head, "model": model_of(session, run), "probabilities": run.probabilities,
+        **head, "usage": usage.of_run(session, run.id), "model": model_of(session, run), "probabilities": run.probabilities,
         "format_decided_by": run.format_decided_by, "format_threshold": run.format_threshold,
         "excluded": excluded(run), "ended": report.get("ended") if not report.get("error") else None,
         "steps": rows, "result": result(session, run) if state == "done" else None,

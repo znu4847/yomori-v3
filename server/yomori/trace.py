@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from yomori import usage
 from yomori.models import AgentEvent, Task, TaskAttempt, ToolCall, Word
 
 # 작업꾼이 이만큼 아무것도 올리지 않으면 답을 기다리는 중으로 보지 않는다(작업꾼은 5초마다 올린다).
@@ -403,6 +404,7 @@ def run_tasks(session: Session, run_id: int, now: datetime) -> list[dict[str, An
     attempts: dict[int, list[TaskAttempt]] = {task_id: [] for task_id in ids}
     for row in session.scalars(select(TaskAttempt).where(TaskAttempt.task_id.in_(ids)).order_by(TaskAttempt.number)):
         attempts[row.task_id].append(row)
+    used = usage.by_task(session, ids)
     items = []
     for task in tasks:
         rows = attempts[task.id]
@@ -411,6 +413,8 @@ def run_tasks(session: Session, run_id: int, now: datetime) -> list[dict[str, An
             "id": task.id, "kind": task.kind, "target": target_text(session, task), "status": STATUS[task.status],
             "calls": calls.get(task.id, 0),
             "tokens": task_tokens(task, rows),
+            # 토큰의 종류와 가격(`yomori/usage.py`). 쓴 토큰의 기록이 없으면 None
+            "usage": used.get(task.id),
             "started_at": iso(started), "elapsed_s": elapsed(task, rows, now),
         })
     return items

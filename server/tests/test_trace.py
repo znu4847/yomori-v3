@@ -213,15 +213,19 @@ def test_task_list_of_an_import(session, client, agent, now):
     first = items[0]
     assert first | {"started_at": None} == {
         "id": task.id, "kind": "card_agent", "target": "雪", "status": "running", "calls": 2,
-        "tokens": None, "started_at": None, "elapsed_s": 12.0,
+        "tokens": None, "started_at": None, "elapsed_s": 12.0, "usage": None,
     }
     assert first["started_at"].startswith("2026-11-30T10:00:00")
     assert [(item["target"], item["status"], item["calls"], item["tokens"], item["elapsed_s"]) for item in items[1:]] == [
         ("積雪", "queued", 0, None, None), ("氷 外 2", "queued", 0, None, None), ("積雪 外 1", "queued", 0, None, None)]
-    client.post(f"/api/agent/tasks/{task.id}/result", json={"output": {"summary": "끝", "words_checked": 3}, "tokens": 4321})
+    kinds = {"input": 1321, "output": 1000, "cache_read": 2000, "cache_write": 0, "reasoning": 400}
+    client.post(f"/api/agent/tasks/{task.id}/result", json={
+        "output": {"summary": "끝", "words_checked": 3}, "tokens": 4321, "usage": {**kinds, "model": "gpt-5.6-luna"}})
     now.forward(seconds=100)
     first = client.get(f"/api/imports/{task.run_id}/tasks").json()["items"][0]
     assert (first["status"], first["tokens"], first["elapsed_s"]) == ("done", 4321, 12.0)
+    # 단가표가 없으면 가격은 None이다
+    assert first["usage"] == {"tokens": 4321, **kinds, "estimated": False, "cost_usd": None, "unpriced_tokens": None}
 
 
 def test_not_found_and_bad_requests(client, agent):

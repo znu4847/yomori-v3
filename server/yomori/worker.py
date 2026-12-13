@@ -76,14 +76,45 @@ class HermesRun:
     stderr: str
     tokens: int
     seconds: float
+    # 토큰의 종류와 모델(`read_usage`). 사용량 파일이 없거나 종류가 없으면 None
+    usage: dict[str, Any] | None = None
+
+
+# 사용량 파일의 종류별 토큰 → 서버에 알리는 이름. Hermes의 입력은 캐시를 뺀 것이고 추론은 출력에 들어 있다.
+USAGE_KINDS = {
+    "input_tokens": "input", "output_tokens": "output", "cache_read_tokens": "cache_read",
+    "cache_write_tokens": "cache_write", "reasoning_tokens": "reasoning",
+}
 
 
 def read_tokens(usage_file: Path) -> int:
+    return read_usage(usage_file)[0]
+
+
+def read_usage(usage_file: Path) -> tuple[int, dict[str, Any] | None]:
+    """(합계, 종류와 모델). 합계는 예전처럼 `total_including_auxiliary.total_tokens`다(하루 한도가 바뀌지 않게).
+    종류는 본 호출의 값에 보조 호출(`auxiliary`, 제목 짓기 등)의 값을 더한 것이다. 모델은 본 호출의 모델이다.
+    종류가 하나라도 없거나 정수가 아니면 종류는 None이다."""
     try:
         usage = json.loads(usage_file.read_text(encoding="utf-8"))
-        return int(usage["total_including_auxiliary"]["total_tokens"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return 0
+    except (OSError, ValueError):
+        return 0, None
+    if not isinstance(usage, dict):
+        return 0, None
+    try:
+        total = int(usage["total_including_auxiliary"]["total_tokens"])
+    except (KeyError, TypeError, ValueError):
+        total = 0
+    auxiliary = usage.get("auxiliary") if isinstance(usage.get("auxiliary"), dict) else {}
+    kinds: dict[str, Any] = {}
+    for key, name in USAGE_KINDS.items():
+        main, extra = usage.get(key), auxiliary.get(key) or 0
+        if type(main) is not int or type(extra) is not int or main < 0 or extra < 0:
+            return total, None
+        kinds[name] = main + extra
+    model_name = usage.get("model")
+    kinds["model"] = model_name if isinstance(model_name, str) and model_name.strip() else None
+    return total, kinds
 
 
 # v3: MCP 서버의 도구 모음. Hermes는 서버 `yomori-a`를 `mcp-yomori-a`로 묶고 `yomori-a`를 그 별칭으로 둔다.
@@ -160,7 +191,8 @@ def run_hermes(
             raise
         if trace is not None:
             trace.finish(stdout if returncode == 0 else None)
-        return HermesRun(returncode, stdout, stderr, read_tokens(usage_file), time.monotonic() - started)
+        tokens, usage = read_usage(usage_file)
+        return HermesRun(returncode, stdout, stderr, tokens, time.monotonic() - started, usage)
 
 
 def http_post(server: str) -> Post:
@@ -217,7 +249,9 @@ def handle(
     run = run_hermes(hermes, prompt, kind, timeout, mode, used_model, used_provider, trace)
     estimated = run.returncode is None and run.tokens == 0
     if estimated:
-        run.tokens = estimate_tokens(prompt)
+        run.tokens, run.usage = estimate_tokens(prompt), None
+    # 토큰의 종류와 모델. 모델은 Hermes가 적은 것이고, 없으면 작업꾼이 부른 모델이다. 종류를 모르면 보내지 않는다.
+    usage = {**run.usage, "model": run.usage["model"] or used_model} if run.usage is not None else None
     label = f"#{task_id} {kind} {used_model} {run.seconds:.1f}초 tokens={run.tokens}"
     reason = None
     if run.returncode is None:
@@ -236,11 +270,14 @@ def handle(
         answered = run.returncode == 0 or bool(task.get("model"))
         status, body = deliver(
             post, f"{task_id}/fail",
-            {"reason": reason, "tokens": run.tokens, "retry": True, "model": used_model, "estimated": estimated}, wait,
+            {"reason": reason, "tokens": run.tokens, "retry": True, "model": used_model, "estimated": estimated,
+             "usage": usage}, wait,
         )
         return f"{label} 실패({body.get('status', status)}): {reason}", answered
 
-    status, body = deliver(post, f"{task_id}/result", {"output": output, "tokens": run.tokens, "model": used_model}, wait)
+    status, body = deliver(
+        post, f"{task_id}/result", {"output": output, "tokens": run.tokens, "model": used_model, "usage": usage}, wait,
+    )
     if status == 200:
         return f"{label} 끝남", True
     return f"{label} 돌려보냄({status}): {body.get('message', '')}", True

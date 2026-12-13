@@ -135,6 +135,7 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
 
 def result(
     session: Session, task_id: int, output: Any, tokens: int, now: datetime, model: str | None = None,
+    usage: dict[str, Any] | None = None,
 ) -> Outcome:
     task = session.get(Task, task_id)
     if task is None:
@@ -145,7 +146,7 @@ def result(
     if task.status != "진행 중":
         return error(409, "conflict", f"받아 간 작업이 아니다. 지금 상태는 {task.status}")
 
-    record_tokens(session, task, tokens, now)
+    record_tokens(session, task, tokens, now, usage, model)
     note_tokens(session, task, tokens)
     task.output = output
     if model:
@@ -174,7 +175,7 @@ def result(
         # 넣다가 오류가 났다. 넣던 것은 되돌리되 이 시도가 쓴 토큰과 시도한 수는 남긴다.
         session.rollback()
         task = session.get(Task, task_id)
-        record_tokens(session, task, tokens, now)
+        record_tokens(session, task, tokens, now, usage, model)
         note_tokens(session, task, tokens)
         task.output = output
         if model:
@@ -187,7 +188,7 @@ def result(
 
 def fail(
     session: Session, task_id: int, reason: str, tokens: int, retry: bool, now: datetime, model: str | None = None,
-    estimated: bool = False,
+    estimated: bool = False, usage: dict[str, Any] | None = None,
 ) -> Outcome:
     """`estimated`: 작업꾼이 토큰을 어림했다(죽인 Hermes). 하루 토큰에는 세되 작업 목록에는 내지 않는다."""
     task = session.get(Task, task_id)
@@ -195,7 +196,7 @@ def fail(
         return error(404, "not_found", "그런 작업이 없다")
     if task.status != "진행 중":
         return error(409, "conflict", f"받아 간 작업이 아니다. 지금 상태는 {task.status}")
-    record_tokens(session, task, tokens, now)
+    record_tokens(session, task, tokens, now, None if estimated else usage, model)
     note_tokens(session, task, None if estimated else tokens)
     if model:
         task.model = model

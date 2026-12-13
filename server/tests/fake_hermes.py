@@ -203,7 +203,18 @@ def main():
         time.sleep(600)
     time.sleep(float(os.environ.get("FAKE_HERMES_SLEEP", "0")))
     with open(usage_file, "w", encoding="utf-8") as stream:
-        json.dump({"total_including_auxiliary": {"total_tokens": int(os.environ.get("FAKE_HERMES_TOKENS", "1000"))}}, stream)
+        # 진짜 사용량 파일의 꼴: 종류별 토큰(입력은 캐시를 뺀 것, 추론은 출력 안)과 모델, 보조 호출을 더한 합계.
+        # `FAKE_HERMES_KINDS=0`이면 예전처럼 합계만 적는다.
+        total = int(os.environ.get("FAKE_HERMES_TOKENS", "1000"))
+        report = {"total_including_auxiliary": {"total_tokens": total}}
+        if os.environ.get("FAKE_HERMES_KINDS", "1") != "0":
+            cache_read, output = total // 2, total // 10
+            report.update({
+                "model": args[args.index("-m") + 1] if "-m" in args else None, "input_tokens": total - cache_read - output, "output_tokens": output,
+                "cache_read_tokens": cache_read, "cache_write_tokens": 0, "reasoning_tokens": output // 2,
+                "total_tokens": total,
+            })
+        json.dump(report, stream)
     if mode == "exit":
         print("모델에 닿지 못했다", file=sys.stderr)
         sys.exit(1)

@@ -1473,3 +1473,18 @@
   background: var(--admin-surface-muted);
   color: var(--admin-ink);
 }
+
+/* 머리의 토큰 펼침(입력·출력·캐시와 정가) */
+.wf-token-toggle {
+  flex: none;
+  margin-left: 0;
+  align-self: flex-start;
+}
+
+.wf-token-panel {
+  margin-top: var(--s8);
+  padding: var(--s12) var(--s16);
+  border: var(--stroke) solid var(--admin-border);
+  border-radius: var(--admin-radius-panel);
+  background: var(--admin-surface-muted);
+}

@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useWorkflow } from "../../api/admin";
+import { UsageBar } from "../../parts/UsageBar";
 import { readLocal, writeLocal } from "../../state/storage";
 import { ImportTab } from "./ImportTab";
 import { INITIAL_FORM, formReducer } from "./newImport";
@@ -20,6 +21,7 @@ export function AdminLayout({ back, children }: { back: string; children: ReactN
       <span className="admin-bar-title">관리</span>
       <span className="admin-brand"><span className="admin-brand-mark" lang="ja" aria-hidden="true">森</span>yomori</span>
     </header>
+    <UsageBar />
     <div className="admin-main">
       <nav className="admin-items" aria-label="관리 항목">
         <a className="admin-item on" aria-current="page" href="?view=admin&item=import">
