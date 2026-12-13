@@ -1120,6 +1120,9 @@ def test_new_vocabulary_starts_from_a_seed_copy_without_its_token_records(tmp_pa
             # 시드를 만들 때 쓴 토큰은 사용자의 하루 몫에 들지 않는다
             assert connection.execute("SELECT COUNT(*) FROM token_use").fetchone()[0] == 0
         assert client.get("/gw/usage").json()["users_today"] == 0
+        # 시드는 그대로다(사본만 바뀐다)
+        with sqlite3.connect(seed) as connection:
+            assert connection.execute("SELECT COUNT(*) FROM token_use").fetchone()[0] == 1
 
 
 def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_path, monkeypatch):

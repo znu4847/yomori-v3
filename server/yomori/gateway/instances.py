@@ -594,6 +594,9 @@ class Instances:
             self.store.remove_process(pid)
 
 
+SEED_RUN_NOTE = "시드 단어장(처음부터 들어 있는 것)"
+
+
 def copy_seed(seed: Path, target: Path) -> None:
     """시드 단어장의 사본(SQLite backup). 시드를 만들 때 쓴 토큰 기록은 지운다(사용자의 하루 몫에 들지 않게)."""
     partial = target.with_name(target.name + ".seeding")
@@ -603,6 +606,9 @@ def copy_seed(seed: Path, target: Path) -> None:
         try:
             source.backup(copy)
             copy.execute("DELETE FROM token_use")
+            # 시드를 만든 넣기의 기록은 남겨 보인다(에이전트가 한 일을 볼 수 있다). 사용자가 넣은 것과 헷갈리지 않게 이름만 바꾼다.
+            # 그 기록의 토큰 수(run.tokens)는 그대로이지만 하루 몫은 token_use로만 세므로 들지 않는다
+            copy.execute("UPDATE run SET note = ?", (SEED_RUN_NOTE,))
             copy.commit()
         finally:
             copy.close()
