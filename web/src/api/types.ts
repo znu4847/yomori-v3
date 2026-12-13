@@ -23,6 +23,8 @@ export type SamePart = { part: string; role: "소리" | "뜻" | null; kanji: Kan
 // 소리가 비슷한 한자. `kanji`는 단어장의 한자, `others`는 사전에만 있는 상용한자의 글자다.
 export type SameSound = { phonetic: string; readings: string[]; kanji: KanjiCell[]; others: string[] };
 
+export type KanjiProcessing = { meaning: boolean; readings: boolean };
+
 export type KanjiDetail = KanjiRef & {
   book_id: string | null;
   meaning: string | null;
@@ -31,8 +33,10 @@ export type KanjiDetail = KanjiRef & {
   fixes: Fix[];
   on: string[];
   kun: KunReading[];
-  // 옮겨 적지 않고 채운 음훈의 출처. 상용한자표(사전) 또는 에이전트. 화면은 임시 한자에만 표시를 붙인다(35)
+  // 옮겨 적지 않고 채운 음훈의 출처. 상용한자표(사전) 또는 에이전트. 화면에는 보이지 않는다(출처는 워크플로 기록에서 본다)
   readings_filled_by: "사전" | "에이전트" | null;
+  // 그 한자의 뜻(kanji_meaning)과 음훈(kanji_readings) 작업이 대기나 진행 중인가. 그때만 그 칸에 "처리 중"을 보인다
+  processing: KanjiProcessing;
   word_count: number;
   groups: KanjiGroup[];
   same_on: SameOn[];

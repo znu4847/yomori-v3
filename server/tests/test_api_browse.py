@@ -2,12 +2,12 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from helpers import BACKEND_OPTIONS
 from yomori.main import create_app
 from yomori.models import (
-    Category, Intake, Kanji, KanjiReading, Memo, MemoLink, Word, WordCategory,
+    Category, Intake, Kanji, KanjiReading, Memo, MemoLink, Task, Word, WordCategory,
     WordGloss, WordKanji, WordRelation,
 )
 
@@ -154,8 +154,35 @@ def test_temporary_kanji_detail(session, client):
     assert response.json() == {
         "char": "袋", "book_id": None, "meaning": None, "status": "임시",
         "needs_review": False, "review_note": None, "fixes": [], "on": ["たい"], "kun": [], "readings_filled_by": "에이전트",
+        "processing": {"meaning": False, "readings": False},
         "word_count": 0, "groups": [], "same_on": [], "radical": None, "similar": [], "same_part": [], "same_sound": [],
     }
+
+
+def test_kanji_processing_only_while_its_task_waits_or_runs(session, client, monkeypatch):
+    """카드가 없어도 뜻과 음훈 작업이 대기나 진행 중일 때만 처리 중이다. 끝난 작업과 다른 한자의 작업은 치지 않는다."""
+    session.add_all([
+        Kanji(char="除", status="임시"), Kanji(char="雪", status="등록", book_id="0412", meaning="눈 설"),
+        Task(kind="kanji_meaning", input={}, target={"kanji": ["除"]}, status="진행 중", origin="넣기"),
+        Task(kind="kanji_readings", input={}, target={"kanji": ["除"]}, status="끝남", origin="넣기"),
+        Task(kind="kanji_readings", input={}, target={"kanji": ["雪"]}, status="대기", origin="넣기"),
+        Task(kind="check_words", input={}, target={"word": [], "kanji": ["除"]}, status="대기", origin="넣기"),
+    ])
+    session.commit()
+
+    assert client.get("/api/kanji/除").json()["processing"] == {"meaning": True, "readings": False}
+    assert client.get("/api/kanji/雪").json()["processing"] == {"meaning": False, "readings": True}
+
+    # 설정이 꺼져 있으면 음훈 작업은 큐에 남아 있을 뿐 돌지 않는다(queue.py). 처리 중이 아니다.
+    monkeypatch.setenv("YOMORI_PROVISIONAL_READINGS", "0")
+    assert client.get("/api/kanji/雪").json()["processing"] == {"meaning": False, "readings": False}
+    assert client.get("/api/kanji/除").json()["processing"] == {"meaning": True, "readings": False}
+    monkeypatch.delenv("YOMORI_PROVISIONAL_READINGS")
+
+    for task in session.scalars(select(Task)):
+        task.status = "실패"
+    session.commit()
+    assert client.get("/api/kanji/除").json()["processing"] == {"meaning": False, "readings": False}
 
 
 def test_word_detail(session, client):

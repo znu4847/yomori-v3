@@ -6,13 +6,6 @@ export const readingColors: Record<Exclude<ReadingType, "모름">, string> = {
   특: "special",
 };
 
-// 임시 한자의 음훈을 어디서 채웠는지 다는 꼬리표의 말(35, 37). 한자 상세와 한자 카드가 함께 쓴다.
-export function readingsFilledTag(filledBy: KanjiDetail["readings_filled_by"]) {
-  if (filledBy === "사전") return "상용한자표에서 채운 음훈";
-  if (filledBy === "에이전트") return "에이전트가 채운 음훈";
-  return null;
-}
-
 export function Readings({ on, kun, small = false }: { on: string[]; kun: KunReading[]; small?: boolean }) {
   return <div className={small ? "readings small" : "readings"}>
     {on.length > 0 && <div className="reading-line on">
@@ -31,4 +24,16 @@ export function Readings({ on, kun, small = false }: { on: string[]; kun: KunRea
       </div>
     </div>}
   </div>;
+}
+
+// 한자의 뜻과 음훈 칸. 카드가 있든 없든 같다(명세 "v3 한자 상세" 빈 값 · 오류). 빈 칸은 그 칸의 작업이 대기나 진행 중일
+// 때만 "처리 중"이고, 그 밖에는 비워 둔다. 뜻과 음훈이 어디서 왔는지는 화면에 달지 않는다(워크플로 기록에서 본다).
+export function kanjiMeaning(data: KanjiDetail): string | null {
+  return data.meaning || (data.processing.meaning ? "처리 중" : null);
+}
+
+export function KanjiReadings({ data, small = false }: { data: KanjiDetail; small?: boolean }) {
+  if (data.on.length > 0 || data.kun.length > 0) return <Readings on={data.on} kun={data.kun} small={small} />;
+  if (!data.processing.readings) return null;
+  return <p className={small ? "readings-pending small" : "readings-pending"}>음훈 처리 중</p>;
 }

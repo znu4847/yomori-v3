@@ -42,13 +42,13 @@ function steps(done: boolean): WorkflowStep[] {
   if (done) {
     return [
       step("read", "읽기", "done", 1, 1), step("check", "검사", "done", 7, 7), step("merge", "합치기", "done", 1, 1),
-      step("provisional", "임시 한자", "none", null, null), step("relate", "관련어", "done", 1, 1),
+      step("provisional", "한자 정보", "none", null, null), step("relate", "관련어", "done", 1, 1),
       step("example", "예문", "done", 1, 1),
     ];
   }
   return [
     step("read", "읽기", "done", 1, 1), step("check", "검사", "current", 3, 7), step("merge", "합치기", "todo", 0, 1),
-    step("provisional", "임시 한자", "none", null, null), step("relate", "관련어", "todo", 0, 1),
+    step("provisional", "한자 정보", "none", null, null), step("relate", "관련어", "todo", 0, 1),
     step("example", "예문", "todo", 0, 1),
   ];
 }

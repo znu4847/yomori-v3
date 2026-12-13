@@ -3,41 +3,22 @@ import type { KanjiDetail as KanjiData, KanjiGroup, WordCell } from "../api/type
 import { QueryError, ReviewBanner } from "../parts/Feedback";
 import { ReviewBand } from "../parts/ReviewBand";
 import { AllRelations, RadicalLine } from "../parts/KanjiRelations";
-import { Readings, readingColors, readingsFilledTag } from "../parts/Readings";
+import { KanjiReadings, kanjiMeaning, readingColors } from "../parts/Readings";
 import { WordList, wordItem } from "../parts/WordList";
 import type { DetailProps } from "../registry";
 import { useNav } from "../state/app";
 
+// 한자, 뜻, 책 번호(있을 때만), 음과 훈, 부수. 카드가 있든 없든 같은 모양이다(명세 "v3 한자 상세" 빈 값 · 오류).
 export function KanjiHeading({ data }: { data: KanjiData }) {
-  const provisional = data.status === "임시";
-  // 임시 한자에도 상용한자표에서 옮기거나 에이전트가 고른 음훈이 있을 수 있다(35).
-  const hasReadings = data.on.length > 0 || data.kun.length > 0;
-  const filledBy = data.readings_filled_by === "사전" ? "상용한자표" : data.readings_filled_by;
-  const filledTag = readingsFilledTag(data.readings_filled_by);
-  return <header className={"kanji-heading" + (provisional ? " provisional" : "")}>
+  const meaning = kanjiMeaning(data);
+  return <header className="kanji-heading">
     <h1 lang="ja" className="kanji-character">{data.char}</h1>
     <div className="kanji-info">
       <div className="kanji-title">
-        <p className="kanji-meaning">{data.meaning || (provisional ? "처리 중" : null)}</p>
-        {provisional
-          ? <>
-              <span className="small-tag">임시</span>
-              {data.meaning && <span className="small-tag">에이전트가 채운 뜻</span>}
-              {filledTag && <span className="small-tag">{filledTag}</span>}
-            </>
-          : data.book_id && <span className="kanji-id">ID {data.book_id}</span>}
+        {meaning && <p className="kanji-meaning">{meaning}</p>}
+        {data.book_id && <span className="kanji-id">ID {data.book_id}</span>}
       </div>
-      {provisional
-        ? <>
-            {hasReadings && <Readings on={data.on} kun={data.kun} />}
-            <div className="provisional-copy">
-              <p>아직 카드가 없는 한자다</p>
-              <p className="muted">{filledBy
-                ? `음과 훈은 ${filledBy === "상용한자표" ? "상용한자표에서 옮긴" : "에이전트가 한자 사전에서 고른"} 것이다. 책에서 옮겨 적으면 카드의 것으로 바뀌고 임시가 풀린다`
-                : "음과 훈은 책에서 옮겨 적으면 채워진다. 그때 임시가 풀린다"}</p>
-            </div>
-          </>
-        : <Readings on={data.on} kun={data.kun} />}
+      <KanjiReadings data={data} />
       <RadicalLine radical={data.radical} />
     </div>
   </header>;

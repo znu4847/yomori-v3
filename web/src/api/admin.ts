@@ -33,7 +33,7 @@ export type ImportItem = {
   excluded_count?: number | null;
 };
 
-// 단계: 읽기 → 검사 → 합치기 → 임시 한자 → 관련어 → 예문. state의 none은 그 노트에 없는 단계다
+// 단계: 읽기 → 검사 → 합치기 → 한자 정보 → 관련어 → 예문. state의 none은 그 노트에 없는 단계다
 export type StepState = "done" | "current" | "todo" | "none";
 export type WorkflowStep = ImportStep & { state: StepState };
 // 끝난 워크플로 전체의 수. 끝나기 전에는 result가 null이다

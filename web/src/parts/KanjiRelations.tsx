@@ -7,8 +7,8 @@ import type { OpenKanji, RelationVia } from "./openKanji";
 
 function Tiles({ kanji, via, open }: { kanji: KanjiCell[]; via: RelationVia; open: OpenKanji }) {
   return <div className="same-on-tiles">
-    {kanji.map(({ char, status, has_review }) =>
-      <KanjiTile key={char} char={char} status={status} hasReview={has_review} onClick={() => open(char, via)} />)}
+    {kanji.map(({ char, has_review }) =>
+      <KanjiTile key={char} char={char} hasReview={has_review} onClick={() => open(char, via)} />)}
   </div>;
 }
 
@@ -20,8 +20,8 @@ function SameOnRow({ group, open }: { group: SameOn; open: OpenKanji }) {
   return <div className="same-on-row">
     <span className="same-on-reading" lang="ja">{group.reading}</span>
     <div className="same-on-tiles">
-      {(collapsed ? group.kanji.slice(0, SAME_ON_LIMIT) : group.kanji).map(({ char, status, has_review }) =>
-        <KanjiTile key={char} char={char} status={status} hasReview={has_review}
+      {(collapsed ? group.kanji.slice(0, SAME_ON_LIMIT) : group.kanji).map(({ char, has_review }) =>
+        <KanjiTile key={char} char={char} hasReview={has_review}
           onClick={() => open(char, "kanji_same_on")} />)}
       {collapsed && <button type="button" className="text-button" onClick={() => setExpanded(true)}>모두 보기</button>}
     </div>

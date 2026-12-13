@@ -145,11 +145,6 @@
   background: transparent;
 }
 
-.narrow .kanji-heading.provisional {
-  padding: var(--s12);
-  border-radius: var(--s12);
-}
-
 .narrow .kanji-character {
   font-size: var(--narrow-kanji);
   line-height: 1.15;
