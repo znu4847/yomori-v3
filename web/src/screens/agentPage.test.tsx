@@ -74,14 +74,14 @@ describe("글 만들기", () => {
   });
   it("앞 넣기가 남아 있으면 새 넣기를 막는다", () => {
     expect(blockedBy([run({ run_id: 5 }), run({ run_id: 4, finished_at: null, active_tasks: 7 })], serverModes()))
-      .toBe("넣기 #4 단계별 · 사전 찾기가 돌고 있습니다(남은 작업 7개). 끝난 뒤에 넣을 수 있습니다");
-    expect(blockedBy([run({ run_id: 4, finished_at: null, model: "gpt-6-luna" })], serverModes())).toContain("넣기 #4 단계별 · 사전 찾기 · gpt-6-luna가 돌고 있습니다");
+      .toBe("넣기 #4 워크플로 + 에이전트가 돌고 있습니다(남은 작업 7개). 끝난 뒤에 넣을 수 있습니다");
+    expect(blockedBy([run({ run_id: 4, finished_at: null, model: "gpt-6-luna" })], serverModes())).toContain("넣기 #4 워크플로 + 에이전트 · gpt-6-luna가 돌고 있습니다");
     expect(blockedBy([run()])).toBeNull();
   });
   it("비교 표의 칸", () => {
     const cells = Object.fromEntries(compareCells(run(), serverModes()).map((cell) => [cell.key, cell.value]));
     expect(cells).toMatchObject({
-      run: "#3", mode: "단계별 · 사전 찾기", model: "기본값", prompt_version: "A-1", memo: "", tokens: "1.2M", seconds: "30분 30초", judged_fix: "9/13 (69%)", judged_relation: "-",
+      run: "#3", mode: "워크플로 + 에이전트", model: "기본값", prompt_version: "A-1", memo: "", tokens: "1.2M", seconds: "30분 30초", judged_fix: "9/13 (69%)", judged_relation: "-",
       judged_example: "2/3 (67%)", examples_rejected: "7",
     });
     expect(compareCells(run({ finished_at: null }))[0].value).toBe("#3 (진행 중)");
@@ -101,7 +101,7 @@ describe("실험실: 모델과 메모", () => {
     const cells = Object.fromEntries(compareCells(run({
       mode: "B", model: "gpt-5.6-terra", prompt_version: "B-2", memo: "예문 셋",
     }), serverModes()).map((cell) => [cell.key, cell.value]));
-    expect(cells).toMatchObject({ mode: "카드 에이전트", model: "gpt-5.6-terra", prompt_version: "B-2", memo: "예문 셋" });
+    expect(cells).toMatchObject({ mode: "에이전트 주도 · 카드", model: "gpt-5.6-terra", prompt_version: "B-2", memo: "예문 셋" });
     expect(compareCells(run({ prompt_version: null })).find((cell) => cell.key === "prompt_version")?.value).toBe("-");
   });
   it("datalist의 모델: 정해 둔 이름 뒤에 넣기에 쓴 이름", () => {
@@ -153,7 +153,7 @@ describe("AgentPage", () => {
     />);
     for (const heading of ["가져오기", "비교", "판정"]) expect(html).toContain(`<h2>${heading}</h2>`);
     expect(html).toContain("분석 시작");
-    expect(html).toContain("<th scope=\"row\">#5</th><td class=\"agent-cell-mode\">카드 에이전트</td>");
+    expect(html).toContain("<th scope=\"row\">#5</th><td class=\"agent-cell-mode\">에이전트 주도 · 카드</td>");
     for (const name of ["방식", "모델", "프롬프트 버전", "메모"]) expect(html).toContain(`>${name}</th>`);
     expect(html).toContain("9/13 (69%)");
     expect(html).toContain("事情を勘案する。");
@@ -207,7 +207,7 @@ describe("AgentPage", () => {
 
   it("가져오기: 앞 넣기가 도는 동안은 파일을 골라도 분석 시작이 꺼진다", () => {
     const file = new File(["## 明 밝을 명"], "0001.md");
-    const blocked = "넣기 #4 단계별 · 사전 찾기가 돌고 있습니다(남은 작업 7개). 끝난 뒤에 넣을 수 있습니다";
+    const blocked = "넣기 #4 워크플로 + 에이전트가 돌고 있습니다(남은 작업 7개). 끝난 뒤에 넣을 수 있습니다";
     const html = render(<ImportForm file={file} mode="A" busy={false} blocked={blocked}
       error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);

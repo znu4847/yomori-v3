@@ -446,10 +446,10 @@ describe("완료 로그", () => {
     // 끝난 넣기에는 결과 요약 아래에 확정할 것이 있다(도는 동안에는 없다: "진행 중" 시험들)
     expect($(".wf-summary + .wf-confirm h3")?.textContent).toBe("확정할 것");
     expect(server.requests.some((path) => path.includes(`/imports/${FAKE_RUN}/to-confirm`))).toBe(true);
-    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드카드 에이전트gpt-5.6-luna19분 전 시작19분38만 토큰");
+    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드에이전트 주도 · 카드gpt-5.6-luna19분 전 시작19분38만 토큰");
     // 방식은 서버의 이름표로 적고, 한 줄 설명은 머리 아래와 마우스를 올린 때에 있다
-    expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다");
-    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "카드 에이전트")?.title).toContain("에이전트 하나가 맡습니다");
+    expect($(".wf-mode-about")?.textContent).toBe("에이전트 주도 · 카드 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다");
+    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "에이전트 주도 · 카드")?.title).toContain("에이전트 하나가 맡습니다");
     // 데스크톱은 요약이 단계 줄(B는 에이전트가 한 일)의 자리에 들고, 확대하면 돌아온다. 토큰 줄은 늘 있다
     expect($(".wf-work")).toBeNull();
     expect($(".wf-tokens")).not.toBeNull();

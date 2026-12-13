@@ -67,9 +67,9 @@ export function routeText(
     const name = AGENT_NAMES[agent.kind] ?? agent.kind;
     return agent.count === null ? name : `${name} ${agent.count}`;
   });
-  // 형식이 섞인 넣기에서 표에 없는 형식(카드 에이전트의 어휘와 표현, 단어 에이전트의 한자 카드)은 단계별 작업으로 간다
+  // 형식이 섞인 넣기에서 표에 없는 형식(B의 어휘와 표현, C의 한자 카드)은 워크플로(v2)의 작업으로 간다
   const plain = !format && route.plain?.length
-    ? ` · ${route.plain.map((name) => FORMAT_NAMES[name]).join(", ")}${route.plain.length > 1 ? "은" : "는"} 단계별 작업` : "";
+    ? ` · ${route.plain.map((name) => FORMAT_NAMES[name]).join(", ")}${route.plain.length > 1 ? "은" : "는"} 워크플로 작업` : "";
   return `${from} → ${agents.join(", ")}${plain}`;
 }
 

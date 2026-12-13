@@ -1317,7 +1317,7 @@ def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_pa
         start(client)
         # 내 단어장 화면에는 받지 않는 방식(B, C)의 단추를 숨기는 스크립트가 붙는다
         page = client.get("/").text
-        assert 'var no=["B", "C", "단어 에이전트", "카드 에이전트"]' in page
+        assert 'var no=["B", "C", "에이전트 주도 · 단어", "에이전트 주도 · 카드"]' in page
         user = client.get("/auth/me").json()["user"]
         assert client.get("/api/status").status_code == 200  # 인스턴스(단어장)를 띄운다
         with sqlite3.connect(database(settings, user)) as connection:

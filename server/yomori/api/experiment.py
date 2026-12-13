@@ -29,10 +29,10 @@ async def upload_import(
     # 올리기는 한자 카드만 받는다. 에이전트(`agent`)는 카드의 워크플로(B)가 되고, 단어 전용인 C는 받지 않는다
     mode = form.get("mode") or "v2"
     if mode != routes.AGENT and mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, agent(에이전트), B 가운데 하나여야 합니다")
+        return error(400, "bad_mode", "방식은 v2, A, agent(에이전트 주도), B 가운데 하나여야 합니다")
     mode = routes.resolve(mode, routes.KANJI_CARD)
     if not routes.allowed(mode, routes.KANJI_CARD):
-        return error(400, "mode_not_allowed", "단어 에이전트(C)는 어휘와 표현 노트에만 씁니다. 카드 파일은 에이전트(agent)나 B로 넣어야 합니다")
+        return error(400, "mode_not_allowed", "에이전트 주도 · 단어(C)는 어휘와 표현 노트에만 씁니다. 카드 파일은 에이전트 주도(agent)나 B로 넣어야 합니다")
     try:
         lab = experiment.lab_fields(form)
     except experiment.UploadError as exc:

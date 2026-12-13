@@ -188,26 +188,26 @@ describe("넣기 목록", () => {
 
   it("방식은 서버의 이름표로 적고 설명은 마우스를 올리면 보인다. 이름표에 없는 코드는 코드 그대로", () => {
     const modes = new Map([
-      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다" }],
-      ["B", { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다" }],
+      ["v2", { code: "v2", name: "워크플로", about: "코드가 정한 흐름대로 단계마다 프롬프트를 한 번씩 보냅니다. 모델은 도구 없이 답만 냅니다" }],
+      ["B", { code: "B", name: "에이전트 주도 · 카드", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다" }],
     ]);
-    expect(cellText(item({ mode: "B" }), "mode", now, modes)).toBe("카드 에이전트");
+    expect(cellText(item({ mode: "B" }), "mode", now, modes)).toBe("에이전트 주도 · 카드");
     expect(cellText(item({ mode: "C" as ImportItem["mode"] }), "mode", now, modes)).toBe("C");
     expect(cellText(item({ mode: "B" }), "mode", now)).toBe("B");
     const html = render(<ImportTable now={now} narrow={false} onOpen={() => {}} modes={modes} items={[item({ mode: "v2" })]} />);
-    expect(html).toContain('<td class="col-mode" title="코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다">단계별 · 도구 없음</td>');
+    expect(html).toContain('<td class="col-mode" title="코드가 정한 흐름대로 단계마다 프롬프트를 한 번씩 보냅니다. 모델은 도구 없이 답만 냅니다">워크플로</td>');
   });
 
   it("새로 넣기의 방식 단추는 이름표로 적고, 고른 방식의 한 줄 설명을 그 아래에 보인다", () => {
     const modes = new Map([
-      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다" }],
-      ["A", { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" }],
+      ["v2", { code: "v2", name: "워크플로", about: "코드가 정한 흐름대로 단계마다 프롬프트를 한 번씩 보냅니다. 모델은 도구 없이 답만 냅니다" }],
+      ["A", { code: "A", name: "워크플로 + 에이전트", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" }],
     ]);
     const form = { ...pasted("雪"), mode: "A" as const };
     const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} modes={modes} />);
     const buttons = [...html.matchAll(/<button[^>]*class="admin-mode[^"]*"[^>]*>([^<]+)</g)].map((match) => match[1]);
     // 이름표에 없는 코드(여기서는 agent)는 코드 그대로다
-    expect(buttons).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "agent"]);
+    expect(buttons).toEqual(["워크플로", "워크플로 + 에이전트", "agent"]);
     expect(html).toContain('<p class="admin-hint admin-mode-about" id="admin-mode-about">단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다</p>');
     expect(html).toContain('aria-describedby="admin-mode-about"');
   });
@@ -338,10 +338,10 @@ describe("새로 넣기: 입력", () => {
     expect(INITIAL_FORM.open).toBe(false);
     const html = render(<NewImportPanel form={pasted()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} modes={serverModes()} />);
     expect(html).toContain("파일은 .md, .txt만 넣을 수 있습니다.");
-    expect(html).toMatch(/aria-pressed="true"[^>]*>단계별 · 도구 없음</);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>워크플로</);
     // 넣는 사람이 고르는 방식은 셋이다. 화면에는 이름을 쓰고 코드(v2, A, B, C)는 보이지 않는다
     const names = [...html.matchAll(/class="admin-mode(?: [^"]*)?">([^<]+)</g)].map((match) => match[1]);
-    expect(names).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "에이전트"]);
+    expect(names).toEqual(["워크플로", "워크플로 + 에이전트", "에이전트 주도"]);
     expect(html).toContain('lang="ja"');
     expect(html).toMatch(/<button type="button" class="admin-run">실행<\/button>/);
   });
@@ -351,7 +351,7 @@ describe("새로 넣기: 에이전트와 워크플로 직접 고르기", () => {
   const panel = (form: Form, admin = false) => render(<NewImportPanel form={form} dispatch={() => {}}
     onRun={() => {}} onChoose={() => {}} admin={admin} modes={serverModes()} />);
   const AGENT_NOTE = serverModes().get("agent")!.about;
-  const AGENT_WAITING = "에이전트(형식 대기)";
+  const AGENT_WAITING = "에이전트 주도(형식 대기)";
 
   it("에이전트를 고르면 형식이 워크플로를 정한다고 알리고, 어느 형식이든 등록한다", () => {
     const chosen = apply(pasted(), { type: "mode", mode: "agent" });
@@ -370,7 +370,7 @@ describe("새로 넣기: 에이전트와 워크플로 직접 고르기", () => {
     expect(html).toContain(AGENT_WAITING);
     const flows = [...html.matchAll(/class="admin-choice-name">([^<]+)<\/span>.*?class="admin-choice-workflow">([^<]+)</g)]
       .map((match) => [match[1], match[2]]);
-    expect(flows).toEqual([["어휘", "→ 단어 에이전트"], ["표현", "→ 단어 에이전트"], ["한자 카드", "→ 카드 에이전트"]]);
+    expect(flows).toEqual([["어휘", "→ 에이전트 주도 · 단어"], ["표현", "→ 에이전트 주도 · 단어"], ["한자 카드", "→ 에이전트 주도 · 카드"]]);
     // 다른 방식의 물음에는 없다
     // 이름표를 받기 전에는 대기의 이름을 코드로 보이지 않는다
     expect(render(<NewImportPanel form={asked} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />))
@@ -382,8 +382,8 @@ describe("새로 넣기: 에이전트와 워크플로 직접 고르기", () => {
 
   it("워크플로를 직접 고르는 단추(카드 에이전트, 단어 에이전트)는 관리자에게만 보인다", () => {
     const names = (html: string) => [...html.matchAll(/class="admin-mode(?: [^"]*)?">([^<]+)</g)].map((match) => match[1]);
-    expect(names(panel(pasted()))).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "에이전트"]);
-    expect(names(panel(pasted(), true))).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "에이전트", "카드 에이전트", "단어 에이전트"]);
+    expect(names(panel(pasted()))).toEqual(["워크플로", "워크플로 + 에이전트", "에이전트 주도"]);
+    expect(names(panel(pasted(), true))).toEqual(["워크플로", "워크플로 + 에이전트", "에이전트 주도", "에이전트 주도 · 카드", "에이전트 주도 · 단어"]);
     expect(panel(pasted(), true)).toContain("실험용");
   });
 
@@ -394,9 +394,9 @@ describe("새로 넣기: 에이전트와 워크플로 직접 고르기", () => {
     expect(form.unfit).toBe("B");
     expect(canRun(form)).toBe(false);
     const html = panel(form, true);
-    expect(html).toContain(bOnly("카드 에이전트"));
-    expect(html).toMatch(/<button type="button" aria-pressed="true" disabled="" class="admin-mode on blocked">카드 에이전트</);
-    // 다시 고른다. 카드 에이전트는 다시 고를 수 없다
+    expect(html).toContain(bOnly("에이전트 주도 · 카드"));
+    expect(html).toMatch(/<button type="button" aria-pressed="true" disabled="" class="admin-mode on blocked">에이전트 주도 · 카드</);
+    // 다시 고른다. 에이전트 주도 · 카드는 다시 고를 수 없다
     const again = apply(form, { type: "mode", mode: "agent" });
     expect(again.mode).toBe("agent");
     expect(canRun(again)).toBe(true);
@@ -405,13 +405,13 @@ describe("새로 넣기: 에이전트와 워크플로 직접 고르기", () => {
     expect(apply(again, { type: "text", text: "急きょ" }).unfit).toBeNull();
   });
 
-  it("단어 에이전트(C)는 어휘와 표현에만 쓴다. 한자 카드로 판별되면 같은 식으로 막는다", () => {
+  it("에이전트 주도 · 단어(C)는 어휘와 표현에만 쓴다. 한자 카드로 판별되면 같은 식으로 막는다", () => {
     const form = apply(pasted(), { type: "mode", mode: "C" }, { type: "send", key: "k1" },
       { type: "failed", code: "mode_not_allowed", message: "C는 어휘와 표현에만" });
     expect([form.mode, form.unfit, canRun(form)]).toEqual(["C", "C", false]);
     const html = panel(form, true);
-    expect(html).toContain(cOnly("단어 에이전트"));
-    expect(html).toMatch(/class="admin-mode on blocked">단어 에이전트</);
+    expect(html).toContain(cOnly("에이전트 주도 · 단어"));
+    expect(html).toMatch(/class="admin-mode on blocked">에이전트 주도 · 단어</);
     const asked = apply(pasted(), { type: "mode", mode: "C" }, { type: "ask", draft: "d1", probabilities: null });
     expect([willRegister(asked, "vocab"), willRegister(asked, "expression"), willRegister(asked, "kanji_card")])
       .toEqual([true, true, false]);

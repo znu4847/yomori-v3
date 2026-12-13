@@ -576,15 +576,15 @@ def test_events_carry_the_model_response_they_belong_to(session, client, agent):
 def test_modes_have_screen_names_and_lines(client):
     items = {item["code"]: item for item in client.get("/api/modes").json()["items"]}
     assert {code: item["name"] for code, item in items.items()} == {
-        "v2": "단계별 · 도구 없음", "A": "단계별 · 사전 찾기", "B": "카드 에이전트", "C": "단어 에이전트",
-        "agent": "에이전트", "agent_waiting": "에이전트(형식 대기)"}
+        "v2": "워크플로", "A": "워크플로 + 에이전트", "B": "에이전트 주도 · 카드", "C": "에이전트 주도 · 단어",
+        "agent": "에이전트 주도", "agent_waiting": "에이전트 주도(형식 대기)"}
     assert {code: item["about"] for code, item in items.items()} == {
-        "v2": "코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다",
-        "A": "단계는 같고, 모델이 사전과 단어장을 찾아보며 답합니다",
+        "v2": "코드가 정한 흐름대로 단계마다 프롬프트를 한 번씩 보냅니다. 모델은 도구 없이 답만 냅니다",
+        "A": "흐름은 코드가 정하고, 단계마다 에이전트를 부릅니다. 에이전트는 사전과 단어장 도구로 찾아보며 답합니다",
         "B": "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다",
         "C": "단어장에 없는 한자는 한자마다 에이전트가 도구로 조사하고, 단어는 몇 개씩 묶어 에이전트가 검사, 관련어, 예문을 맡습니다. "
              "차례와 도구는 에이전트가 정합니다",
-        "agent": "jev가 가린 형식으로 워크플로가 정해집니다. 한자 카드는 카드 에이전트, 어휘와 표현은 단어 에이전트로 갑니다",
+        "agent": "흐름 없이 에이전트가 노트를 맡아 무엇을 찾고, 무엇을 수정 제안하고, 어떤 도구를 쓸지 스스로 정합니다",
         "agent_waiting": "형식을 고르면 워크플로가 정해집니다",
     }
 
