@@ -19,6 +19,9 @@ class Settings:
     # v3 노트 넣기: 판별기(jev)의 확률이 이 선을 넘어야 그 형식으로 읽는다. 선을 재기 전이라 기본값이 없다.
     # 비어 있으면 늘 사람에게 묻고, "학습 노트가 아님"으로도 거절하지 않는다(명세 "v3 워크플로"의 "형식 판별").
     format_threshold: float | None = None
+    # v3 노트 넣기: 화면에서 넣는 노트(파일, 붙여넣은 글) 하나의 상한(UTF-8 바이트). 넘으면 판별기에 보내기 전에 거절한다.
+    # 실제 노트는 큰 것이 14KB쯤이고 노트 폴더 전체가 200KB쯤이다. 그 둘을 넉넉히 넘는 256KB다
+    note_max_bytes: int = 256 * 1024
 
     @property
     def database_path(self) -> Path:
@@ -46,6 +49,18 @@ def threshold_value(text: str) -> float | None:
     return value
 
 
+def positive(text: str, name: str, default: int) -> int:
+    if not text.strip():
+        return default
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        raise ValueError(f"{name}는 1 이상의 정수다(받은 값: {text!r})")
+    return value
+
+
 def get_settings() -> Settings:
     data_dir = Path(os.environ.get("YOMORI_DATA_DIR", DEFAULT_DATA_DIR)).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -58,4 +73,5 @@ def get_settings() -> Settings:
         token_pause_at=int(os.environ.get("YOMORI_TOKEN_PAUSE_AT", "5000000")),
         provisional_readings=os.environ.get("YOMORI_PROVISIONAL_READINGS", "1") != "0",
         format_threshold=threshold_value(os.environ.get("YOMORI_FORMAT_THRESHOLD", "")),
+        note_max_bytes=positive(os.environ.get("YOMORI_NOTE_MAX_BYTES", ""), "YOMORI_NOTE_MAX_BYTES", 256 * 1024),
     )

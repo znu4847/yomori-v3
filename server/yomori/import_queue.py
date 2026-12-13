@@ -131,40 +131,54 @@ def note_file(run: Run) -> str:
     return f"{UPLOADS}/{FOLDERS[run.format]}/{stem}.md"
 
 
-@dataclass
-class Placed:
-    """노트 폴더에 둔 노트. 넣다가 실패하면 놓기 전으로 되돌린다. 그래야 다음 넣기가 실패한 노트를 읽지 않는다."""
-    before: dict[Path, str | None]
+# 노트의 글은 바이트 그대로 다룬다. 글로 읽으면 줄바꿈(CRLF)이 바뀌어 넣기가 둔 노트를 알아보지 못하고, 되살린 노트도 달라진다.
+# UTF-8이 아닌 바이트도 그대로 되살리도록 surrogateescape로 글에 담는다(실행 기록의 JSON)
 
-    def undo(self) -> None:
-        for path, text in self.before.items():
-            try:
-                if text is None:
-                    path.unlink(missing_ok=True)
-                else:
-                    path.write_text(text, encoding="utf-8")
-            except OSError:
-                log.exception("노트를 되돌리지 못했다: %s", path.name)
+def unbytes(data: bytes) -> str:
+    return data.decode("utf-8", "surrogateescape")
 
 
-def place_note(notes_dir: Path, run: Run) -> Placed:
+def note_bytes(run: Run) -> bytes:
+    return (run.note_text or "").encode("utf-8", "surrogateescape")
+
+
+def place_note(session: Session, notes_dir: Path, run: Run) -> None:
     """노트를 `.uploads/<형식 폴더>/`에 둔다. 같은 이름은 덮어쓰고, 다른 형식 폴더에 있던 같은 이름은 지운다
-    (노트 하나는 한 형식으로만 읽는다)."""
-    target = notes_dir / note_file(run)
-    name = target.name
-    paths = [notes_dir / UPLOADS / folder / name for folder in FOLDERS.values()]
-    before = {path: (path.read_text(encoding="utf-8") if path.is_file() else None) for path in paths}
-    target.parent.mkdir(parents=True, exist_ok=True)
-    placed = Placed(before)
+    (노트 하나는 한 형식으로만 읽는다). 두기 전의 글을 먼저 실행 기록에 남긴다(`note_before`)."""
+    target = note_file(run)
+    name = target.rsplit("/", 1)[1]
+    places = [f"{UPLOADS}/{folder}/{name}" for folder in FOLDERS.values()]
+    run.note_before = {
+        place: (unbytes((notes_dir / place).read_bytes()) if (notes_dir / place).is_file() else None)
+        for place in places
+    }
+    session.commit()
     try:
-        for path in paths:
-            if path != target:
-                path.unlink(missing_ok=True)
-        target.write_text(run.note_text or "", encoding="utf-8")
+        (notes_dir / target).parent.mkdir(parents=True, exist_ok=True)
+        for place in places:
+            if place != target:
+                (notes_dir / place).unlink(missing_ok=True)
+        (notes_dir / target).write_bytes(note_bytes(run))
     except OSError:
-        placed.undo()
+        put_back(notes_dir, run)
         raise
-    return placed
+
+
+def put_back(notes_dir: Path, run: Run) -> None:
+    """노트 폴더를 그 넣기가 노트를 두기 전으로 되돌린다. 그래야 다음 넣기가 실패한 노트를 읽지 않는다.
+
+    없던 자리는 그 넣기의 글이 그대로 있을 때만 지운다(그 사이에 다른 것이 바뀌었으면 둔다). 기록이 없으면 손대지 않는다.
+    """
+    for place, text in (run.note_before or {}).items():
+        path = notes_dir / place
+        try:
+            if text is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(text.encode("utf-8", "surrogateescape"))
+            elif path.is_file() and path.read_bytes() == note_bytes(run):
+                path.unlink()
+        except (OSError, ValueError):
+            log.exception("노트를 되돌리지 못했다: %s", path.name)
 
 
 def start_next(session: Session, settings: Settings | None = None) -> Run | None:
@@ -191,21 +205,28 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
         if claimed != 1:
             return None
         settings = settings or get_settings()
-        placed: Placed | None = None
         try:
             if not settings.notes_dir.is_dir():
                 raise RuntimeError(f"노트 폴더가 없다: {settings.notes_dir}")
-            placed = place_note(settings.notes_dir, run)
+            place_note(session, settings.notes_dir, run)
             run_import(session, settings, run=run)
         except Exception as exc:
             log.warning("넣기 #%s를 넣다가 오류가 났다: %s", run.id, exc)
-            if placed is not None:
-                placed.undo()
             session.rollback()
             run = session.get(Run, run.id)
+            put_back(settings.notes_dir, run)
+            run.note_before = None
             if run.report is None or not run.report.get("error"):
                 run.report = {"error": str(exc) or type(exc).__name__}
             session.commit()
+            return run
+        # 넣기를 마쳤다. 되돌릴 기록을 비운다. 비우지 못해도 넣은 노트를 되돌리지 않는다(recover는 결과가 있는 넣기를 보지 않는다)
+        try:
+            run.note_before = None
+            session.commit()
+        except Exception:
+            log.exception("넣기 #%s의 되돌릴 기록을 비우지 못했다", run.id)
+            session.rollback()
         return run
     finally:
         import_lock.release()
@@ -215,19 +236,13 @@ def recover(session: Session, settings: Settings | None = None) -> None:
     """서버가 뜰 때 한 번. 줄에서 시작했지만 넣기를 마치지 못한(실행 기록에 결과가 없는) 넣기를 오류로 둔다.
 
     같은 서버 안에서 넣기는 잠금을 쥐고 하므로, 뜰 때 결과가 없는 것은 앞의 서버가 넣다가 멈춘 것이다.
-    그 넣기가 노트 폴더에 둔 노트는 지운다(다음 넣기가 읽지 않게). 그 사이에 바뀐 파일이면 두고, 덮어쓴 앞의 노트는 되살리지 못한다.
+    그 넣기가 노트를 두기 전의 글(`note_before`)로 노트 폴더를 되돌린다. 앞 넣기의 같은 이름의 노트도 되살아난다.
     """
     settings = settings or get_settings()
     for run in session.scalars(select(Run).where(Run.queue == "started", Run.report.is_(None))):
         run.report = {"error": INTERRUPTED}
-        if run.format is None:
-            continue
-        path = settings.notes_dir / note_file(run)
-        try:
-            if path.is_file() and path.read_text(encoding="utf-8") == (run.note_text or ""):
-                path.unlink()
-        except OSError:
-            log.exception("넣다가 멈춘 노트를 지우지 못했다: %s", path.name)
+        put_back(settings.notes_dir, run)
+        run.note_before = None
     session.commit()
 
 

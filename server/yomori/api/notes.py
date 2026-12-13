@@ -3,7 +3,11 @@
 오류의 모양은 다른 API와 같다(`error`). 넣기의 작업 목록과 작업별 기록은 다른 곳의 몫이다.
 """
 
+import asyncio
+import json
+import time
 import unicodedata
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Annotated, Any
 
@@ -12,6 +16,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException
 
 from yomori import import_queue, note_format, values
 from yomori.api.imports import error
@@ -70,12 +75,102 @@ def queued(session: Session, run: Run, status: int = 201) -> JSONResponse:
     return JSONResponse(body, status_code=status)
 
 
+# 폼에서 노트 말고 드는 것(경계, 칸의 머리, 방식, 요청 키)의 몫
+FORM_OVERHEAD = 64 * 1024
+
+
+BOM = b"\xef\xbb\xbf"
+
+
+def too_large(limit: int) -> Refused:
+    size = f"{limit // 1024}KB" if limit >= 1024 else f"{limit}바이트"
+    return Refused(413, "too_large", f"노트가 너무 크다. {size}까지 받는다")
+
+
+def note_size(text: str) -> int:
+    """노트의 크기. UTF-8 바이트이고 줄바꿈은 LF로 센다. 붙여넣은 글은 폼이 줄바꿈을 CRLF로 바꿔 보내므로,
+    파일과 붙여넣은 글이 같은 노트에서 같은 크기가 되게 한다."""
+    return len(text.replace("\r\n", "\n").encode("utf-8"))
+
+
+async def read_upload(upload: UploadFile, limit: int) -> bytes:
+    """상한을 넘는지 볼 만큼만 읽는다(앞의 BOM은 세지 않는다). 큰 파일을 통째로 메모리에 올리지 않는다.
+    줄바꿈의 몫까지 넉넉히 읽은 뒤 `note_size`로 잰다."""
+    data = await upload.read(2 * limit + len(BOM) + 1)
+    text = data.removeprefix(BOM)
+    if len(text) > 2 * limit or note_size(text.decode("utf-8", "replace")) > limit:
+        raise too_large(limit)
+    return data
+
+
+# 요청 키: 화면이 "실행" 한 번에 하나 만들어 보내는 글(선택). 응답이 끊겨 같은 키로 다시 보내면 새로 만들지 않고
+# 처음 것(줄에 선 넣기나 묻기의 초안)을 준다. 서버의 메모리에 초안과 같은 시간 둔다
+KEY_LENGTH = 100
+
+
+@dataclass
+class Answered:
+    created: float = field(default_factory=time.monotonic)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    run_id: int | None = None
+    ask: dict[str, Any] | None = None
+
+
+answered: dict[str, Answered] = {}
+
+
+def answer_for(key: str) -> Answered:
+    now = time.monotonic()
+    for old in [old for old, entry in answered.items() if now - entry.created > import_queue.DRAFT_SECONDS]:
+        del answered[old]
+    return answered.setdefault(key, Answered())
+
+
 @router.post("/note", response_model=None)
 async def put_note(request: Request, session: Annotated[Session, Depends(get_session)]) -> JSONResponse:
+    limit = get_settings().note_max_bytes
+    # 폼의 칸이 가질 수 있는 바이트. 노트의 크기(`note_size`)는 읽은 뒤에 잰다. 그 앞에서는 넉넉히 받는다:
+    # multipart는 줄바꿈이 CRLF가 되어 2배까지, URL로 적은 폼(application/x-www-form-urlencoded)은 한 바이트가 `%E8`처럼
+    # 3바이트, 줄바꿈은 `%0D%0A` 6바이트까지 는다
+    multipart = request.headers.get("content-type", "").startswith("multipart/form-data")
+    room = (2 * limit if multipart else 6 * limit) + FORM_OVERHEAD
+    # 본문이 그보다 크게 온다고 알리면 폼을 읽기 전에 거절한다
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > room:
+        return too_large(limit).response
     try:
-        form = await request.form()
+        # 칸의 한도(Starlette의 기본 1MB)가 이 상한보다 먼저 걸려 틀린 까닭이 나가지 않게, 상한에 맞춘다
+        form = await request.form(max_part_size=room, max_fields=10, max_files=2)
+    except HTTPException as exc:
+        # 길이를 알리지 않고 보낸 본문의 칸이 넘친 것. Starlette는 앱 안에서 이것을 400으로 바꿔 던진다
+        if "maximum size" in str(exc.detail):
+            return too_large(limit).response
+        return error(400, "bad_file", "파일이나 글을 받지 못했다")
     except Exception:
         return error(400, "bad_file", "파일이나 글을 받지 못했다")
+    key = form.get("request_key")
+    if key is None or key == "":
+        return await take_note(request, session, form, limit)
+    if not isinstance(key, str) or len(key) > KEY_LENGTH:
+        return error(400, "bad_key", f"request_key는 {KEY_LENGTH}자 안쪽의 글이다")
+    entry = answer_for(key)
+    async with entry.lock:
+        if entry.run_id is not None and (run := session.get(Run, entry.run_id)) is not None:
+            return queued(session, run, 200)
+        if entry.ask is not None and (draft := import_queue.drafts.get(entry.ask["draft"])) is not None:
+            # 그 사이에 형식을 골라 넣기가 생겼으면 그 넣기를 준다
+            if draft.run_id is not None and (run := session.get(Run, draft.run_id)) is not None:
+                return queued(session, run, 200)
+            return JSONResponse(entry.ask)
+        response = await take_note(request, session, form, limit)
+        if response.status_code == 201:
+            entry.run_id = json.loads(response.body)["id"]
+        elif response.status_code == 200:
+            entry.ask = json.loads(response.body)
+        return response
+
+
+async def take_note(request: Request, session: Session, form: Any, limit: int) -> JSONResponse:
     mode = form.get("mode") or "v2"
     if mode not in values.AGENT_MODES:
         return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
@@ -88,11 +183,13 @@ async def put_note(request: Request, session: Annotated[Session, Depends(get_ses
         if has_file:
             note, source = file_name(upload.filename), "file"
             try:
-                text = (await upload.read()).decode("utf-8-sig")
+                text = (await read_upload(upload, limit)).decode("utf-8-sig")
             except UnicodeDecodeError:
                 raise Refused(400, "bad_file", "UTF-8로 읽지 못했다") from None
         elif has_text:
             note, source, text = import_queue.PASTE_NOTE, "paste", pasted
+            if note_size(text) > limit:
+                raise too_large(limit)
         else:
             raise Refused(400, "empty", "파일을 고르거나 글을 붙여넣는다")
         if not text.strip():
