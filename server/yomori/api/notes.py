@@ -44,17 +44,11 @@ def file_name(filename: str) -> str:
     return stem + suffix
 
 
-def check_mode(format: str, mode: str) -> None:
-    # 방식 B(카드 한 장에 에이전트 하나)는 한자 카드에만 쓴다. 다른 형식이면 조용히 바꾸지 않고 거절한다
-    if mode == "B" and format != "kanji_card":
-        raise Refused(400, "mode_not_allowed", "방식 B는 한자 카드에만 쓴다. v2나 A로 넣는다")
-
-
 def enqueue(
     request: Request, session: Session, *, text: str, note: str, source: str, format: str, mode: str,
     probabilities: dict[str, float] | None, decided_by: str,
 ) -> Run:
-    check_mode(format, mode)
+    # 방식 B는 형식을 가리지 않는다(2026-12-14). 한자 카드는 `card_agent`, 어휘와 표현 노트는 `word_agent`가 맡는다
     stored = f"{import_queue.PASTE_NOTE}.md" if source == "paste" else note
     reading = note_format.read_as(format, stored, text)
     # 읽은 항목은 한자 없는 항목을 빼기 전의 수로 본다. 다 빠지는 노트는 거절하지 않고 넣기를 만든다.

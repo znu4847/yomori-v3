@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from helpers import BACKEND_OPTIONS
+from helpers import BACKEND_OPTIONS, end_kanji_agents
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from yomori import import_queue, note_format
 from yomori.api.imports import import_lock
@@ -239,17 +239,19 @@ def test_text_and_mode_are_checked(session, client, judged):
     assert runs(session) == []
 
 
-def test_mode_b_is_only_for_kanji_cards(session, client, judged, decided):
+def test_mode_b_takes_every_format(session, client, judged, decided):
+    # 방식 B는 한자 카드만이 아니라 어휘와 표현 노트에도 쓴다(2026-12-14). 서버는 형식을 보고 거절하지 않는다
     judged.answer = probs(vocab=0.95)
     response = client.post("/api/imports/note", data={"text": VOCAB, "mode": "B"})
-    assert response.status_code == 400 and response.json()["code"] == "mode_not_allowed"
+    assert response.status_code == 201 and response.json()["format"] == "vocab"
     judged.answer = None
     draft = client.post("/api/imports/note", data={"text": EXPRESSION, "mode": "B"}).json()["draft"]
-    assert choose(client, draft, "expression").json()["code"] == "mode_not_allowed"
-    assert choose(client, draft, "expression", mode="A").status_code == 201
+    assert choose(client, draft, "expression").status_code == 201
     judged.answer = probs(kanji_card=0.95)
     assert put_file(client, "0001.md", CARD, mode="B").status_code == 201
-    assert [run.mode for run in runs(session)] == ["A", "B"]
+    assert [(run.mode, run.format) for run in runs(session)] == [
+        ("B", "vocab"), ("B", "expression"), ("B", "kanji_card"),
+    ]
 
 
 # 줄
@@ -468,7 +470,12 @@ def test_mode_b_card_agent_counts_in_check_relate_and_example(session, client, j
     agents = session.scalar(select(func.count()).select_from(Task).where(Task.run_id == run.id, Task.kind == "card_agent"))
     assert agents == 1
     steps = {step["key"]: step for step in client.get(f"/api/imports/{run_id}/workflow").json()["steps"]}
-    assert steps["check"]["state"] == "current"
+    # 説의 한자 에이전트가 먼저 돈다. 그동안은 한자 정보가 지금의 단계이고 검사는 아직 할 일이다
+    assert (steps["provisional"]["state"], steps["provisional"]["total"]) == ("current", 1)
+    assert steps["check"]["state"] == "todo"
+    end_kanji_agents(session)
+    steps = {step["key"]: step for step in client.get(f"/api/imports/{run_id}/workflow").json()["steps"]}
+    assert (steps["provisional"]["state"], steps["check"]["state"]) == ("done", "current")
     assert (steps["relate"]["total"], steps["example"]["total"]) == (1, 1)
     assert steps["relate"]["state"] == steps["example"]["state"] == "todo"
 

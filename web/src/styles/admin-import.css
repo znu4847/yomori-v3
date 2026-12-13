@@ -554,19 +554,11 @@
   color: var(--paper);
 }
 
-.admin-page .admin-mode:disabled:not(.blocked) {
+.admin-page .admin-mode:disabled {
   opacity: 1;
   border-color: var(--admin-disabled-bg);
   background: var(--admin-disabled-bg);
   color: var(--admin-inactive);
-}
-
-/* B를 고른 채로 쓸 수 없게 됐다. 조용히 바꾸지 않고 빨간 테두리로 다시 고르게 한다 */
-.admin-page .admin-mode.blocked {
-  opacity: 1;
-  border-color: var(--admin-status-error-fg);
-  background: var(--admin-error-bg);
-  color: var(--admin-status-error-fg);
 }
 
 .admin-run {

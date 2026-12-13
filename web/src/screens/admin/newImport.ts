@@ -8,7 +8,6 @@ export const FORMATS: NoteFormat[] = ["vocab", "expression", "kanji_card"];
 export const FILE_HINT = "파일은 .md, .txt만 가능해요.";
 // 명세 "v3 워크플로" 1. 읽기: 표기에 한자가 없는 단어와 표현은 넣지 않는다. 넣기 전에 미리 알린다
 export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있어요.";
-export const B_ONLY = "B는 한자 카드에만 쓸 수 있어요.";
 export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있어요.";
 export const DRAFT_GONE = "형식을 묻던 초안이 지났어요. 다시 실행해 주세요.";
 
@@ -99,9 +98,8 @@ export type Form = {
   // 파일을 읽어 보는 중이면 checking
   checking: boolean;
   fileProblem: string | null;
+  // 방식은 형식을 가리지 않는다. B도 한자 카드, 어휘, 표현에 모두 쓴다(2026-12-14)
   mode: ImportMode;
-  // 판별이 한자 카드가 아니어서 B를 쓸 수 없다. 넣을 글이 바뀌면 풀린다
-  noB: boolean;
   phase: Phase;
   // 이 실행의 요청 키. 답을 받지 못한 실패 뒤에만 남아 다시 실행에 쓰이고, 답을 받거나 넣을 것·방식이 바뀌면 지운다
   requestKey: string | null;
@@ -109,7 +107,7 @@ export type Form = {
 
 export const INITIAL_FORM: Form = {
   open: false, path: "paste", text: "", file: null, checking: false, fileProblem: null,
-  mode: "v2", noB: false, phase: { kind: "idle" }, requestKey: null,
+  mode: "v2", phase: { kind: "idle" }, requestKey: null,
 };
 
 export type FormAction =
@@ -123,8 +121,7 @@ export type FormAction =
   | { type: "queued" }
   | { type: "ask"; draft: string; probabilities: Probabilities | null }
   | { type: "choose"; format: NoteFormat }
-  // noB: B로는 그 형식을 넣을 수 없다고 서버가 답했다(mode_not_allowed). 물음은 그대로 두고 방식을 다시 고르게 한다
-  | { type: "chooseFailed"; message: string; noB?: boolean }
+  | { type: "chooseFailed"; message: string }
   | { type: "reject"; code: Rejection; message: string }
   // 형식을 묻던 초안이 서버에서 지났다(404). 물음을 닫고 입력은 남긴 채 다시 실행하게 한다
   | { type: "draftGone" }
@@ -134,7 +131,7 @@ export type FormAction =
 const IDLE: Phase = { kind: "idle" };
 
 // 넣을 글이 바뀌면 앞의 판별은 버린다
-const fresh = (form: Form): Form => ({ ...form, noB: false, phase: IDLE, requestKey: null });
+const fresh = (form: Form): Form => ({ ...form, phase: IDLE, requestKey: null });
 
 export function formReducer(form: Form, action: FormAction): Form {
   switch (action.type) {
@@ -152,35 +149,29 @@ export function formReducer(form: Form, action: FormAction): Form {
     case "fileChecked":
       return action.file === form.file ? { ...form, checking: false, fileProblem: action.problem } : form;
     case "mode":
-      // 보내는 동안에는 바꾸지 못한다(바꾸면 요청 키가 지워져 다시 실행이 같은 넣기를 또 만든다).
-      // B를 쓸 수 없으면 B는 고르지 못한다
-      if (inputLocked(form) || (action.mode === "B" && form.noB)) return form;
+      // 보내는 동안에는 바꾸지 못한다(바꾸면 요청 키가 지워져 다시 실행이 같은 넣기를 또 만든다)
+      if (inputLocked(form)) return form;
       return form.mode === action.mode ? form : { ...form, mode: action.mode, requestKey: null };
     case "send":
       return { ...form, phase: { kind: "sending" }, requestKey: action.key };
     case "queued":
       // 줄에 들어갔다. 같은 글을 두 번 넣지 않게 입력을 비운다
-      return { ...form, text: "", file: null, checking: false, fileProblem: null, noB: false, phase: IDLE, requestKey: null };
+      return { ...form, text: "", file: null, checking: false, fileProblem: null, phase: IDLE, requestKey: null };
     case "ask":
       return { ...form, requestKey: null, phase: { kind: "ask", draft: action.draft, probabilities: action.probabilities, choosing: null, error: null } };
     case "choose": {
       const phase = form.phase;
       if (phase.kind !== "ask" || phase.choosing !== null) return form;
-      // B를 골랐는데 한자 카드가 아니면 방식을 바꾸지 않고 다시 고르게 한다
-      if (form.mode === "B" && action.format !== "kanji_card") return { ...form, noB: true };
       return { ...form, phase: { ...phase, choosing: action.format, error: null } };
     }
     case "chooseFailed":
       if (form.phase.kind !== "ask") return form;
-      return action.noB
-        ? { ...form, noB: true, phase: { ...form.phase, choosing: null, error: null } }
-        : { ...form, phase: { ...form.phase, choosing: null, error: action.message } };
+      return { ...form, phase: { ...form.phase, choosing: null, error: action.message } };
     case "reject":
       return { ...form, requestKey: null, phase: { kind: "reject", code: action.code, message: action.message } };
     case "draftGone":
       return form.phase.kind === "ask" ? { ...form, phase: { kind: "error", message: DRAFT_GONE } } : form;
     case "failed":
-      if (action.code === "mode_not_allowed") return { ...form, noB: true, phase: IDLE, requestKey: null };
       return { ...form, phase: { kind: "error", message: action.message }, requestKey: action.retry ? form.requestKey : null };
   }
 }
@@ -192,21 +183,18 @@ export function noteInput(form: Form): NoteInput | null {
   return { kind: "file", file: form.file };
 }
 
-export const modeBlocked = (form: Form) => form.mode === "B" && form.noB;
-
 // 보내거나 형식을 등록하는 동안에는 넣을 것과 방식을 바꾸지 못한다. 바꾸면 앞의 답이 새 입력에 붙는다
 export function inputLocked(form: Form): boolean {
   return form.phase.kind === "sending" || (form.phase.kind === "ask" && form.phase.choosing !== null);
 }
 
 export function canRun(form: Form): boolean {
-  return noteInput(form) !== null && !modeBlocked(form)
-    && form.phase.kind !== "sending" && form.phase.kind !== "ask";
+  return noteInput(form) !== null && form.phase.kind !== "sending" && form.phase.kind !== "ask";
 }
 
-// 형식 단추를 누르면 서버에 보내는가. 등록 중이거나 B 제한에 걸리면 보내지 않는다
-export function willRegister(form: Form, format: NoteFormat): boolean {
-  return form.phase.kind === "ask" && form.phase.choosing === null && !(form.mode === "B" && format !== "kanji_card");
+// 형식 단추를 누르면 서버에 보내는가. 등록 중이면 보내지 않는다
+export function willRegister(form: Form): boolean {
+  return form.phase.kind === "ask" && form.phase.choosing === null;
 }
 
 export type Rejection = "not_study_note" | "no_items";

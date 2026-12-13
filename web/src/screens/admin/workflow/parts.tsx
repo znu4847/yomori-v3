@@ -10,7 +10,8 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`wf-badge wf-tone-${tone}`}><span className="wf-badge-dot" aria-hidden="true" />{children}</span>;
 }
 
-// 작업의 대상. 방식 B의 card_agent는 한자 한 자이고, 그 밖의 작업은 "積雪 외 5" 같은 글이라 상자를 글 폭으로 늘린다
+// 작업의 대상. 방식 B의 card_agent와 kanji_agent는 한자 한 자이고, word_agent와 그 밖의 작업은 "積雪 外 5" 같은 글이라
+// 상자를 글 폭으로 늘린다
 export function isOneChar(text: string | null) {
   return text === null || Array.from(text).length <= 1;
 }

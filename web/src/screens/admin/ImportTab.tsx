@@ -13,7 +13,7 @@ import {
 } from "./importList";
 import type { ColumnKey } from "./importList";
 import {
-  B_ONLY, canRun, FILE_HINT, fileProblem, KANJI_ONLY, FORMATS, inputLocked, isRejection, MODES, modeBlocked, newRequestKey, noteInput, pasteProblem, unanswered,
+  canRun, FILE_HINT, fileProblem, KANJI_ONLY, FORMATS, inputLocked, isRejection, MODES, newRequestKey, noteInput, pasteProblem, unanswered,
   probabilityText, REJECT_TAGS,
   willRegister,
 } from "./newImport";
@@ -119,12 +119,10 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
       <span className="admin-mode-label" id="admin-mode-label">방식</span>
       <div className="admin-modes" role="group" aria-labelledby="admin-mode-label">
         {MODES.map((mode) => <button key={mode} type="button" aria-pressed={form.mode === mode}
-          disabled={locked || (mode === "B" && form.noB)}
-          className={"admin-mode" + (form.mode === mode ? " on" : "") + (mode === "B" && modeBlocked(form) ? " blocked" : "")}
+          disabled={locked}
+          className={"admin-mode" + (form.mode === mode ? " on" : "")}
           onClick={() => dispatch({ type: "mode", mode })}>{mode}</button>)}
       </div>
-      {form.noB && <span className={"admin-hint" + (modeBlocked(form) ? " admin-error-text" : "")}
-        role={modeBlocked(form) ? "alert" : undefined}>{B_ONLY}</span>}
       {phase.kind !== "ask" && <button type="button" disabled={!canRun(form)} onClick={onRun}
         className={"admin-run" + (again ? " again" : "")}>
         {phase.kind === "sending" ? "보내는 중" : again ? "다시 실행" : "실행"}</button>}
@@ -173,7 +171,7 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
     const form = current();
     if (busy || form.phase.kind !== "ask") return;
     dispatch({ type: "choose", format });
-    if (!willRegister(form, format)) return;
+    if (!willRegister(form)) return;
     busy = true;
     try {
       const result = await chooseFormat(form.phase.draft, format, form.mode);
@@ -181,7 +179,7 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
       await queued(result.id);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && error.code === "not_found") dispatch({ type: "draftGone" });
-      else dispatch({ type: "chooseFailed", message: messageOf(error), noB: error instanceof ApiError && error.code === "mode_not_allowed" });
+      else dispatch({ type: "chooseFailed", message: messageOf(error) });
     } finally {
       busy = false;
     }

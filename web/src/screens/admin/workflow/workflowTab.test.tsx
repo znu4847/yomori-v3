@@ -405,6 +405,27 @@ describe("서버의 상태", () => {
     expect($(".wf-task .wf-kanji")?.className).toContain("is-text");
     expect($(".wf-tasks-group")).toBeNull();
   });
+
+  it("방식 B의 단어 노트: 한자 에이전트는 한자 한 글자, 단어 에이전트는 묶음의 첫 단어 外 n으로 한 줄씩 보인다", async () => {
+    const words = new FakeServer("running");
+    const [first, second, third] = words.tasks;
+    words.tasks = [
+      { ...first, kind: "kanji_agent", target: "乾" },
+      { ...second, kind: "kanji_agent", target: "停" },
+      { ...third, kind: "word_agent", target: "快晴 外 4" },
+    ];
+    await mount(words);
+    const rows = [...document.querySelectorAll(".wf-task")];
+    expect(rows.map((row) => row.querySelector(".wf-task-kind")?.textContent)).toEqual(["kanji_agent", "kanji_agent", "word_agent"]);
+    expect(rows.map((row) => row.querySelector(".wf-kanji")?.textContent)).toEqual(["乾", "停", "快晴 外 4"]);
+    // 한자 한 글자는 한자 상자, 묶음의 이름은 글 폭의 상자다
+    expect(rows.map((row) => row.querySelector(".wf-kanji")?.className.includes("is-text"))).toEqual([false, false, true]);
+    // 종류가 섞인 목록에는 머리의 묶음 이름을 적지 않는다
+    expect($(".wf-tasks-group")).toBeNull();
+    words.tasks = words.tasks.slice(0, 2);
+    await mount(words);
+    expect($(".wf-tasks-group")?.textContent).toBe("한자별");
+  });
 });
 
 describe("완료 로그", () => {

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select
 
+from helpers import end_kanji_agents
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from yomori.agent import queue
 from yomori.agent.kinds import HANDLERS, OutputError
@@ -77,6 +78,7 @@ def test_card_agent_output_shape_checked(session, notes):
             check(task, bad)
 
     settings = get_settings()
+    end_kanji_agents(session)
     claimed = queue.claim(session, settings, NOW, ["card_agent"])
     assert claimed["task"]["id"] == task.id
     outcome = queue.result(session, task.id, {"summary": "끝", "words_checked": "3"}, 10, NOW)
@@ -94,11 +96,17 @@ def test_mode_b_followup_has_no_relate(session, notes):
     write(notes, "0002.md", AN)
     run = run_import(session, get_settings(), mode="B")
     kinds = {task.kind for task in session.scalars(select(Task).where(Task.run_id == run.id))}
-    assert {"card_agent", "kanji_meaning"} <= kinds and "relate" not in kinds
+    # 뜻이 빈 한자(説, 内)는 B에서 `kanji_meaning`이 아니라 한자마다 `kanji_agent`가 맡는다.
+    assert {"card_agent", "kanji_agent"} <= kinds and kinds.isdisjoint({"relate", "kanji_meaning"})
+    # 뒤의 파이프라인이 에이전트를 기다리는지 보려고 같은 넣기에 다른 종류의 작업을 하나 둔다.
+    session.add(Task(kind="kanji_meaning", input={"kanji": []}, target={"kanji": []}, origin="넣기", run=run, mode="B"))
+    session.commit()
 
-    # 카드의 에이전트가 모두 끝나야 뒤의 파이프라인이 돈다.
+    # 한자 에이전트가 먼저 돌고, 카드의 에이전트가 모두 끝나야 뒤의 파이프라인이 돈다.
     settings = get_settings()
     assert queue.claim(session, settings, NOW, ["kanji_meaning"])["task"] is None
+    assert queue.claim(session, settings, NOW, ["card_agent"])["task"] is None
+    end_kanji_agents(session)
     first = queue.claim(session, settings, NOW)["task"]
     assert first["kind"] == "card_agent"
     assert queue.result(session, first["id"], {"summary": "끝", "words_checked": 2}, 10, NOW).status == 200

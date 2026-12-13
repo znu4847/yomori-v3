@@ -43,14 +43,15 @@ INTERRUPTED = "넣는 도중 서버가 멈췄다"
 # 단계. 명세 "v3 워크플로": 형식과 상관없이 읽기 → 검사 → 합치기 → 한자 정보 → 관련어 → 예문.
 # "한자 정보"는 예전의 "임시 한자"다(2026-12-13 이름만 바꿨다). 키 `provisional`은 관리 화면과 맞춰 그대로 둔다.
 # 읽기는 작업이 없다(서버가 노트를 읽어 단어장에 넣는다). 나머지는 그 넣기의 작업을 종류로 나눠 센다.
-# 방식 B의 `card_agent`는 카드 한 장의 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에 모두 넣어 센다.
+# 방식 B의 `card_agent`(카드 한 장)와 `word_agent`(단어 한 묶음)는 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에
+# 모두 넣어 센다. B의 한자 정보는 한자마다 `kanji_agent` 하나가 맡는다.
 STEPS = (
     ("read", "읽기", ()),
-    ("check", "검사", ("check_words", "reading_type", "card_agent")),
+    ("check", "검사", ("check_words", "reading_type", "card_agent", "word_agent")),
     ("merge", "합치기", ("merge_glosses",)),
-    ("provisional", "한자 정보", ("kanji_meaning", "kanji_readings")),
-    ("relate", "관련어", ("relate", "recheck_relations", "card_agent")),
-    ("example", "예문", ("example", "card_agent")),
+    ("provisional", "한자 정보", ("kanji_meaning", "kanji_readings", "kanji_agent")),
+    ("relate", "관련어", ("relate", "recheck_relations", "card_agent", "word_agent")),
+    ("example", "예문", ("example", "card_agent", "word_agent")),
 )
 
 
@@ -372,7 +373,10 @@ def steps(session: Session, run: Run, state: str) -> list[dict[str, Any]]:
         return [row(key, label, reading if key == "read" else "todo") for key, label, _ in STEPS]
     counts = task_counts(session, run)
     result = [row("read", "읽기", "done")]
+    # 방식 B는 한자 에이전트가 먼저 돈다(`agent/queue.py`). 그것이 남은 동안은 "한자 정보"가 지금의 단계이고,
+    # 단어를 보는 에이전트가 기다리는 검사는 아직 할 일이다.
     current_found = False
+    kanji_first = counts.get("kanji_agent", (0, 0, 0))[2] > 0
     for key, label, kinds in STEPS[1:]:
         total = sum(counts.get(kind, (0, 0, 0))[0] for kind in kinds)
         done = sum(counts.get(kind, (0, 0, 0))[1] for kind in kinds)
@@ -381,7 +385,7 @@ def steps(session: Session, run: Run, state: str) -> list[dict[str, Any]]:
             step_state = "none"
         elif not active:
             step_state = "done"
-        elif not current_found:
+        elif not current_found and (not kanji_first or key == "provisional"):
             step_state, current_found = "current", True
         else:
             step_state = "todo"

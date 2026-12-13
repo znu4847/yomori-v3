@@ -87,6 +87,8 @@ def _filled_by(readings) -> str | None:
 
 # 한자의 뜻과 음훈을 채우는 작업. 화면은 이것이 대기나 진행 중일 때만 그 칸에 "처리 중"을 보인다.
 KANJI_INFO_TASKS = {"meaning": "kanji_meaning", "readings": "kanji_readings"}
+# v3 방식 B의 한자 에이전트는 한 작업이 둘을 다 채운다. 무엇을 채우는지는 입력의 `fill`에 있다.
+KANJI_AGENT_FILL = {"meaning": "뜻", "readings": "음훈"}
 
 
 def _kanji_processing(session: Session, char: str) -> dict[str, bool]:
@@ -96,9 +98,18 @@ def _kanji_processing(session: Session, char: str) -> dict[str, bool]:
     """
     kinds = [kind for key, kind in KANJI_INFO_TASKS.items() if key != "readings" or get_settings().provisional_readings]
     rows = session.execute(
-        select(Task.kind, Task.target).where(Task.kind.in_(kinds), Task.status.in_(("대기", "진행 중")))
+        select(Task.kind, Task.target, Task.input)
+        .where(Task.kind.in_([*kinds, "kanji_agent"]), Task.status.in_(("대기", "진행 중")))
     ).all()
-    busy = {kind for kind, target in rows if char in (target or {}).get("kanji", ())}
+    busy: set[str] = set()
+    for kind, target, given in rows:
+        if char not in (target or {}).get("kanji", ()):
+            continue
+        if kind == "kanji_agent":
+            fill = (given or {}).get("fill", ())
+            busy.update(KANJI_INFO_TASKS[key] for key, name in KANJI_AGENT_FILL.items() if name in fill)
+        else:
+            busy.add(kind)
     return {key: kind in busy for key, kind in KANJI_INFO_TASKS.items()}
 
 

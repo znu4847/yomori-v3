@@ -259,5 +259,5 @@ HANDLERS: dict[str, Handler] = {
 
 # 자기 파일에 있는 종류. 불러오면 HANDLERS에 스스로 등록한다. 위의 것을 쓰므로 맨 아래에서 불러온다.
 from yomori.agent import (  # noqa: E402, F401
-    card_agent, example, kanji_readings, recheck,
+    card_agent, example, kanji_agent, kanji_readings, recheck, word_agent,
 )

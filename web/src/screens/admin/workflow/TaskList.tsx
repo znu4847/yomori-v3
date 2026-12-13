@@ -8,6 +8,9 @@ function minutes(task: WorkflowTask) {
   return task.elapsed_s === null ? `${DASH}분` : duration(task.elapsed_s);
 }
 
+// 방식 B의 에이전트는 작업 하나가 카드 한 장, 한자 한 자, 단어 한 묶음이다. 목록이 한 종류뿐이면 머리에 적는다
+export const TASK_GROUPS: Record<string, string> = { card_agent: "카드별", kanji_agent: "한자별", word_agent: "묶음별" };
+
 function commonKind(tasks: WorkflowTask[]) {
   const kinds = new Set(tasks.map((task) => task.kind));
   return kinds.size === 1 ? [...kinds][0] : null;
@@ -42,7 +45,7 @@ export function TaskList({ tasks, selected, loading, onPick }: {
   return <section className="wf-panel wf-tasks" aria-label="작업 목록">
     <header className="wf-tasks-head">
       <h3>작업 목록 <span className="wf-count">{finishedCount(tasks)}/{tasks.length}</span></h3>
-      {kind === "card_agent" && <span className="wf-tasks-group">카드별</span>}
+      {kind !== null && TASK_GROUPS[kind] && <span className="wf-tasks-group">{TASK_GROUPS[kind]}</span>}
     </header>
     <ul className="wf-task-list" ref={list}>
       {loading && <li className="wf-empty">불러오는 중</li>}

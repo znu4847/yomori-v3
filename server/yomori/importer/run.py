@@ -60,7 +60,8 @@ def save_notes(session: Session, run: Run, notes: Notes, connection: Connection)
             session, run, imported_words, changed_words, unknown, reading_changed, kanji, readings,
             dictionary, report, blank,
         )
-    # v3 방식 B의 넣기는 관련어와 예문을 카드의 에이전트(`card_agent`)가 쓴다. 뒤따르는 파이프라인은 올리지 않는다.
+    # v3 방식 B의 넣기는 관련어와 예문을 에이전트(카드는 `card_agent`, 어휘와 표현 노트는 `word_agent`)가 쓴다.
+    # 뒤따르는 파이프라인은 올리지 않는다.
     if run.mode == "B":
         # 앞의 넣기가 올려 둔 대기 중인 `relate`는 지금의 노트에 맞춘다. 바뀐 단어는 빼고 후보의 뜻은 새로 적는다.
         if changed_words:

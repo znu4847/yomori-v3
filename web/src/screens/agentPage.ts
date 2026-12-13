@@ -5,7 +5,7 @@ export const MODES: Mode[] = ["v2", "A", "B"];
 export const MODE_NOTES: Record<Mode, string> = {
   v2: "코드가 미리 찾아 주고 에이전트는 판단만",
   A: "작업 안에서 에이전트가 도구를 부른다",
-  B: "카드 한 장을 에이전트 하나가 맡는다",
+  B: "카드 한 장이나 단어 한 묶음을 에이전트 하나가 맡는다",
 };
 // 모델 칸의 datalist. 아무것도 고르지 않으면(빈칸) 기본값이다. 이미 넣은 넣기의 모델도 더한다(knownModels)
 export const MODEL_NAMES = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"];
