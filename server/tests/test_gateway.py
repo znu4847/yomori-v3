@@ -1,0 +1,591 @@
+"""관문: 개발용 로그인 두 사용자가 서로의 단어장, 넣기, 흐름에 닿지 못한다. 인스턴스는 실제 서버 프로세스다(127.0.0.1)."""
+import base64
+import json
+import socket
+import sqlite3
+import time
+from datetime import date
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi.testclient import TestClient
+
+from yomori.gateway import policy
+from yomori.gateway.app import COOKIE, STATE_COOKIE, Limits, create_gateway
+from yomori.gateway.config import GatewaySettings, from_env
+from yomori.gateway.google import LoginFailed, check_claims
+from yomori.gateway.instances import Busy, Instance, Instances
+from yomori.gateway.store import Full, Store, token_hash
+
+CARD = "## 明 밝을 명\n0001\n### 음독\n説明 せつめい 설명\n### 훈독\n明かり あかり 불빛\n### 음\nめい\n### 훈\n明かり あかり\n"
+
+
+def free_ports(count: int) -> tuple[int, ...]:
+    sockets = []
+    try:
+        for _ in range(count):
+            sock = socket.socket()
+            sock.bind(("127.0.0.1", 0))
+            sockets.append(sock)
+        return tuple(sock.getsockname()[1] for sock in sockets)
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def settings_for(tmp_path: Path, **changes) -> GatewaySettings:
+    dictionary = tmp_path / "jmdict.sqlite3"
+    if not dictionary.exists():
+        sqlite3.connect(dictionary).close()
+    # 인스턴스의 HOME을 바꿔 이 기계의 키 파일(판별기)을 읽지 않게 한다. 노트가 밖으로 나가지 않는다
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    values = dict(root=tmp_path / "gw", dictionary=dictionary, dev_login=True, ports=free_ports(3),
+                  google_env_file=tmp_path / "none.env", extra_env={"HOME": str(home)})
+    values.update(changes)
+    return GatewaySettings(**values)
+
+
+def login(client: TestClient, name: str) -> dict[str, str]:
+    response = client.post("/auth/dev", data={"name": name}, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    token = response.cookies[COOKIE]
+    client.cookies.clear()
+    return {"cookie": f"{COOKIE}={token}"}
+
+
+def database(settings: GatewaySettings, user_id: int) -> Path:
+    return settings.users_dir / f"u{user_id}" / "yomori.sqlite3"
+
+
+def count_runs(settings: GatewaySettings, user_id: int) -> int:
+    with sqlite3.connect(database(settings, user_id)) as connection:
+        return connection.execute("SELECT COUNT(*) FROM run").fetchone()[0]
+
+
+def put_card(client: TestClient, who: dict[str, str], mode: str = "B") -> int:
+    asked = client.post("/api/imports/note", headers=who, data={"text": CARD, "mode": mode})
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["status"] == "ask"
+    chosen = client.post(f"/api/imports/note/{asked.json()['draft']}/format", headers=who,
+                         json={"format": "kanji_card", "mode": mode})
+    assert chosen.status_code == 201, chosen.text
+    return chosen.json()["id"]
+
+
+@pytest.fixture
+def gateway(tmp_path):
+    settings = settings_for(tmp_path)
+    # 작업꾼은 이 시험에서 붙이지 않는다(작업꾼 붙이기는 아래의 pump 시험)
+    app = create_gateway(settings, pump_seconds=3600)
+    with TestClient(app, base_url="http://127.0.0.1:8800") as client:
+        yield settings, app, client
+
+
+def test_two_users_cannot_reach_each_others_vocabulary_imports_or_workflow(gateway):
+    settings, app, client = gateway
+    alice, bob = login(client, "alice"), login(client, "bob")
+    run_id = put_card(client, alice)
+
+    # 넣기는 alice의 단어장에만 있다
+    assert [run["id"] for run in client.get("/api/imports", headers=alice).json()["items"]] == [run_id]
+    assert client.get("/api/imports", headers=bob).json()["items"] == []
+    assert count_runs(settings, 1) == 1 and count_runs(settings, 2) == 0
+    # 서로 다른 인스턴스: 다른 포트, 다른 폴더
+    instances = app.state.instances.instances
+    assert set(instances) == {1, 2} and instances[1].port != instances[2].port
+    assert instances[1].folder != instances[2].folder
+    # 같은 번호를 bob이 불러도 bob의 단어장에서 찾는다(없다)
+    assert client.get(f"/api/imports/{run_id}/workflow", headers=alice).status_code == 200
+    assert client.get(f"/api/imports/{run_id}/workflow", headers=bob).status_code == 404
+    assert client.post(f"/api/imports/{run_id}/cancel", headers=bob).status_code == 404
+    assert count_runs(settings, 1) == 1
+    # 노트 파일도 alice의 폴더에만 놓인다
+    assert list((settings.users_dir / "u2" / "notes").iterdir()) == []
+
+    # 다시 들어와도 같은 사용자, 같은 단어장
+    again = login(client, "alice")
+    assert [run["id"] for run in client.get("/api/imports", headers=again).json()["items"]] == [run_id]
+    assert len(app.state.store.users()) == 2
+
+
+def test_without_login_nothing_reaches_an_instance(gateway):
+    _settings, app, client = gateway
+    assert client.get("/api/status").status_code == 401
+    assert client.post("/api/imports/note", data={"text": CARD}).status_code == 401
+    page = client.get("/", follow_redirects=False)
+    assert page.status_code == 303 and page.headers["location"] == "/login"
+    assert client.get("/api/status", headers={"cookie": f"{COOKIE}=forged"}).status_code == 401
+    assert app.state.instances.instances == {}
+
+
+def test_worker_tool_lab_and_model_choosing_paths_are_not_forwarded(gateway):
+    _settings, app, client = gateway
+    alice = login(client, "alice")
+    for method, path in [
+        ("POST", "/api/tools/read_card"), ("POST", "/api/tools/propose_fix"),
+        ("POST", "/api/agent/tasks/claim"), ("POST", "/api/agent/tasks/1/result"), ("POST", "/api/agent/tasks/1/fail"),
+        ("POST", "/api/agent/tasks/1/events"), ("GET", "/api/lab/runs"), ("POST", "/api/lab/1/judgments"),
+        ("POST", "/api/imports"), ("POST", "/api/imports/upload"), ("POST", "/api/experiment/judgments"),
+        ("POST", "/api/fixes/applied"), ("DELETE", "/api/imports/1"), ("PUT", "/api/kanji/明/confirm"),
+        ("POST", "/api/kanji/../tools/read_card"), ("GET", "/api/tools/x"),
+    ]:
+        response = client.request(method, path, headers=alice)
+        assert response.status_code == 403, (method, path, response.status_code)
+    assert app.state.instances.instances == {}
+
+
+def test_cookie_is_not_forwarded_and_writes_need_same_origin(gateway):
+    _settings, _app, client = gateway
+    alice = login(client, "alice")
+    evil = {**alice, "origin": "https://evil.example"}
+    assert client.post("/api/imports/note", headers=evil, data={"text": CARD, "mode": "B"}).status_code == 403
+    ours = {**alice, "origin": "http://127.0.0.1:8800"}
+    assert client.post("/api/imports/note", headers=ours, data={"text": CARD, "mode": "B"}).status_code == 200
+
+
+def test_v2_mode_is_refused_and_the_default_mode_counts_as_v2(gateway):
+    _settings, _app, client = gateway
+    alice = login(client, "alice")
+    assert client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "v2"}).status_code == 403
+    assert client.post("/api/imports/note", headers=alice, data={"text": CARD}).status_code == 403
+    asked = client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "A"})
+    draft = asked.json()["draft"]
+    refused = client.post(f"/api/imports/note/{draft}/format", headers=alice, json={"format": "kanji_card", "mode": "v2"})
+    assert refused.status_code == 403 and refused.json()["code"] == "mode_not_allowed"
+
+
+def test_budget_and_daily_note_limits(tmp_path):
+    settings = settings_for(tmp_path, notes_per_day=1, user_token_budget=1000)
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        alice, bob = login(client, "alice"), login(client, "bob")
+        put_card(client, alice)
+        second = client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "B"})
+        assert second.status_code == 429 and second.json()["code"] == "too_many_notes"
+        # alice가 예산을 다 쓰면 alice만 막힌다
+        put_card(client, bob)
+        with sqlite3.connect(database(settings, 2)) as connection:
+            connection.execute("INSERT INTO token_use (kind, tokens, used_at) VALUES ('card_agent', 1000, '2026-12-13')")
+        assert client.post("/api/imports/note", headers=bob, data={"text": CARD, "mode": "B"}).json()["code"] == "budget"
+        assert client.get("/auth/me", headers=bob).json()["tokens_used"] == 1000
+        assert client.get("/auth/me", headers=alice).json()["tokens_used"] == 0
+
+
+def test_total_cap_stops_everyone(tmp_path):
+    settings = settings_for(tmp_path, total_token_cap=500)
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        alice, bob = login(client, "alice"), login(client, "bob")
+        client.get("/api/status", headers=alice)
+        with sqlite3.connect(database(settings, 1)) as connection:
+            connection.execute("INSERT INTO token_use (kind, tokens, used_at) VALUES ('card_agent', 500, '2026-12-13')")
+        client.app.state.instances._total = (0.0, 0)
+        response = client.post("/api/imports/note", headers=bob, data={"text": CARD, "mode": "B"})
+        assert response.status_code == 429 and "전체" in response.json()["message"]
+
+
+def test_dev_login_is_off_in_public_mode_and_google_is_off_without_client(tmp_path):
+    settings = settings_for(tmp_path, public_url="https://example.ts.net")
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        assert client.post("/auth/dev", data={"name": "alice"}).status_code == 404
+        assert client.get("/auth/google/start", follow_redirects=False).status_code == 404
+        assert "로그인을 받지 않는다" in client.get("/login").text
+
+
+def test_session_token_is_stored_only_as_hash(gateway):
+    settings, app, client = gateway
+    alice = login(client, "alice")
+    token = alice["cookie"].split("=", 1)[1]
+    with sqlite3.connect(settings.database) as connection:
+        stored = [row[0] for row in connection.execute("SELECT token_hash FROM session")]
+    assert stored == [token_hash(token)] and token not in stored
+    logout = client.post("/auth/logout", headers=alice, follow_redirects=False)
+    assert logout.status_code == 303
+    assert client.get("/api/status", headers=alice).status_code == 401
+
+
+def test_max_users(tmp_path):
+    store = Store(tmp_path / "gw.sqlite3")
+    store.user("dev", "a", 1)
+    assert store.user("dev", "a", 1).id == 1
+    with pytest.raises(Full):
+        store.user("dev", "b", 1)
+
+
+# Google 로그인
+
+
+def id_token(claims: dict) -> str:
+    encode = lambda value: base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
+    return f"{encode({'alg': 'RS256'})}.{encode(claims)}.signature"
+
+
+def google_settings(tmp_path: Path) -> GatewaySettings:
+    env = tmp_path / "google-oauth.env"
+    env.write_text("GOOGLE_CLIENT_ID=client-1\nGOOGLE_CLIENT_SECRET=secret-1\n")
+    env.chmod(0o600)
+    return settings_for(tmp_path, public_url="https://example.ts.net", google_env_file=env)
+
+
+def test_google_login_makes_one_user_per_sub(tmp_path):
+    seen = {}
+
+    def exchange(client, code, verifier):
+        seen.update(code=code, verifier=verifier, redirect=client.redirect_uri)
+        return {"id_token": id_token({"iss": "https://accounts.google.com", "aud": "client-1",
+                                      "exp": time.time() + 60, "nonce": seen["nonce"], "sub": "1234",
+                                      "email": "someone@example.com"})}
+
+    app = create_gateway(google_settings(tmp_path), google_exchange=exchange, pump_seconds=3600)
+    with TestClient(app, base_url="https://example.ts.net") as client:
+        start = client.get("/auth/google/start", follow_redirects=False)
+        assert start.status_code == 303 and start.headers["location"].startswith("https://accounts.google.com/")
+        state = start.cookies[STATE_COOKIE]
+        query = parse_qs(urlparse(start.headers["location"]).query)
+        seen["nonce"] = query["nonce"][0]
+        assert query["redirect_uri"] == ["https://example.ts.net/auth/google/callback"]
+        assert query["code_challenge_method"] == ["S256"] and query["scope"] == ["openid"]
+        done = client.get(f"/auth/google/callback?state={state}&code=c1", follow_redirects=False)
+        assert done.status_code == 303 and COOKIE in done.cookies
+        assert seen["code"] == "c1" and seen["redirect"] == "https://example.ts.net/auth/google/callback"
+        users = app.state.store.users()
+        assert [(user.provider, user.subject) for user in users] == [("google", "1234")]
+        # 이메일은 어디에도 저장하지 않는다
+        assert b"someone@example.com" not in (tmp_path / "gw" / "gateway.sqlite3").read_bytes()
+        # 같은 state를 다시 쓰지 못한다
+        client.cookies.set(STATE_COOKIE, state, path="/auth/google")
+        assert client.get(f"/auth/google/callback?state={state}&code=c1").status_code == 400
+
+
+def test_google_callback_needs_the_state_cookie(tmp_path):
+    app = create_gateway(google_settings(tmp_path), google_exchange=lambda *_: {}, pump_seconds=3600)
+    with TestClient(app, base_url="https://example.ts.net") as client:
+        start = client.get("/auth/google/start", follow_redirects=False)
+        state = start.cookies[STATE_COOKIE]
+        client.cookies.clear()
+        assert client.get(f"/auth/google/callback?state={state}&code=c1").status_code == 400
+        assert app.state.store.users() == []
+
+
+def test_google_client_file_readable_by_others_is_ignored(tmp_path):
+    settings = google_settings(tmp_path)
+    settings.google_env_file.chmod(0o644)
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        assert client.get("/auth/google/start", follow_redirects=False).status_code == 404
+
+
+@pytest.mark.parametrize("change, ok", [
+    ({}, True),
+    ({"iss": "https://evil.example"}, False),
+    ({"aud": "other"}, False),
+    ({"aud": ["other", "client-1"]}, True),
+    ({"exp": 1}, False),
+    ({"nonce": "other"}, False),
+    ({"sub": ""}, False),
+])
+def test_id_token_claims(change, ok):
+    claims = {"iss": "accounts.google.com", "aud": "client-1", "exp": 2e9, "nonce": "n", "sub": "1", **change}
+    if ok:
+        check_claims(claims, "client-1", "n", 1e9)
+    else:
+        with pytest.raises(LoginFailed):
+            check_claims(claims, "client-1", "n", 1e9)
+
+
+# 경로 규칙
+
+
+@pytest.mark.parametrize("method, path, ok", [
+    ("GET", "/", True), ("GET", "/assets/index.js", True), ("GET", "/api/status", True),
+    ("GET", "/api/imports/3/workflow", True), ("POST", "/api/imports/note", True),
+    ("POST", "/api/imports/note/abc_D-1/format", True), ("POST", "/api/fixes/3/apply", True),
+    ("POST", "/api/imports/note/", False), ("POST", "/api/imports//note", False), ("GET", "/api/./tools/x", False),
+    ("GET", "/api/lab", False), ("GET", "/api/labs", True), ("POST", "/", False), ("GET", "/a\\b", False),
+])
+def test_policy(method, path, ok):
+    assert policy.allowed(method, path) is ok
+
+
+# 작업꾼 붙이기와 정리
+
+
+class FakeProcess:
+    count = 0
+
+    def __init__(self, alive=True):
+        self.alive = alive
+        FakeProcess.count += 1
+        self.pid = 4_000_000 + FakeProcess.count
+
+    def poll(self):
+        return None if self.alive else 0
+
+    def terminate(self):
+        self.alive = False
+
+    def wait(self, _seconds=None):
+        return 0
+
+
+def test_pump_runs_one_worker_at_a_time_in_waiting_order(tmp_path, monkeypatch):
+    settings = settings_for(tmp_path, max_workers=1, idle_seconds=100)
+    manager = Instances(settings)
+    started = []
+    monkeypatch.setattr(manager, "start_worker", lambda instance: (started.append(instance.user_id),
+                                                                    setattr(instance, "worker", FakeProcess())))
+    monkeypatch.setattr(manager, "over_budget", lambda _user: None)
+    for user_id in (1, 2):
+        manager.instances[user_id] = Instance(user_id, 9000 + user_id, tmp_path, FakeProcess(), last_used=0)
+    status = lambda _instance: {"queue_length": 3, "paused": False}
+    manager.pump(now=100, status=status)
+    assert started == [1]
+    manager.pump(now=110, status=status)
+    assert started == [1]
+    # 1의 작업꾼이 끝나면 기다리던 2가 받는다(1은 쉬는 동안 다시 받지 않는다)
+    manager.instances[1].worker.alive = False
+    manager.pump(now=120, status=status)
+    assert started == [1, 2]
+
+
+def test_pump_stops_idle_instances_but_not_busy_ones(tmp_path, monkeypatch):
+    settings = settings_for(tmp_path, idle_seconds=60)
+    manager = Instances(settings)
+    monkeypatch.setattr(manager, "over_budget", lambda _user: None)
+    idle = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0)
+    working = Instance(2, 9002, tmp_path, FakeProcess(), last_used=0, worker=FakeProcess())
+    serving = Instance(3, 9003, tmp_path, FakeProcess(), last_used=0, inflight=1)
+    manager.instances.update({1: idle, 2: working, 3: serving})
+    manager.pump(now=1000, status=lambda _instance: {"queue_length": 0})
+    assert set(manager.instances) == {2, 3} and not idle.server.alive
+
+
+def test_over_budget_user_gets_no_worker(tmp_path, monkeypatch):
+    manager = Instances(settings_for(tmp_path))
+    monkeypatch.setattr(manager, "over_budget", lambda _user: "user_budget")
+    monkeypatch.setattr(manager, "start_worker", lambda _instance: pytest.fail("붙이면 안 된다"))
+    manager.instances[1] = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0)
+    manager.pump(now=10, status=lambda _instance: {"queue_length": 1})
+
+
+def test_port_of_a_busy_instance_is_never_handed_to_another_user(tmp_path):
+    settings = settings_for(tmp_path, ports=(1,))
+    manager = Instances(settings)
+    manager.instances[1] = Instance(1, 1, tmp_path, FakeProcess(), last_used=0, inflight=1)
+    from yomori.gateway.instances import Busy
+    with pytest.raises(Busy):
+        with manager.lock:
+            manager._claim_port(2)
+    manager.instances[1].inflight = 0
+    manager.instances[1].worker = FakeProcess()
+    with pytest.raises(Busy):
+        with manager.lock:
+            manager._claim_port(2)
+    # 할 일을 기다리는 인스턴스도 내리지 않는다
+    manager.instances[1].worker = None
+    manager.instances[1].waiting_since = 5.0
+    with pytest.raises(Busy):
+        with manager.lock:
+            manager._claim_port(2)
+
+
+def test_instance_env_drops_gateway_and_lab_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("YOMORI_LAB_PEERS", "http://127.0.0.1:8790")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "x")
+    manager = Instances(settings_for(tmp_path))
+    env = manager.server_env(tmp_path, 9001)
+    assert "YOMORI_LAB_PEERS" not in env and "GOOGLE_CLIENT_SECRET" not in env
+    assert env["YOMORI_HOST"] == "127.0.0.1" and env["YOMORI_PORT"] == "9001"
+    instance = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0)
+    assert manager.worker_env(instance)["YOMORI_MCP_SERVER"] == "yomori-gw-9001"
+
+
+def test_settings_from_env(tmp_path):
+    settings = from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_PORTS": "8811-8813", "YOMORI_GW_DEV_LOGIN": "1",
+                         "YOMORI_GW_PUBLIC_URL": "https://x.ts.net/"})
+    assert settings.ports == (8811, 8812, 8813) and settings.public_url == "https://x.ts.net"
+    assert settings.dev_login and not settings.dev_login_enabled
+
+
+def test_daily_note_limit_resets(tmp_path):
+    limits = Limits(settings_for(tmp_path, notes_per_day=1))
+    assert limits.note(1, date(2026, 12, 13)) and not limits.note(1, date(2026, 12, 13))
+    assert limits.note(1, date(2026, 12, 14)) and limits.note(2, date(2026, 12, 13))
+
+
+# 리뷰에서 나온 것: 포트를 넘기는 때
+
+
+def test_fence_survives_a_gateway_restart_and_keeps_the_port_for_its_user(tmp_path):
+    settings = settings_for(tmp_path, ports=free_ports(1))
+    port = settings.ports[0]
+    first = Instances(settings)
+    worked = Instance(1, port, tmp_path, FakeProcess(), last_used=0)
+    first.fence(worked)
+    first.store.close()
+    # 관문을 다시 띄웠다. 작업꾼(과 Hermes)이 아직 그 포트로 보낼 수 있다
+    again = Instances(settings)
+    with pytest.raises(Busy):
+        with again.lock:
+            again._claim_port(2)
+    with again.lock:
+        assert again._claim_port(1) == port
+    # 울타리가 지나면 다른 사용자도 받는다
+    again.store.set_lease(port, 1, time.time() - 1)
+    again.reserved.clear()
+    with again.lock:
+        assert again._claim_port(2) == port
+    assert again.store.leases()[port][0] == 2
+
+
+def test_a_user_gets_back_their_own_port_first(tmp_path):
+    settings = settings_for(tmp_path, ports=free_ports(3))
+    manager = Instances(settings)
+    manager.store.set_lease(settings.ports[2], 7, time.time() + 100)
+    with manager.lock:
+        assert manager._claim_port(7) == settings.ports[2]
+        assert manager._claim_port(8) == settings.ports[0]
+
+
+def test_an_instance_whose_worker_fence_is_up_is_not_evicted(tmp_path):
+    settings = settings_for(tmp_path, ports=(1,))
+    manager = Instances(settings)
+    victim = Instance(1, 1, tmp_path, FakeProcess(), last_used=0)
+    manager.instances[1] = victim
+    manager.fence(victim)
+    with pytest.raises(Busy):
+        with manager.lock:
+            manager._claim_port(2)
+    manager.store.set_lease(1, 1, time.time() - 1)
+    with manager.lock:
+        assert manager._claim_port(2) == 1
+    assert 1 not in manager.instances and not victim.server.alive
+
+
+def test_pump_does_not_start_a_worker_for_an_instance_dropped_meanwhile(tmp_path, monkeypatch):
+    manager = Instances(settings_for(tmp_path, max_workers=2))
+    monkeypatch.setattr(manager, "over_budget", lambda _user: None)
+    monkeypatch.setattr(manager, "start_worker", lambda _instance: pytest.fail("내린 인스턴스에 붙이면 안 된다"))
+    instance = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0)
+    manager.instances[1] = instance
+
+    def status(_instance):
+        # 상태를 묻는 사이에 그 인스턴스가 내려가고 포트가 다른 사용자에게 갔다
+        with manager.lock:
+            manager._drop(instance)
+            manager.instances[2] = Instance(2, 9001, tmp_path, FakeProcess(), last_used=0)
+        return {"queue_length": 1}
+
+    manager.pump(now=100, status=status)
+
+
+def test_pump_stops_a_worker_whose_server_died_and_keeps_the_port_fenced(tmp_path):
+    manager = Instances(settings_for(tmp_path))
+    worker = FakeProcess()
+    instance = Instance(1, 9001, tmp_path, FakeProcess(alive=False), last_used=0, worker=worker)
+    manager.instances[1] = instance
+    manager.pump(now=100, status=lambda _i: None, wall=1000.0)
+    assert not worker.alive and manager.instances[1] is instance
+    assert manager.store.leases()[9001] == (1, 1000.0 + manager.settings.fence_seconds)
+    # 작업꾼이 내려가면 인스턴스를 놓지만 울타리는 남는다
+    manager.pump(now=110, status=lambda _i: None, wall=1010.0)
+    assert 1 not in manager.instances
+    assert manager.store.leases()[9001][1] >= 1010.0 + manager.settings.fence_seconds
+
+
+def test_chunked_body_over_the_limit_is_refused(tmp_path):
+    settings = settings_for(tmp_path, max_body_bytes=1000)
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        alice = login(client, "alice")
+        body = (b"x" * 100 for _ in range(50))
+        response = client.post("/api/imports/note", headers={**alice, "content-type": "text/plain"}, content=body)
+        assert response.status_code == 413
+        assert client.app.state.instances.instances == {}
+
+
+def test_dev_sessions_do_not_work_in_public_mode(tmp_path):
+    settings = settings_for(tmp_path)
+    store = Store(settings.database)
+    token = store.open_session(store.user("dev", "alice", 10), 1)
+    store.close()
+    public = settings_for(tmp_path, public_url="https://example.ts.net")
+    with TestClient(create_gateway(public, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        assert client.get("/api/status", headers={"cookie": f"{COOKIE}={token}"}).status_code == 401
+
+
+def test_redirects_from_an_instance_do_not_show_its_address(gateway):
+    _settings, _app, client = gateway
+    alice = login(client, "alice")
+    response = client.get("/api/imports/", headers=alice, follow_redirects=False)
+    assert response.status_code in (307, 308)
+    assert response.headers["location"] == "/api/imports"
+
+
+def test_socket_without_public_url_is_refused(tmp_path, monkeypatch):
+    from yomori.gateway import __main__ as gateway_main
+
+    monkeypatch.setattr("sys.argv", ["yomori.gateway"])
+    monkeypatch.setenv("YOMORI_GW_ROOT", str(tmp_path))
+    monkeypatch.setenv("YOMORI_GW_SOCKET", str(tmp_path / "gw.sock"))
+    monkeypatch.setenv("YOMORI_GW_DEV_LOGIN", "1")
+    monkeypatch.delenv("YOMORI_GW_PUBLIC_URL", raising=False)
+    with pytest.raises(SystemExit, match="PUBLIC_URL"):
+        gateway_main.main()
+
+
+def test_non_ascii_state_is_a_failed_login_not_a_crash(tmp_path):
+    from yomori.gateway.google import Client, Flow
+
+    flow = Flow(Client("id", "secret", "https://x/auth/google/callback"), lambda *_: {})
+    with pytest.raises(LoginFailed):
+        flow.finish("상태", "다른", "code")
+    assert "secret" not in repr(flow.client)
+
+
+def test_a_port_being_restarted_for_its_owner_is_not_evicted(tmp_path):
+    settings = settings_for(tmp_path, ports=(1,))
+    manager = Instances(settings)
+    # u1의 서버가 죽어 같은 포트에 다시 띄우는 중이다
+    manager.instances[1] = Instance(1, 1, tmp_path, FakeProcess(alive=False), last_used=0, inflight=1)
+    manager.reserved.add(1)
+    with pytest.raises(Busy):
+        with manager.lock:
+            manager._claim_port(2)
+    manager.instances[1].inflight = 0
+    with pytest.raises(Busy):
+        with manager.lock:
+            manager._claim_port(2)
+
+
+def test_a_server_is_not_started_on_a_port_someone_already_listens_on(tmp_path):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        manager = Instances(settings_for(tmp_path, ports=(port,)))
+        with pytest.raises(Busy):
+            manager._start(1, port)
+        assert manager.instances == {}
+
+
+def test_recover_stops_what_a_crashed_gateway_left_and_fences_its_port(tmp_path):
+    import subprocess
+    import sys
+
+    from yomori.gateway.instances import proc_start
+
+    manager = Instances(settings_for(tmp_path))
+    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        manager.store.add_process(left.pid, proc_start(left.pid), 9001, 1, "worker")
+        # 번호만 같고 시작 시각이 다른 것(다른 프로세스가 그 번호를 받았다)은 건드리지 않는다
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        manager.store.add_process(other.pid, "0", 9002, 2, "worker")
+        manager.recover()
+        assert left.wait(10) != 0
+        assert other.poll() is None
+        assert manager.store.leases()[9001][0] == 1 and manager.store.leases()[9001][1] > time.time() + 100
+        assert 9002 not in manager.store.leases() and manager.store.processes() == []
+    finally:
+        for process in (left, other):
+            process.kill()
+            process.wait()

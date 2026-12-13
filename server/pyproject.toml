@@ -16,6 +16,8 @@ dependencies = [
     "mcp>=2.3,<2.4",
     # 카드 파일 올리기(multipart)
     "python-multipart>=0.0.20",
+    # 관문(yomori.gateway)이 인스턴스로 넘길 때
+    "httpx>=0.29,<0.30",
 ]
 
 [project.optional-dependencies]
