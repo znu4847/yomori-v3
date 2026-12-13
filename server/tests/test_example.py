@@ -560,11 +560,11 @@ def answer_all(client, session):
 def test_import_queues_examples_once_and_again_only_when_the_word_changes(session, notes, client, monkeypatch):
     monkeypatch.setattr(importer_example, "EXAMPLE_BATCH", 2)
     write(notes, "0001.md", CARD)
-    write(notes, "어휘/시간.md", "とっくに 벌써\n")
+    write(notes, "어휘/시간.md", "疾っくに とっくに 벌써\n")
     first = run_import(session, get_settings())
     assert first.report["tasks"]["example"] == 2
     tasks = example_tasks(session)
-    assert [[item["surface"] for item in task.input["words"]] for task in tasks] == [["説明", "明日"], ["とっくに"]]
+    assert [[item["surface"] for item in task.input["words"]] for task in tasks] == [["説明", "明日"], ["疾っくに"]]
     assert all((task.origin, task.run_id) == ("넣기", first.id) for task in tasks)
     assert [task.target["word"] for task in tasks] == [[1, 2], [3]]
 
@@ -604,7 +604,7 @@ def test_import_queues_examples_once_and_again_only_when_the_word_changes(sessio
 
     # 예문을 지우면 다시 올라간다. 잘 들어간 예문은 물은 횟수로 세지 않아서 몇 번이고 그렇다.
     for _ in range(4):
-        session.delete(session.scalars(select(Example).join(Word).where(Word.surface == "とっくに")).first())
+        session.delete(session.scalars(select(Example).join(Word).where(Word.surface == "疾っくに")).first())
         session.commit()
         assert run_import(session, get_settings()).report["tasks"]["example"] == 1
         answer_all(client, session)

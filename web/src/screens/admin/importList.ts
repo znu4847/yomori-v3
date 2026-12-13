@@ -91,7 +91,11 @@ export function cellText(item: ImportItem, key: Exclude<ColumnKey, "status">, no
     case "note": return noteName(item.note, item.source);
     case "format": return item.format ? FORMAT_NAMES[item.format] ?? UNKNOWN : UNKNOWN;
     case "mode": return item.mode ?? UNKNOWN;
-    case "words": return item.words === null || item.words === undefined ? UNKNOWN : String(item.words);
+    case "words": {
+      if (item.words === null || item.words === undefined) return UNKNOWN;
+      // 표기에 한자가 없어 뺀 것이 있으면 짧게 붙인다: "5 · 제외 2"
+      return item.excluded_count ? `${item.words} · 제외 ${item.excluded_count}` : String(item.words);
+    }
     case "started": return startedText(item.started_at, now);
     case "elapsed": return elapsedText(item.elapsed_s);
     case "tokens": return tokenText(item.tokens);

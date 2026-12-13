@@ -13,7 +13,8 @@ from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from yomori.importer.parse import (
-    CARD, EXPRESSIONS, UPLOADS, VOCABULARY, Notes, read_card_file, read_expressions, read_vocabulary,
+    CARD, EXPRESSIONS, UPLOADS, VOCABULARY, Excluded, Notes, exclude_kana_words, read_card_file, read_expressions,
+    read_vocabulary,
 )
 
 log = logging.getLogger(__name__)
@@ -148,21 +149,41 @@ def decide(probabilities: dict[str, float] | None, threshold: float | None) -> s
 
 @dataclass
 class Reading:
+    # 항목과 단어는 한자 없는 항목을 빼기 전의 수다
     items: int
     words: int
     unreadable: int
+    # 표기에 한자가 없어 뺀 단어와 표현
+    excluded: list[Excluded]
+    cards: int = 0
+
+    @property
+    def kept(self) -> int:
+        """빼고 남은 단어(처리 대상)의 수."""
+        return self.words - len(self.excluded)
+
+    @property
+    def all_excluded(self) -> bool:
+        """읽은 것이 있는데 넣을 것이 하나도 남지 않았다. 한자 카드는 카드 자체가 남으므로 아니다."""
+        return self.items > 0 and self.kept == 0 and not self.cards
 
 
 def read_as(format: str, name: str, text: str) -> Reading:
-    """노트를 그 형식으로 읽어 본다. 항목은 카드 형식이면 카드, 어휘와 표현이면 단어(블록)다."""
+    """노트를 그 형식으로 읽어 본다. 항목은 카드 형식이면 카드, 어휘와 표현이면 단어(블록)다.
+
+    표기에 한자가 없는 단어와 표현은 넣을 때처럼 뺀다(`exclude_kana_words`). 수는 빼기 전의 것이다.
+    """
     notes = Notes()
     file = f"{UPLOADS}/{FOLDERS[format]}/{name}"
     if format == "kanji_card":
         read_card_file(file, text, set(), notes)
         items, words = len(notes.cards), sum(len(card.words) for card in notes.cards)
     elif format == "vocab":
-        words = items = len(read_vocabulary(file, text, notes).words)
+        notes.vocabulary.append(read_vocabulary(file, text, notes))
+        words = items = len(notes.vocabulary[0].words)
     else:
-        words = items = len(read_expressions(file, text, notes).words)
-    return Reading(items, words, len(notes.unreadable))
+        notes.expressions.append(read_expressions(file, text, notes))
+        words = items = len(notes.expressions[0].words)
+    excluded = exclude_kana_words(notes)
+    return Reading(items, words, len(notes.unreadable), excluded, cards=len(notes.cards))
 

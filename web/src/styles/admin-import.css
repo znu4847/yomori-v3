@@ -820,3 +820,7 @@
     font-size: var(--font-13);
   }
 }
+
+.admin-kanji-only {
+  color: var(--admin-ink);
+}

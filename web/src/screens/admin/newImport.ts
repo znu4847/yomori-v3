@@ -6,6 +6,8 @@ export const MODES: ImportMode[] = ["v2", "A", "B"];
 export const FORMATS: NoteFormat[] = ["vocab", "expression", "kanji_card"];
 
 export const FILE_HINT = "파일은 .md, .txt만 가능해요.";
+// 명세 "v3 워크플로" 1. 읽기: 표기에 한자가 없는 단어와 표현은 넣지 않는다. 넣기 전에 미리 알린다
+export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있어요.";
 export const B_ONLY = "B는 한자 카드에만 쓸 수 있어요.";
 export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있어요.";
 export const DRAFT_GONE = "형식을 묻던 초안이 지났어요. 다시 실행해 주세요.";

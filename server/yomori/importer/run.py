@@ -13,7 +13,7 @@ from yomori.importer.cards import (
     sync_card_links,
 )
 from yomori.importer.example import enqueue_examples
-from yomori.importer.parse import Notes, read_notes
+from yomori.importer.parse import Notes, exclude_kana_words, read_notes
 from yomori.importer.relate import enqueue_relate, refresh_pending
 from yomori.importer.report import ImportReport
 from yomori.importer.tasks import BACKGROUND_KINDS, enqueue_tasks
@@ -30,7 +30,7 @@ class ImportUnavailable(Exception):
 
 
 def save_notes(session: Session, run: Run, notes: Notes, connection: Connection) -> ImportReport:
-    report = ImportReport(unreadable=notes.unreadable, fixed=notes.fixed)
+    report = ImportReport(unreadable=notes.unreadable, fixed=notes.fixed, excluded=notes.excluded)
     kanji, changed_cards = save_cards(session, notes.cards, report)
     groups = collect_words(notes)
     words, changed_words = save_words(session, groups, connection, report)
@@ -104,6 +104,8 @@ def run_import(
     try:
         texts = pending_texts(session, settings.notes_dir)
         notes = read_notes(settings.notes_dir, texts)
+        # 표기에 한자가 없는 단어와 표현은 넣지 않는다. 등록도, 검사·관련어·예문 작업도 없다. 명세 "v3 워크플로"
+        exclude_kana_words(notes)
         with open_dictionary(settings.dictionary_path) as connection:
             report = save_notes(session, run, notes, connection)
         run.created = report.total("created")

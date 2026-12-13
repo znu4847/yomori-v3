@@ -37,7 +37,7 @@ def test_initial_import_tasks_and_idempotence(session, notes):
           "## 明 밝을 명\n0001\n### 특\n明日 アシタ 내일\n明日 めいにち 다음 날\n"
           "説明 せつめい 설명\n[[예시]]\n[[없는 메모]]\n### 음\nめい・みょう\n### 훈\n明ける あける\n")
     write(notes, "0002.md", "## 説 말씀 설\n0002\n### 음독\n説明 せつめい 해설\n### 음\nせつ\n")
-    write(notes, "어휘/시간.md", "とっくに 벌써\n説明 せつめい 설명\n")
+    write(notes, "어휘/시간.md", "疾っくに とっくに 벌써\n説明 せつめい 설명\n")
     write(notes, "어휘/기타.md", "勘案 かんあん 감안\n叩々叩 たたた 두드리다\n")
     write(notes, "_분류.md", "시간\n도구\n")
     write(notes, "notes/예시.md", "메모 원본\n")
@@ -60,7 +60,7 @@ def test_initial_import_tasks_and_idempotence(session, notes):
 
     kanji = {row.char: row for row in session.scalars(select(Kanji))}
     assert (kanji["明"].status, kanji["明"].book_id, kanji["明"].meaning) == ("등록", "0001", "밝을 명")
-    assert {char for char, row in kanji.items() if row.status == "임시"} == {"日", "勘", "案", "叩"}
+    assert {char for char, row in kanji.items() if row.status == "임시"} == {"日", "勘", "案", "叩", "疾"}
     assert [(row.kind, row.reading, row.surface) for row in session.scalars(
         select(KanjiReading).where(KanjiReading.kanji_id == kanji["明"].id).order_by(KanjiReading.id)
     )] == [("음", "めい", ""), ("음", "みょう", ""), ("훈", "あける", "明ける")]
@@ -74,7 +74,7 @@ def test_initial_import_tasks_and_idempotence(session, notes):
     assert all(task.status == "대기" and task.origin == "넣기" and task.run_id == run.id for task in tasks)
     # 카드와 어휘 노트 여러 장을 한 작업에 묶는다. 단어마다 자기 카드를 가리킨다.
     check, = [task for task in tasks if task.kind == "check_words"]
-    later = words["とっくに とっくに"]
+    later = words["疾っくに とっくに"]
     assert check.target == {"kanji": ["明"], "word": [today.id, mismatch.id, explanation.id, kanan.id, knock.id, later.id]}
     assert check.input["cards"] == [
         {"card": 1, "kanji": {"char": "明", "meaning": "밝을 명"}},
@@ -90,7 +90,7 @@ def test_initial_import_tasks_and_idempotence(session, notes):
          "in_dict": False, "dict_en": []},
     ]
     assert [(row["ref"], row["card"], row["surface"]) for row in check.input["words"][3:]] == [
-        (4, 2, "勘案"), (5, 2, "叩々叩"), (6, 3, "とっくに"),
+        (4, 2, "勘案"), (5, 2, "叩々叩"), (6, 3, "疾っくに"),
     ]
     assert check.input["words"][3]["dict_en"] == ["taking into consideration", "giving consideration (to)"]
     merge, = [task for task in tasks if task.kind == "merge_glosses"]
@@ -112,15 +112,16 @@ def test_initial_import_tasks_and_idempotence(session, notes):
     assert list(session.scalars(select(KanjiReading).where(KanjiReading.kanji_id == kanji["日"].id))) == []
     # 정하지 못한 단어만, 여럿을 묶어 한 작업으로 올린다.
     reading, = [task for task in tasks if task.kind == "reading_type"]
-    assert reading.target == {"word": [today.id, knock.id]}
+    assert reading.target == {"word": [today.id, knock.id, later.id]}
     assert reading.input == {"words": [
         {"ref": 1, "surface": "明日", "reading": "アシタ", "kanji": [
             {"char": "明", "on": ["めい", "みょう"], "kun": ["あける"]}, {"char": "日", "on": [], "kun": []},
         ]},
         {"ref": 2, "surface": "叩々叩", "reading": "たたた", "kanji": [{"char": "叩", "on": [], "kun": []}] * 2},
+        {"ref": 3, "surface": "疾っくに", "reading": "とっくに", "kanji": [{"char": "疾", "on": [], "kun": []}]},
     ]}
     meaning, = [task for task in tasks if task.kind == "kanji_meaning"]
-    assert meaning.target == {"kanji": ["日", "勘", "案", "叩"]}
+    assert meaning.target == {"kanji": ["日", "勘", "案", "叩", "疾"]}
     assert meaning.input["kanji"][0] == {"char": "日", "korean": ["일"], "words": [
         {"surface": "明日", "reading": "アシタ", "glosses": ["내일"]},
         {"surface": "明日", "reading": "めいにち", "glosses": ["다음 날"]},
@@ -128,12 +129,12 @@ def test_initial_import_tasks_and_idempotence(session, notes):
     assert meaning.input["kanji"][3] == {"char": "叩", "korean": ["고"], "words": [
         {"surface": "叩々叩", "reading": "たたた", "glosses": ["두드리다"]},
     ]}
-    assert (run.created, run.updated, run.skipped, run.finished_at) == (12, 0, 0, None)
-    assert run.report["counts"]["kanji"] == {"created": 6, "updated": 0, "skipped": 0}
+    assert (run.created, run.updated, run.skipped, run.finished_at) == (13, 0, 0, None)
+    assert run.report["counts"]["kanji"] == {"created": 7, "updated": 0, "skipped": 0}
     assert {kind: count for kind, count in run.report["tasks"].items() if count} == {
         "check_words": 1, "reading_type": 1, "merge_glosses": 1, "kanji_meaning": 1, "example": 1,
     }
-    assert run.report["provisional_kanji"] == ["日", "勘", "案", "叩"]
+    assert run.report["provisional_kanji"] == ["日", "勘", "案", "叩", "疾"]
     assert run.report["needs_review"] == [{
         "kind": "word", "id": mismatch.id, "label": str(mismatch), "note": mismatch.review_note,
     }]
@@ -231,7 +232,7 @@ def test_unavailable_and_failed_run_are_distinct(session, notes):
     load(SAMPLE)
     write(notes, "_분류.md", "도구\n")
     settings.dictionary_path.write_text("사전 파일 오류")
-    write(notes, "어휘/시간.md", "とっくに 벌써\n")
+    write(notes, "어휘/시간.md", "疾っくに とっくに 벌써\n")
     from sqlalchemy.exc import DatabaseError
 
     with pytest.raises(DatabaseError):
@@ -245,10 +246,10 @@ def test_unavailable_and_failed_run_are_distinct(session, notes):
 
 
 def test_vocabulary_review_and_report_use_note_names(session, notes):
-    write(notes, "어휘/시간.md", " すぐ 바로 \n明日 あした・あす 내일\n")
+    write(notes, "어휘/시간.md", " 直ぐ すぐ 바로 \n明日 あした・あす 내일\n")
     first = run_import(session, get_settings())
     assert first.report["fixed"] == [{
-        "file": "어휘/시간.md", "line": 1, "text": " すぐ 바로 ", "fix": "앞뒤 공백",
+        "file": "어휘/시간.md", "line": 1, "text": " 直ぐ すぐ 바로 ", "fix": "앞뒤 공백",
     }]
     assert first.report["unreadable"] == [{
         "file": "어휘/시간.md", "line": 2, "end_line": 2,
@@ -258,7 +259,7 @@ def test_vocabulary_review_and_report_use_note_names(session, notes):
         {"card": 1, "kanji": None, "note": "시간"},
     ]
 
-    write(notes, "어휘/시간.md", "すぐ 바로\nすぐ 바로\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 바로\n直ぐ すぐ 바로\n")
     second = run_import(session, get_settings())
     assert second.report["counts"]["word"]["updated"] == 1
     word, = session.scalars(select(Word))
@@ -308,26 +309,26 @@ def test_existing_word_gets_only_missing_kanji_links(session, notes):
 
 
 def test_pending_check_keeps_other_words_when_one_changes(session, notes):
-    write(notes, "어휘/시간.md", "すぐ 바로\nもう 벌써\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 바로\n最早 もはや 벌써\n")
     first = run_import(session, get_settings())
     old_check, = session.scalars(select(Task).where(Task.kind == "check_words"))
     kept = old_check.input["words"][1]
 
-    write(notes, "어휘/시간.md", "すぐ 곧\nもう 벌써\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 곧\n最早 もはや 벌써\n")
     second = run_import(session, get_settings())
     check, = session.scalars(select(Task).where(Task.kind == "check_words", Task.status == "대기"))
     ids = dict(session.execute(select(Word.surface, Word.id)).all())
     assert check.input["words"][0] == {**kept, "ref": 1}
     assert check.input["words"][1]["glosses"] == ["곧"]
-    assert [(row["ref"], row["surface"]) for row in check.input["words"]] == [(1, "もう"), (2, "すぐ")]
-    assert check.target == {"word": [ids["もう"], ids["すぐ"]]}
+    assert [(row["ref"], row["surface"]) for row in check.input["words"]] == [(1, "最早"), (2, "直ぐ")]
+    assert check.target == {"word": [ids["最早"], ids["直ぐ"]]}
 
 
 def test_pending_check_moves_word_to_its_new_source(session, notes):
-    write(notes, "어휘/시간.md", "明日 あした 내일\nもう 벌써\n")
+    write(notes, "어휘/시간.md", "明日 あした 내일\n最早 もはや 벌써\n")
     first = run_import(session, get_settings())
     word = session.scalar(select(Word).where(Word.surface == "明日"))
-    write(notes, "어휘/시간.md", "もう 벌써\n")
+    write(notes, "어휘/시간.md", "最早 もはや 벌써\n")
     write(notes, "0001.md", "## 明 밝을 명\n0001\n### 특\n明日 あした 이튿날\n")
 
     second = run_import(session, get_settings())
@@ -336,8 +337,8 @@ def test_pending_check_moves_word_to_its_new_source(session, notes):
     kept, = [task for task in checks if task.input["cards"] == [{"card": 1, "kanji": None, "note": "시간"}]]
     assert moved.run_id == second.id and moved.target == {"kanji": ["明"], "word": [word.id]}
     assert kept.run_id == first.id and first.finished_at is None
-    assert [(row["ref"], row["surface"]) for row in kept.input["words"]] == [(1, "もう")]
-    assert kept.target == {"word": [session.scalar(select(Word.id).where(Word.surface == "もう"))]}
+    assert [(row["ref"], row["surface"]) for row in kept.input["words"]] == [(1, "最早")]
+    assert kept.target == {"word": [session.scalar(select(Word.id).where(Word.surface == "最早"))]}
 
 
 def test_pending_merge_is_removed_when_sources_agree(session, notes):
@@ -382,7 +383,7 @@ def test_pending_reading_type_is_removed_when_cards_resolve_links(session, notes
 
 def card_notes(notes, count):
     # 어휘 노트 count개. 노트마다 단어 하나.
-    words = ["すぐ 바로", "もう 벌써", "とっくに 벌써", "勘案 かんあん 감안", "説明 せつめい 설명", "明日 あした 내일", "叩く たたく 두드리다"]
+    words = ["直ぐ すぐ 바로", "最早 もはや 벌써", "疾っくに とっくに 벌써", "勘案 かんあん 감안", "説明 せつめい 설명", "明日 あした 내일", "叩く たたく 두드리다"]
     for index in range(count):
         write(notes, f"어휘/노트{index + 1}.md", words[index] + "\n")
 
@@ -413,7 +414,7 @@ def test_a_changed_card_in_a_pending_batch_moves_out_alone(session, notes, monke
     first, second, third = pending_checks(session)
     # 노트5에 단어를 하나 더한다. 노트5만 그 묶음에서 꺼내 앞의 줄 뒤에 새 줄을 잇는다.
     # 함께 묶였던 노트4, 노트6은 그 작업과 그 실행 기록에 남는다.
-    write(notes, "어휘/노트5.md", "説明 せつめい 설명\nもはや 이미\n")
+    write(notes, "어휘/노트5.md", "説明 せつめい 설명\n既に すでに 이미\n")
     later = run_import(session, get_settings())
     checks = pending_checks(session)
     assert [task.id for task in checks[:3]] == [first.id, second.id, third.id]
@@ -425,58 +426,58 @@ def test_a_changed_card_in_a_pending_batch_moves_out_alone(session, notes, monke
     assert [(row["ref"], row["card"], row["surface"]) for row in second.input["words"]] == [(1, 1, "勘案"), (2, 2, "明日")]
     assert second.target == {"word": [ids["勘案"], ids["明日"]]}
     assert moved.input["cards"] == [{"card": 1, "kanji": None, "note": "노트5"}]
-    assert [(row["ref"], row["card"], row["surface"]) for row in moved.input["words"]] == [(1, 1, "説明"), (2, 1, "もはや")]
-    assert moved.target == {"word": [ids["説明"], ids["もはや"]]}
+    assert [(row["ref"], row["card"], row["surface"]) for row in moved.input["words"]] == [(1, 1, "説明"), (2, 1, "既に")]
+    assert moved.target == {"word": [ids["説明"], ids["既に"]]}
 
 
 def test_a_card_split_over_two_pending_tasks_comes_together(session, notes, monkeypatch):
     monkeypatch.setattr(tasks_module, "CHECK_WORDS_BATCH", 3)
-    write(notes, "어휘/시간.md", "すぐ 바로\n")
-    write(notes, "어휘/기타.md", "もう 벌써\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 바로\n")
+    write(notes, "어휘/기타.md", "最早 もはや 벌써\n")
     run_import(session, get_settings())
     batch, = pending_checks(session)
     # 받아 간 사이에 시간에 단어가 더해져 시간이 두 작업에 나뉘었다. 받아 간 작업이 대기로 돌아왔다.
     batch.status = "진행 중"
     session.commit()
-    write(notes, "어휘/시간.md", "すぐ 바로\nとっくに 벌써\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 바로\n疾っくに とっくに 벌써\n")
     run_import(session, get_settings())
     assert len(pending_checks(session)) == 1
     batch.status = "대기"
     session.commit()
     assert len(pending_checks(session)) == 2
-    write(notes, "어휘/시간.md", "すぐ 바로\nとっくに 벌써\nもはや 이미\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 바로\n疾っくに とっくに 벌써\n既に すでに 이미\n")
     run_import(session, get_settings())
     checks = pending_checks(session)
     assert [[card["note"] for card in task.input["cards"]] for task in checks] == [["기타"], ["시간"]]
-    assert [row["surface"] for row in checks[1].input["words"]] == ["すぐ", "とっくに", "もはや"]
+    assert [row["surface"] for row in checks[1].input["words"]] == ["直ぐ", "疾っくに", "既に"]
 
 
 def test_a_claimed_batch_is_left_alone(session, notes, monkeypatch):
     monkeypatch.setattr(tasks_module, "CHECK_WORDS_BATCH", 3)
-    write(notes, "어휘/시간.md", "すぐ 바로\n")
-    write(notes, "어휘/기타.md", "もう 벌써\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 바로\n")
+    write(notes, "어휘/기타.md", "最早 もはや 벌써\n")
     run_import(session, get_settings())
     batch, = pending_checks(session)
     before = (batch.input, batch.target)
     batch.status = "진행 중"
     session.commit()
-    write(notes, "어휘/시간.md", "すぐ 바로\nとっくに 벌써\n")
+    write(notes, "어휘/시간.md", "直ぐ すぐ 바로\n疾っくに とっくに 벌써\n")
     run_import(session, get_settings())
     assert (batch.status, batch.input, batch.target) == ("진행 중", *before)
     fresh, = pending_checks(session)
     assert fresh.input["cards"] == [{"card": 1, "kanji": None, "note": "시간"}]
-    assert [row["surface"] for row in fresh.input["words"]] == ["とっくに"]
+    assert [row["surface"] for row in fresh.input["words"]] == ["疾っくに"]
 
 
 def test_pruning_a_batch_drops_cards_left_without_words(session, notes):
     write(notes, "0001.md", "## 明 밝을 명\n0001\n### 특\n明日 あした 내일\n")
-    write(notes, "어휘/시간.md", "もう 벌써\n")
+    write(notes, "어휘/시간.md", "最早 もはや 벌써\n")
     run_import(session, get_settings())
     check, = pending_checks(session)
     assert [card["card"] for card in check.input["cards"]] == [1, 2]
     tomorrow = session.scalar(select(Word.id).where(Word.surface == "明日"))
     assert tasks_module.prune_words(check, {tomorrow})
     assert check.input["cards"] == [{"card": 1, "kanji": None, "note": "시간"}]
-    assert [(row["ref"], row["card"], row["surface"]) for row in check.input["words"]] == [(1, 1, "もう")]
-    assert check.target == {"word": [session.scalar(select(Word.id).where(Word.surface == "もう"))]}
+    assert [(row["ref"], row["card"], row["surface"]) for row in check.input["words"]] == [(1, 1, "最早")]
+    assert check.target == {"word": [session.scalar(select(Word.id).where(Word.surface == "最早"))]}
 

@@ -29,6 +29,8 @@ export type ImportItem = {
   elapsed_s: number | null;
   tokens: number | null;
   error: string | null;
+  // 표기에 한자가 없어 뺀 항목의 수. 아직 읽지 않았으면 null
+  excluded_count?: number | null;
 };
 
 // 단계: 읽기 → 검사 → 합치기 → 임시 한자 → 관련어 → 예문. state의 none은 그 노트에 없는 단계다
@@ -41,9 +43,19 @@ export type WorkflowResult = {
   examples: number | null;
   relations: number | null;
 };
-export type Workflow = Omit<ImportItem, "step"> & {
+// 표기에 한자가 없어 뺀 항목. items는 빼기 전에 읽은 단어 수, kept는 남은 처리 대상의 수다
+export type Excluded = { count: number; surfaces: string[]; items: number; kept: number };
+// 형식을 누가 정했나. 판별기의 확률이 선을 넘어 서버가 정했으면 auto, 사람이 골랐으면 person. 노트 폴더의 넣기는 null
+export type FormatDecidedBy = "auto" | "person";
+export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   model: string | null;
   probabilities: Probabilities | null;
+  format_decided_by?: FormatDecidedBy | null;
+  // 서버의 선(YOMORI_FORMAT_THRESHOLD). 없으면 늘 사람에게 묻는다
+  format_threshold?: number | null;
+  excluded?: Excluded | null;
+  // 후속 작업 없이 끝낸 까닭(모든 항목이 표기에 한자가 없을 때)
+  ended?: string | null;
   steps: WorkflowStep[];
   result: WorkflowResult | null;
 };

@@ -24,6 +24,13 @@ class Fixed(TypedDict):
     fix: str
 
 
+class Excluded(TypedDict):
+    """표기에 한자가 없어 넣지 않은 항목. 형식 오류(`Unreadable`)와 다르다."""
+    file: str
+    line: int | None
+    surface: str
+
+
 class Unreadable(TypedDict):
     file: str
     line: int
@@ -123,6 +130,7 @@ class Notes:
     categories: list[str] = field(default_factory=list)
     fixed: list[Fixed] = field(default_factory=list)
     unreadable: list[Unreadable] = field(default_factory=list)
+    excluded: list[Excluded] = field(default_factory=list)
 
     def record_fixes(self, file: str, lines: list[Line]) -> None:
         self.fixed.extend(
@@ -339,6 +347,42 @@ def without_gaps(text: str) -> str:
 def is_expression_text(text: str) -> bool:
     """표현의 표기로 읽을 수 있는 글. 한자, 가나, `々`, `〜`이고 빈자리만은 아니다."""
     return bool(without_gaps(text)) and all(is_kana(char) or is_kanji(char) or char in "々" + GAP for char in text)
+
+
+def written_with_kanji(surface: str) -> bool:
+    """v3: 넣을 수 있는 표기인가. 표기에 한자가 하나 이상 있다. 명세 "v3 워크플로"의 "1. 읽기".
+
+    표현은 빈자리 `〜`를 빼고 본다. 장음 부호 `ー`는 가나라서 한자로 세지 않는다.
+    반복 부호 `々`도 한자로 세지 않는다. 앞 글자를 되풀이하는 표시이지 한자가 아니고, 바르게 적은 표기에는
+    그 앞에 한자가 있다(時々, 〜次第々々). `々`만 있고 한자가 없는 표기는 한자 표기로 보지 않는다.
+    음훈, 읽기, 뜻, 붙는 꼴, 예문은 보지 않는다. 표기만 본다.
+    """
+    return any(is_kanji(char) for char in without_gaps(gapped(surface)))
+
+
+def exclude_kana_words(notes: Notes) -> list[Excluded]:
+    """표기에 한자가 없는 단어와 표현을 읽은 것에서 뺀다. 뺀 것은 `notes.excluded`에 적고 돌려준다.
+
+    한자 카드는 카드에 적은 단어를, 어휘와 표현 노트는 줄과 블록을 본다. 카드 자체(한자, 음, 훈)는 빼지 않는다.
+    노트 파일은 그대로다. 넣기(`run_import`)와 화면의 읽어 보기(`note_format.read_as`)가 함께 쓴다.
+    """
+    found: list[Excluded] = []
+
+    def keep(lines: list[WordLine]) -> list[WordLine]:
+        kept = []
+        for line in lines:
+            if written_with_kanji(line.surface):
+                kept.append(line)
+            else:
+                found.append({"file": line.file or "", "line": line.line, "surface": line.surface})
+        return kept
+
+    for card in notes.cards:
+        card.words = keep(card.words)
+    for note in (*notes.vocabulary, *notes.expressions):
+        note.words = keep(note.words)
+    notes.excluded.extend(found)
+    return found
 
 
 def has_hangul(text: str) -> bool:
