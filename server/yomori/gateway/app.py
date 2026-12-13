@@ -572,7 +572,8 @@ def create_gateway(
             return refused
         form = await request.form(max_fields=4, max_part_size=1024)
         sample = str(form.get("sample", ""))
-        request_key = str(form.get("request_key", ""))[:100]
+        # 인스턴스의 키는 100자까지다. 앞에 "practice-"를 붙이므로 그만큼 줄인다
+        request_key = str(form.get("request_key", ""))[:100 - len("practice-")]
         notes = practice_notes(settings)
         if not sample.isdigit() or int(sample) >= len(notes):
             return error(400, "bad_sample", "없는 연습 노트다")

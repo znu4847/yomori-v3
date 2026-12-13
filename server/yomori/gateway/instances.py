@@ -98,6 +98,8 @@ class Instances:
         self._daily: tuple[float, dict] = (-1e18, {})
         self._last_wake = -1e18
         self._usage: tuple[float, dict] = (-1e18, {})
+        # 띠를 셈하는 것은 한 번에 하나(나머지는 그 결과를 기다린다)
+        self._usage_lock = threading.Lock()
         self.registry = Registry(settings)
 
     # 폴더
@@ -231,9 +233,14 @@ class Instances:
         가격은 Hermes 세션 DB(`state.db`)의 입력·캐시 읽기·캐시 쓰기·출력 토큰으로 센다. 사용자 작업꾼의 임시 폴더(TMPDIR)가
         사용자 폴더 안이라 세션의 cwd로 누구의 세션인지 안다. 모델의 단가를 모르면 가격은 None. 세션에서 찾은 양이
         장부(token_use)의 합보다 많이 적으면 어림(`estimate`)으로 표시한다."""
-        stamp, cached = self._usage
-        if time.monotonic() - stamp < max_age:
-            return cached
+        with self._usage_lock:
+            stamp, cached = self._usage
+            if time.monotonic() - stamp < max_age:
+                return cached
+            return self._count_usage()
+
+    def _count_usage(self) -> dict:
+        """`self._usage_lock`을 쥐고 부른다."""
         admins = self.admin_ids()
         daily = self.daily(admins)
         since = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
