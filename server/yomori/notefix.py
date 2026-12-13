@@ -19,6 +19,7 @@ from unicodedata import category, normalize
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from yomori import outside
 from yomori.config import Settings
 from yomori.db import utc_now
 from yomori.importer.cards import (
@@ -42,7 +43,8 @@ from yomori.importer.words import (
 from yomori.jmdict.lookup import lookup_with_connection, open_dictionary
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji
 from yomori.models import (
-    Example, Fix, Intake, Kanji, MemoLink, QuizMiss, QuizTally, ReviewState, Task, Word, WordCategory, WordGloss, WordKanji, WordRelation, make_gloss_key,
+    Example, Fix, Intake, Kanji, MemoLink, QuizMiss, QuizTally, ReviewState, Task, Word, WordCategory, WordGloss, WordKanji,
+    WordOutside, WordRelation, make_gloss_key,
 )
 from yomori.review import (
     EXAMPLE, NO_GLOSS, OPEN, VALUE_FIELDS, current_value, drop_open, example_values, fixes_of, same_spot, sync_review,
@@ -625,6 +627,15 @@ def merge_words(session: Session, source: Word, target: Word) -> None:
         if (link.memo_id, link.linked_by) not in memo_links:
             link.word = target
 
+    # 단어장에 없는 비슷한 말·반대말. 남는 단어에 이미 있거나 남는 단어 자신을 가리키는 줄은 버린다
+    held = {(row.surface, row.reading) for row in session.scalars(select(WordOutside).where(WordOutside.word_id == target.id))}
+    for row in list(session.scalars(select(WordOutside).where(WordOutside.word_id == source.id))):
+        if (row.surface, row.reading) in held or (row.surface, row.reading) == (target.surface, hiragana(target.reading)):
+            session.delete(row)
+        else:
+            row.word_id = target.id
+            held.add((row.surface, row.reading))
+
     for intake in session.scalars(select(Intake).where(Intake.word_id == source.id)):
         intake.word = target
     for task in session.scalars(select(Task).where(Task.status.in_(ACTIVE_STATUSES))):
@@ -799,6 +810,8 @@ def apply_word(session: Session, fix: Fix, value: str, settings: Settings, now: 
             word.surface, word.reading = new_key
             session.flush()
             relink(session, word, positions, dictionaries, rebuild=field == "표기")
+            # 바뀐 표기·읽기로 다른 단어에 남아 있던 "단어장에 없는 말"은 이제 단어장에 있다
+            outside.settle(session, [word])
         else:
             if new_key in groups_before:
                 synced = synced and other.source_hash == word_hash(new_key[0], groups_before[new_key])

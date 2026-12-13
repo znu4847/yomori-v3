@@ -74,6 +74,7 @@ Python `mcp` SDK의 stdio 서버. Hermes가 띄우고, 도구는 v3 서버의 AP
 | `propose_fix(target, field, suggestion, reason)` | 고칠 후보를 올린다 | 값을 바꾸지 않는다. v2와 같은 중복 규칙 |
 | `set_reading_type(word_id, kanji, type)` | 코드가 정하지 못한 읽기 종류 | 정하지 못한 것만 받는다 |
 | `add_relation(a, b, kind, note)` | 관련어 | 이미 이어진 짝은 받지 않는다 |
+| `add_other(word_id, surface, reading, kind)` | 단어장에 없는 비슷한 말·반대말 | 단어장에 같은 표기·읽기가 있으면 잇는다. 읽기는 가나만, 단어마다 셋까지 |
 | `add_example(word_id, sentence, reading, korean, unsure)` | 예문 | `check_example`을 통과해야 받는다. 단어마다 셋까지 |
 
 에이전트가 내가 적은 값을 바꾸는 도구는 없다. 도구를 부를 때마다 어느 작업에서 불렀는지와 결과를 기록한다(비교에 쓴다).

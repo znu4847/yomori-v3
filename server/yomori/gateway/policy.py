@@ -78,3 +78,8 @@ def starts_import(method: str, path: str) -> bool:
 
 def is_note(method: str, path: str) -> bool:
     return method == "POST" and NOTE.fullmatch(path) is not None
+
+
+def is_outside_import(method: str, path: str) -> bool:
+    """단어 상세의 "단어장에 넣기". 노트 한 줄을 정해진 방식(A, 워크플로 + 에이전트)으로 넣는 넣기의 시작이다."""
+    return method == "POST" and re.fullmatch(OUTSIDE_IMPORT, path) is not None

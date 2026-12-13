@@ -34,7 +34,7 @@ from yomori.jmdict.lookup import lookup_with_connection, open_dictionary
 from yomori.jmdict.pos import pos_names
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji as lookup_kanji_entries
 from yomori.models import (
-    Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordOutside, WordRelation,
+    Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordRelation,
 )
 from yomori.trace import current_attempt
 
@@ -599,7 +599,8 @@ def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: st
 )
 def add_other(context: Context, word_id: int, surface: str, reading: str, kind: str) -> dict[str, Any]:
     """후보에 없지만 떠오른 관련어 하나(단계별 관련어 작업의 `others`와 같다). 단어장에 같은 표기와 읽기의 단어가 있으면
-    관련어로 잇고(`linked`), 없으면 "단어장에 없는 말"로 그 단어에 남긴다(`kept`). 단어마다 넣기 하나에 셋까지 남긴다."""
+    관련어로 잇고(`linked`), 없으면 "단어장에 없는 말"로 그 단어에 남긴다(`kept`). 이은 것과 남긴 것을 합쳐 단어마다
+    작업 하나에 셋까지 받는다(단계별 관련어 작업이 others를 앞의 셋만 보는 것과 같다)."""
     word = card_word(context, word_id)
     if kind not in RELATION_KINDS:
         raise Refused(f"kind는 {', '.join(RELATION_KINDS)} 가운데 하나다")
@@ -608,14 +609,14 @@ def add_other(context: Context, word_id: int, surface: str, reading: str, kind: 
         raise Refused("surface와 reading이 있어야 한다")
     if not kana_only(reading):
         raise Refused("reading은 가나로만 쓴다")
-    run_id = context.task.run_id
-    kept = context.session.scalar(select(func.count()).select_from(WordOutside).where(
-        WordOutside.word_id == word.id, WordOutside.source == "에이전트",
-        WordOutside.run_id.is_(None) if run_id is None else WordOutside.run_id == run_id,
-    )) or 0
-    if kept >= outside.PER_WORD:
+    if any(char.isspace() for char in surface):
+        raise Refused("surface에 띄어쓰기를 넣지 않는다")
+    done = sum(1 for arguments in context.session.scalars(select(ToolCall.arguments).where(
+        ToolCall.task_id == context.task.id, ToolCall.tool == "add_other", ToolCall.ok.is_(True),
+    )) if isinstance(arguments, dict) and arguments.get("word_id") == word.id)
+    if done >= outside.PER_WORD:
         raise Refused(f"이 단어에는 이미 {outside.PER_WORD}개를 남겼다(단어마다 셋까지)")
-    action = outside.keep(context.session, word, surface, reading, kind, source="에이전트", run_id=run_id)
+    action = outside.keep(context.session, word, surface, reading, kind, source="에이전트", run_id=context.task.run_id)
     if action == "same":
         raise Refused("그 단어 자신이거나 이미 남긴 단어다")
     return {"action": action}

@@ -51,6 +51,9 @@ def test_relate_keeps_others_that_are_not_in_the_wordbook(session, client):
     send(client, task, answer(1, [], [
         ("出口", "でぐち", "반의"), ("玄関", "ゲンカン", "유의"), ("退出", "", "반의"), ("入場", "にゅうじょう", "유의"),
     ]))
+    # 넣을 수 없는 줄(읽기가 가나가 아니다, 표기에 띄어쓰기가 있다)도 남기지 않는다
+    odd = relate_task(session, [(exit_, [])])
+    send(client, odd, answer(1, [], [("退出", "taishutsu", "반의"), ("退 出", "たいしゅつ", "반의"), ("退場", "たいじょう(退場)", "반의")]))
     assert relations(session) == []
     assert kept(session) == [("入口", "玄関", "げんかん", "유의", "에이전트")]
     assert session.scalar(select(WordOutside.run_id)) == task.run_id
@@ -94,9 +97,9 @@ def test_import_button_queues_one_line_and_the_word_links_when_it_arrives(sessio
     assert response.status_code == 201
     body = response.json()
     run = session.get(Run, body["id"])
-    # 어휘 노트 한 줄(표기, 읽기). 방식은 워크플로 + 에이전트(어휘는 단어 에이전트, C)다
+    # 어휘 노트 한 줄(표기, 읽기). 방식은 워크플로 + 에이전트(A). 노트 이름에 읽기까지 넣어 같은 표기의 다른 단어를 덮지 않는다
     assert (body["status"], run.format, run.mode, run.note, run.note_text, run.format_decided_by) == (
-        "queued", "vocab", "C", "玄関.md", "玄関 げんかん\n", "person",
+        "queued", "vocab", "A", "玄関(げんかん).md", "玄関 げんかん\n", "person",
     )
     detail = client.get(f"/api/words/{entrance.id}").json()["outside"]["similar"]
     assert detail[0]["importing"] is True
@@ -111,6 +114,41 @@ def test_import_button_queues_one_line_and_the_word_links_when_it_arrives(sessio
     assert relations(session) == [("入口", "玄関", "유의", None, "에이전트")]
     assert kept(session) == []
     assert client.get(f"/api/words/{entrance.id}").json()["outside"] == {"similar": [], "opposite": []}
+
+
+def test_same_word_on_two_rows_is_imported_once(session, client):
+    entrance, exit_ = entrance_and_exit(session)
+    first = WordOutside(word_id=entrance.id, surface="玄関", reading="げんかん", kind="유의", source="에이전트")
+    second = WordOutside(word_id=exit_.id, surface="玄関", reading="げんかん", kind="유의", source="에이전트")
+    session.add_all([first, second])
+    session.commit()
+    run_id = client.post(f"/api/words/{entrance.id}/outside/{first.id}/import").json()["id"]
+    # 다른 단어의 줄에도 넣는 중이 보이고, 눌러도 같은 넣기다
+    assert client.get(f"/api/words/{exit_.id}").json()["outside"]["similar"][0]["importing"] is True
+    again = client.post(f"/api/words/{exit_.id}/outside/{second.id}/import")
+    assert (again.status_code, again.json()["id"]) == (200, run_id)
+    assert session.scalar(select(text("count(*)")).select_from(Run)) == 1
+    # 들어오면 두 줄 모두 관련어가 된다
+    import_queue.start_next(session)
+    assert sorted(relations(session)) == [("入口", "玄関", "유의", None, "에이전트"), ("出口", "玄関", "유의", None, "에이전트")]
+    assert kept(session) == []
+
+
+def test_merging_words_keeps_their_rows(session):
+    from yomori.notefix import merge_words
+
+    entrance, exit_ = entrance_and_exit(session)
+    session.add_all([
+        WordOutside(word_id=exit_.id, surface="玄関", reading="げんかん", kind="유의", source="에이전트"),
+        WordOutside(word_id=exit_.id, surface="退出", reading="たいしゅつ", kind="반의", source="에이전트"),
+        WordOutside(word_id=entrance.id, surface="退出", reading="たいしゅつ", kind="동의", source="에이전트"),
+        WordOutside(word_id=exit_.id, surface="入口", reading="いりぐち", kind="동의", source="에이전트"),
+    ])
+    session.commit()
+    merge_words(session, exit_, entrance)
+    session.commit()
+    # 옮기되, 남는 단어에 이미 있는 것(退出)과 남는 단어 자신(入口)은 버린다
+    assert kept(session) == [("入口", "玄関", "げんかん", "유의", "에이전트"), ("入口", "退出", "たいしゅつ", "동의", "에이전트")]
 
 
 def test_import_button_refuses_kana_words_and_links_words_already_in(session, client):
@@ -180,13 +218,13 @@ def test_word_agent_leaves_other_words_with_add_other(session, vocab, client):
         (other("明日", "明朝", "みょうちょう"), "묶음에 든 단어가 아니다"),
     ):
         assert refused["ok"] is False and said in refused["message"]
-    assert other("出発", "発車", "はっしゃ")["ok"] and other("出発", "旅立ち", "たびだち")["ok"]
-    # 단어마다 넣기 하나에 셋까지 남긴다
+    assert other("出発", "出 立", "しゅったつ")["ok"] is False
+    assert other("出発", "発車", "はっしゃ")["ok"]
+    # 이은 것(明日)과 남긴 것을 합쳐 단어마다 작업 하나에 셋까지 받는다
     limited = other("出発", "門出", "かどで")
     assert limited["ok"] is False and "셋까지" in limited["message"]
     assert kept(session, words["出発"]) == [
         ("出発", "出立", "しゅったつ", "유의", "에이전트"), ("出発", "発車", "はっしゃ", "유의", "에이전트"),
-        ("出発", "旅立ち", "たびだち", "유의", "에이전트"),
     ]
     assert {row.run_id for row in session.scalars(select(WordOutside))} == {vocab.id}
 
@@ -197,10 +235,12 @@ def test_migration_backfills_others_from_finished_relate_tasks(database):
     config, engine = database
     command.downgrade(config, "0028")
     task = ("INSERT INTO task (kind, input, target, output, status, origin, run_id, mode, attempts, created_at, "
-            "finished_at) VALUES ('relate', '{}', :target, :output, :status, '넣기', NULL, 'v2', 0, "
+            "finished_at) VALUES ('relate', :input, :target, :output, :status, '넣기', NULL, 'v2', 0, "
             "'2026-12-14 00:00:00', '2026-12-14 01:00:00')")
     with engine.begin() as connection:
-        for word_id, surface, reading in ((1, "入口", "いりぐち"), (2, "出口", "でぐち"), (3, "入場", "にゅうじょう")):
+        # 入場은 그 작업의 후보였고, 門은 그 뒤에 단어장에 들어왔다(그때는 버려졌다)
+        for word_id, surface, reading in ((1, "入口", "いりぐち"), (2, "出口", "でぐち"), (3, "入場", "にゅうじょう"),
+                                          (4, "門", "もん")):
             connection.execute(text(
                 "INSERT INTO word (id, surface, reading, source, agent_done, edited, needs_review, created_at, "
                 "updated_at) VALUES (:id, :surface, :reading, '책', 0, 0, 0, '2026-12-14 00:00:00', "
@@ -209,14 +249,19 @@ def test_migration_backfills_others_from_finished_relate_tasks(database):
         output = {"words": [
             {"ref": 1, "relations": [], "others": [
                 {"surface": "玄関", "reading": "ゲンカン", "kind": "유의"},  # 남긴다(히라가나로)
-                {"surface": "入場", "reading": "にゅうじょう", "kind": "유의"},  # 단어장에 있어 그때 이었다
+                {"surface": "入場", "reading": "にゅうじょう", "kind": "유의"},  # 그 줄의 후보였다(relations에서 판단)
                 {"surface": "退出", "reading": "たいしゅつ", "kind": "반의"},
                 {"surface": "門", "reading": "もん", "kind": "유의"},  # 넷째는 받지 않았다
             ]},
-            {"ref": 2, "relations": [], "others": [{"surface": "退出", "reading": "", "kind": "동의"}]},
+            {"ref": 2, "relations": [], "others": [
+                {"surface": "退出", "reading": "", "kind": "동의"}, {"surface": "門", "reading": "モン", "kind": "유의"},
+                {"surface": "退場", "reading": "taijou", "kind": "반의"},
+            ]},
             {"ref": 3, "relations": [], "others": "모양이 틀렸다"},
         ]}
-        values = {"target": json.dumps({"word": [1, 2, 99]}), "output": json.dumps(output, ensure_ascii=False)}
+        given = {"words": [{"candidates": [{"id": 3}]}, {"candidates": []}, {"candidates": []}]}
+        values = {"target": json.dumps({"word": [1, 2, 99]}), "output": json.dumps(output, ensure_ascii=False),
+                  "input": json.dumps(given)}
         connection.execute(text(task), {**values, "status": "끝남"})
         # 끝나지 않은 작업의 출력은 보지 않는다
         connection.execute(text(task), {**values, "status": "실패"})
@@ -229,6 +274,10 @@ def test_migration_backfills_others_from_finished_relate_tasks(database):
         (1, "玄関", "げんかん", "유의", "에이전트"), (1, "退出", "たいしゅつ", "반의", "에이전트"),
     ]
     assert rows[0][5].startswith("2026-12-14 01:00:00")
+    # 뒤에 들어온 門은 관련어로 잇는다(出口의 줄). 후보였던 入場은 잇지 않는다. 같은 짝은 한 번이다
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT word_a_id, word_b_id, kind, created_by FROM word_relation ORDER BY id")).all() == [(2, 4, "유의", "에이전트")]
     command.downgrade(config, "0028")
     with engine.connect() as connection:
         assert "word_outside" not in [row[0] for row in connection.execute(text(
