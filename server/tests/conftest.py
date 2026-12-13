@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 SERVER = Path(__file__).resolve().parents[1]
 TABLES = {
     "kanji", "kanji_reading", "word", "word_gloss", "category", "memo",
-    "word_kanji", "word_category", "memo_link", "word_relation",
+    "word_kanji", "word_category", "memo_link", "word_relation", "word_outside",
     "run", "task", "intake", "suggested_category", "token_use", "fix", "example",
     "quiz_miss", "quiz_tally", "review_state", "review_setting", "review_new_word", "recommendation", "recommendation_item",
     "grammar_note", "grammar_item", "grammar_example", "tool_call", "judgment", "task_attempt", "agent_event",

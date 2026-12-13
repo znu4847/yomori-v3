@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
+from yomori import outside
 from yomori.importer.expressions import (
     SCREEN_EXPRESSION_SOURCE, clear_expression, is_expression, keep_screen_examples, lookup_surface, save_expression,
 )
@@ -200,6 +201,7 @@ def save_words(
     dictionary: dict[str, list[Candidate]] = {}
     changed = []
     review = []
+    created_words = []
     loaded_glosses = False
     for (surface, reading), sources in groups.items():
         source_glosses = list(dict.fromkeys(tuple(source.glosses) for source in sources.values()))
@@ -215,6 +217,7 @@ def save_words(
             word = Word(surface=surface, reading=reading, source=word_source(sources))
             session.add(word)
             words[surface, reading] = word
+            created_words.append(word)
         elif not loaded_glosses:
             for line in session.scalars(select(WordGloss).order_by(WordGloss.position, WordGloss.id)):
                 existing_glosses[line.word_id].append(line)
@@ -255,6 +258,8 @@ def save_words(
         changed.append(ImportedWord(word, sources, saved, candidates, match))
 
     session.flush()
+    # 다른 단어에 "단어장에 없는 말"로 남겨 둔 단어가 들어왔으면 관련어로 잇는다(명세 "화면/v3 단어 상세")
+    outside.settle(session, created_words)
     report.needs_review.extend(
         {"kind": "word", "id": word.id, "label": str(word), "note": word.review_note}
         for word in review

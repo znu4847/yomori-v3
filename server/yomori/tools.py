@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 # queue가 kinds를 먼저 불러야 example을 부를 수 있다(kinds와 example이 서로 부른다).
 from yomori.agent.queue import settle  # isort: skip
-from yomori import review
+from yomori import outside, review
 from yomori.agent import kanji_agent_prompt, word_agent_prompt
 from yomori.agent.example import (
     conjugates, has_hangul, has_kana, is_hiragana, resolve, surface_stem, surfaces_of,
@@ -28,12 +28,14 @@ from yomori.db import utc_now
 from yomori.importer.example import EXAMPLES_PER_WORD, examples_of, standing, word_hash
 from yomori.importer.expressions import is_expression
 from yomori.importer.kanji_readings import candidates as reading_candidates
-from yomori.importer.readings import is_kanji
+from yomori.importer.readings import is_kanji, kana_only
 from yomori.importer.relate import find_candidates, load_vocabulary
 from yomori.jmdict.lookup import lookup_with_connection, open_dictionary
 from yomori.jmdict.pos import pos_names
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji as lookup_kanji_entries
-from yomori.models import Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordRelation
+from yomori.models import (
+    Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordOutside, WordRelation,
+)
 from yomori.trace import current_attempt
 
 # 작업 하나에 도구를 부를 수 있는 위. 넘으면 그 작업은 실패로 끝난다.
@@ -589,6 +591,34 @@ def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: st
     context.session.add(relation)
     context.session.flush()
     return {"relation_id": relation.id}
+
+
+@tool(
+    {"word_id": int, "surface": str, "reading": str, "kind": str}, WORD_WRITERS,
+    use="쓰기", about="find_related의 후보에 없는 동의어, 유의어, 반의어를 맡은 단어에 남깁니다",
+)
+def add_other(context: Context, word_id: int, surface: str, reading: str, kind: str) -> dict[str, Any]:
+    """후보에 없지만 떠오른 관련어 하나(단계별 관련어 작업의 `others`와 같다). 단어장에 같은 표기와 읽기의 단어가 있으면
+    관련어로 잇고(`linked`), 없으면 "단어장에 없는 말"로 그 단어에 남긴다(`kept`). 단어마다 넣기 하나에 셋까지 남긴다."""
+    word = card_word(context, word_id)
+    if kind not in RELATION_KINDS:
+        raise Refused(f"kind는 {', '.join(RELATION_KINDS)} 가운데 하나다")
+    surface, reading = surface.strip(), "".join(reading.split())
+    if not surface or not reading:
+        raise Refused("surface와 reading이 있어야 한다")
+    if not kana_only(reading):
+        raise Refused("reading은 가나로만 쓴다")
+    run_id = context.task.run_id
+    kept = context.session.scalar(select(func.count()).select_from(WordOutside).where(
+        WordOutside.word_id == word.id, WordOutside.source == "에이전트",
+        WordOutside.run_id.is_(None) if run_id is None else WordOutside.run_id == run_id,
+    )) or 0
+    if kept >= outside.PER_WORD:
+        raise Refused(f"이 단어에는 이미 {outside.PER_WORD}개를 남겼다(단어마다 셋까지)")
+    action = outside.keep(context.session, word, surface, reading, kind, source="에이전트", run_id=run_id)
+    if action == "same":
+        raise Refused("그 단어 자신이거나 이미 남긴 단어다")
+    return {"action": action}
 
 
 @tool(

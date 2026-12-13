@@ -97,6 +97,11 @@ def build_server() -> MCPServer:
         return answer("add_relation", {"task_id": task_id, "word_a": word_a, "word_b": word_b, "kind": kind, "note": note})
 
     @server.tool()
+    def add_other(task_id: int, word_id: int, surface: str, reading: str, kind: str) -> str:
+        """find_related의 후보에 없지만 그 단어의 동의어, 유의어, 반의어로 먼저 떠오르는 단어를 남긴다. reading은 가나만, kind는 동의, 유의, 반의. 단어장에 같은 표기와 읽기의 단어가 있으면 잇고(action linked), 없으면 그 단어에 "단어장에 없는 말"로 남긴다(kept). 단어마다 셋까지. 카드당 에이전트와 단어 에이전트만."""
+        return answer("add_other", {"task_id": task_id, "word_id": word_id, "surface": surface, "reading": reading, "kind": kind})
+
+    @server.tool()
     def add_example(task_id: int, word_id: int, sentence: str, reading: str, korean: str, unsure: bool) -> str:
         """이 작업의 단어에 예문을 넣는다. reading은 문장 전체의 읽기(가나만), korean은 한국어 뜻. check_example을 통과해야 들어가고 단어마다 셋까지다. 표현에는 받지 않는다. 카드당 에이전트와 단어 에이전트만."""
         return answer("add_example", {

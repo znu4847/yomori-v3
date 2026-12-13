@@ -87,14 +87,14 @@ def test_override_beats_kind_and_environment(monkeypatch):
 
 
 def test_b_prompt_asks_three_examples_and_its_version_survives_claim(session, notes):
-    assert card_agent_prompt.VERSION == "B-2"
+    assert card_agent_prompt.VERSION == "B-3"
     assert "문장을 셋 넣는다" in card_agent_prompt.INSTRUCTION
-    assert prompt_version("card_agent", "B") == "B-2"
+    assert prompt_version("card_agent", "B") == "B-3"
     write(notes, "0001.md", MING)
     run_import(session, get_settings(), mode="B")
     claimed = queue.claim(session, get_settings(), utc_now(), ["card_agent"])["task"]
     # 받아 갈 때 판을 다시 적어도 v2로 덮지 않는다
-    assert session.get(Task, claimed["id"]).prompt_version == "B-2"
+    assert session.get(Task, claimed["id"]).prompt_version == "B-3"
 
 
 # 받아 가기와 결과
@@ -177,7 +177,7 @@ def test_upload_records_model_and_memo_and_runs_list_them(session, notes, client
     assert (run.mode, run.model, run.provider, run.memo) == ("B", "gpt-5.5", None, "예문 셋 시험")
     listed = client.get("/api/experiment/runs").json()["runs"][0]
     assert {key: listed[key] for key in ("mode", "model", "provider", "memo", "prompt_version", "models_used")} == {
-        "mode": "B", "model": "gpt-5.5", "provider": None, "memo": "예문 셋 시험", "prompt_version": "B-2",
+        "mode": "B", "model": "gpt-5.5", "provider": None, "memo": "예문 셋 시험", "prompt_version": "B-3",
         "models_used": [],
     }
     claimed = claim(client)["task"]
@@ -185,7 +185,7 @@ def test_upload_records_model_and_memo_and_runs_list_them(session, notes, client
     client.post(f"/api/agent/tasks/{claimed['id']}/result",
                 json={"output": {"summary": "끝", "words_checked": 2}, "tokens": 5, "model": "gpt-5.5"})
     listed = client.get("/api/experiment/runs").json()["runs"][0]
-    assert (listed["prompt_version"], listed["models_used"]) == ("B-2", ["gpt-5.5"])
+    assert (listed["prompt_version"], listed["models_used"]) == ("B-3", ["gpt-5.5"])
 
 
 def test_upload_empty_model_is_the_default(session, notes, client):

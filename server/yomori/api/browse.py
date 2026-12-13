@@ -12,6 +12,7 @@ from yomori import values
 from yomori import review
 from yomori.api.kanji_relations import kanji_relations
 from yomori.api.kanji_sounds import kanji_sounds
+from yomori.api.outside import outside_rows
 from yomori.api.shapes import kanji_cards, word_cards, word_glosses, word_kanji_links
 from yomori.agent.queue import paused
 from yomori.config import get_settings
@@ -278,6 +279,8 @@ def word_detail(id: str, session: DatabaseSession):
         ],
         "same_reading": word_cards(session, same_reading),
         "relations": _relations(session, word.id),
+        # 단어장에 없는 비슷한 말·반대말(명세 "화면/v3 단어 상세")
+        "outside": outside_rows(session, word.id),
     }
 
 

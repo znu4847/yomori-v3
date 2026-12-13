@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from yomori import values
+from yomori import outside, values
 from yomori.importer.readings import hiragana
 from yomori.models import Task, Word, WordRelation
 
@@ -109,9 +109,12 @@ def apply_relate(session: Session, task: Task, output: Any) -> None:
             note = " ".join(relation.get("note", "").split()) if relation["kind"] == "유의" else ""
             link(session, word.id, relation["id"], relation["kind"], note or None, judged=True)
         for other in answer["others"][:OTHERS_LIMIT]:
-            # 후보에 없던 단어는 표기와 읽기가 같은 단어가 단어장에 있을 때만 잇는다.
             # 후보였던 단어는 relations에서 이미 판단했다. 고르지 않은 것을 여기서 잇지 않는다.
             other_id = by_name.get((other["surface"].strip(), hiragana(other["reading"].strip())))
-            if other_id is None or other_id == word.id or other_id in candidates:
+            if other_id is not None and other_id in candidates:
                 continue
-            link(session, word.id, other_id, other["kind"], None, judged=False)
+            # 단어장에 같은 표기와 읽기의 단어가 있으면 잇고, 없으면 "단어장에 없는 말"로 그 단어에 남긴다
+            # (명세 "화면/v3 단어 상세"). 읽기가 비어 있으면 남기지 않는다(넣을 수 없다)
+            if other["reading"].strip():
+                outside.keep(session, word, other["surface"], other["reading"], other["kind"],
+                             source="에이전트", run_id=task.run_id)
