@@ -14,6 +14,7 @@ Hermes는 프로필의 `state.db`(`<HERMES_HOME>/profiles/<프로필>/state.db`,
   모두 보았을 때만 둘의 차를 k번째 어시스턴트 메시지의 토큰으로 올린다. 아니면 null이다(어림하지 않는다).
 """
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -26,8 +27,14 @@ Post = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
 # Hermes의 기록을 읽는 사이(초). 올릴 것이 없어도 이만큼마다 살아 있다고 알린다.
 POLL_SECONDS = 1.0
 HEARTBEAT_SECONDS = 5.0
-# 서버에 닿지 않거나 서버가 5xx로 답하면 다음에 다시 올린다. 이만큼 잇달아 안 되면 그 묶음은 버린다.
-SEND_TRIES = 3
+# Hermes가 끝난 뒤의 마지막 올리기가 서버에 닿지 않으면(서버를 다시 띄우는 중) 쉬어 가며 다시 올린다.
+# 그 뒤에는 이 시도의 기록을 올릴 때가 없다.
+FINISH_TRIES = 5
+FINISH_WAIT = 2.0
+# 서버가 같은 묶음을 받다가 오류(5xx)를 이만큼 잇달아 내면 그 묶음을 버린다. 서버에 닿지 않는 것(다시 띄우는 중)과
+# 달리 묶음 안의 기록이 오류를 낼 수 있어서, 계속 남기면 그 뒤의 기록이 하나도 올라가지 못한다.
+SERVER_ERROR_TRIES = 3
+log = logging.getLogger(__name__)
 
 
 def hermes_home() -> Path:
@@ -65,6 +72,8 @@ def as_text(content: Any) -> str | None:
     """메시지의 글. 글이 아니면(여러 조각의 내용) JSON으로 적는다."""
     if content is None or isinstance(content, str):
         return content
+    if isinstance(content, bytes):
+        return content.decode("utf-8", errors="replace")
     return json.dumps(content, ensure_ascii=False)
 
 
@@ -81,7 +90,6 @@ class Trace:
         self.post, self.task_id, self.attempt = post, task_id, attempt
         self.pending: list[dict[str, Any]] = []
         self.sent_at = 0.0
-        self.failed = 0
         self.database: Path | None = None
         self.directory: str | None = None
         self.last_id = 0
@@ -91,6 +99,7 @@ class Trace:
         # 토큰을 아직 몰라 한 번 미룬 어시스턴트 메시지
         self.held: int | None = None
         self.final = False
+        self.server_errors = 0
 
     def prompt(self, text: str) -> None:
         self.pending.append({"key": "prompt", "type": "prompt", "at": time.time(), "text": text})
@@ -109,19 +118,32 @@ class Trace:
         if not self.final and stdout and stdout.strip():
             self.final = True
             self.pending.append({"key": "stdout", "type": "final", "at": time.time(), "text": stdout.strip()})
-        self.flush(force=True)
+        for attempt in range(FINISH_TRIES):
+            if self.flush(force=True) or attempt + 1 == FINISH_TRIES:
+                break
+            time.sleep(FINISH_WAIT)
 
-    def flush(self, force: bool = False) -> None:
+    def flush(self, force: bool = False) -> bool:
+        """쌓인 기록을 올린다. 서버가 받았으면(또는 받지 않기로 했으면) True다.
+
+        서버에 닿지 않았으면 버리지 않고 남겨 두었다가 다음에 함께 올린다. 같은 key는 서버가 한 번만 받으므로 다시
+        올려도 겹치지 않는다. 서버의 오류(5xx)이면 `SERVER_ERROR_TRIES`번까지 그렇게 하고 버린다. 받지 않기로 했으면
+        (4xx, 시도가 없다 따위) 다시 보내도 같으니 버린다.
+        """
         if not self.pending and not force and time.monotonic() - self.sent_at < HEARTBEAT_SECONDS:
-            return
+            return True
         status, _ = self.post(f"{self.task_id}/events", {"attempt": self.attempt, "events": self.pending})
         self.sent_at = time.monotonic()
-        # 서버에 닿지 않았거나 서버의 오류(5xx)이면 다음에 다시 올린다. 같은 key는 서버가 한 번만 받는다.
-        # 받았거나(2xx) 받지 않기로 했으면(4xx, 시도가 없다 따위) 다시 보내도 같으니 버린다.
-        if (status == 0 or status >= 500) and self.failed + 1 < SEND_TRIES:
-            self.failed += 1
-            return
-        self.pending, self.failed = [], 0
+        if status == 0:
+            return False
+        if status >= 500:
+            self.server_errors += 1
+            if self.server_errors < SERVER_ERROR_TRIES:
+                return False
+            log.warning("작업 %s의 흐름 %d줄을 버린다: 서버가 %d번 잇달아 %d로 답했다",
+                        self.task_id, len(self.pending), self.server_errors, status)
+        self.pending, self.server_errors = [], 0
+        return True
 
     def read(self, last: bool) -> list[dict[str, Any]]:
         if self.database is None or not self.database.exists():
@@ -139,7 +161,9 @@ class Trace:
         with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
             db.execute("BEGIN")
             sessions = db.execute(
-                f"SELECT id, coalesce(api_call_count, 0), {TOKENS} FROM sessions WHERE cwd = ?", (self.directory,),
+                f"SELECT id, coalesce(api_call_count, 0), {TOKENS} FROM sessions WHERE cwd IN (?, ?)",
+                # Hermes는 링크를 푼 실제 경로(os.getcwd)를 적는다. macOS의 임시 폴더(/var → /private/var) 따위
+                (self.directory, os.path.realpath(self.directory)),
             ).fetchall()
             if not sessions:
                 return []
@@ -165,14 +189,18 @@ class Trace:
                 break
             self.last_id = message_id
             at = float(at) if isinstance(at, (int, float)) else time.time()
-            if role == "assistant":
-                events += self.assistant(message_id, content, tool_calls, at)
-            elif role == "tool":
-                events.append({
-                    "key": f"m{message_id}", "type": "result", "at": at, "tokens": None,
-                    "call_id": text_or_none(tool_call_id), "tool": short_tool(text_or_none(tool_name)),
-                    "text": as_text(content),
-                })
+            # 행 하나를 읽지 못해도 앞뒤 행의 줄은 버리지 않는다
+            try:
+                if role == "assistant":
+                    events += self.assistant(message_id, content, tool_calls, at)
+                elif role == "tool":
+                    events.append({
+                        "key": f"m{message_id}", "type": "result", "at": at, "tokens": None,
+                        "call_id": text_or_none(tool_call_id), "tool": short_tool(text_or_none(tool_name)),
+                        "text": as_text(content),
+                    })
+            except (ValueError, TypeError, KeyError, AttributeError):
+                log.warning("Hermes의 메시지 %s를 읽지 못했다", message_id, exc_info=True)
         return events
 
     def assistant(self, message_id: int, content: Any, tool_calls: Any, at: float) -> list[dict[str, Any]]:

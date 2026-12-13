@@ -27,7 +27,9 @@ WORKER_TYPES = ("prompt", "speech", "call", "result", "final", "error")
 PAGE = 500
 STATUS = {"대기": "queued", "진행 중": "running", "끝남": "done", "실패": "failed"}
 NO_SERVER_RECORD = "서버에 이 호출의 기록이 없다"
-NO_HERMES_RECORD = "Hermes의 기록에서 이 호출을 찾지 못했다"
+NO_HERMES_RECORD = "시도가 닫힐 때까지 Hermes의 기록에서 이 호출을 찾지 못했다"
+# 서버만의 호출(`server-<id>`)에 붙인 call_id의 머리
+SERVER_CALL = "server-"
 
 
 def iso(value: datetime | None) -> str | None:
@@ -88,20 +90,40 @@ def plain_arguments(arguments: Any) -> Any:
     return arguments
 
 
+# MCP 층(pydantic의 느슨한 변환)이 참거짓으로 받는 글과 수
+TRUE_WORDS = frozenset({"true", "t", "yes", "y", "on", "1"})
+FALSE_WORDS = frozenset({"false", "f", "no", "n", "off", "0"})
+
+
+def same_value(hermes: Any, server: Any) -> bool:
+    """MCP 층이 Hermes의 값 `hermes`를 바꿔 서버에 `server`로 넘겼을 수 있는가."""
+    if isinstance(server, bool):
+        if isinstance(hermes, bool):
+            return hermes == server
+        if isinstance(hermes, (int, float)) and hermes in (0, 1):
+            return bool(hermes) == server
+        if isinstance(hermes, str):
+            word = hermes.lower()
+            return word in (TRUE_WORDS if server else FALSE_WORDS)
+        return False
+    if hermes == server:
+        return True
+    if isinstance(server, (int, float)) and isinstance(hermes, str):
+        try:
+            return float(hermes.strip()) == server
+        except ValueError:
+            return False
+    return False
+
+
 def same_arguments(hermes: Any, server: Any) -> bool:
-    """Hermes가 적은 인자와 서버가 받은 인자가 같은 호출의 것인가. MCP 층(pydantic)이 `"5"`를 5로 바꿔
-    넘기기도 해서 낱값은 글로도 견준다. 인자의 이름이 다르면(빠진 인자) 다른 호출이다."""
+    """Hermes가 적은 인자와 서버가 받은 인자가 같은 호출의 것인가. MCP 층(pydantic)은 모르는 인자를 버리고
+    값을 바꾼다(`"5"`→5, `"true"`→True). 그래서 서버가 받은 인자 이름마다 Hermes에도 있고 같은 값으로 바뀌는지만
+    본다. 서버가 받은 인자가 Hermes에 없으면(빠진 인자) 다른 호출이다."""
     hermes = plain_arguments(hermes)
     if not isinstance(hermes, dict) or not isinstance(server, dict):
         return hermes == server
-    if hermes.keys() != server.keys():
-        return False
-    return all(
-        hermes[name] == server[name] or (
-            not isinstance(hermes[name], (dict, list)) and not isinstance(server[name], (dict, list))
-            and str(hermes[name]) == str(server[name])
-        ) for name in hermes
-    )
+    return all(name in hermes and same_value(hermes[name], server[name]) for name in server)
 
 
 def latest_call(session: Session, task_id: int, attempt: int, call_id: str) -> AgentEvent | None:
@@ -152,11 +174,56 @@ def unwrap(content: str | None) -> str | None:
     return content
 
 
+def taken_by_server_call(session: Session, task_id: int, attempt: int, call_id: str | None,
+                         call: dict[str, Any] | None = None) -> bool:
+    """이 Hermes의 호출(결과이면 그 호출)이 이미 서버만의 호출(`server-<id>`)로 흐름에 붙었는가(`add_call`이 이었다).
+    호출 `call`을 주면 도구와 인자까지 같은 것만 본다. 공급자가 call_id를 다시 쓰면 같은 id의 다른 호출이 온다."""
+    if not call_id:
+        return False
+    rows = session.scalars(select(ToolCall).where(
+        ToolCall.task_id == task_id, ToolCall.attempt == attempt, ToolCall.call_id == call_id,
+    ).order_by(ToolCall.id))
+    for row in rows:
+        if call is not None and (row.tool != call.get("tool") or not same_arguments(call.get("arguments"), row.arguments)):
+            continue
+        if session.scalar(select(AgentEvent.id).where(
+            AgentEvent.task_id == task_id, AgentEvent.attempt == attempt, AgentEvent.type == "call",
+            AgentEvent.call_id == f"{SERVER_CALL}{row.id}",
+        ).limit(1)) is not None:
+            return True
+    return False
+
+
+def add_call(session: Session, task_id: int, attempt: int, key: str, at: datetime, fields: dict[str, Any]) -> bool:
+    """Hermes의 도구 호출 하나. 서버가 시도를 먼저 닫아(호출 한도, 10분 되돌림) 이 호출이 이미 서버의 기록만으로
+    (`server-<id>`) 흐름에 붙었으면 다시 붙이지 않고 그 호출에 잇는다(그 호출의 결과도 붙이지 않는다)."""
+    if session.scalar(select(AgentEvent.id).where(AgentEvent.task_id == task_id, AgentEvent.key == key)):
+        return False
+    call_id = fields.get("call_id")
+    if call_id:
+        rows = session.scalars(select(ToolCall).where(
+            ToolCall.task_id == task_id, ToolCall.attempt == attempt, ToolCall.tool == fields.get("tool"),
+            ToolCall.call_id.startswith(SERVER_CALL),
+        ).order_by(ToolCall.id))
+        if (row := next((row for row in rows if same_arguments(fields.get("arguments"), row.arguments)), None)):
+            row.call_id = call_id
+            session.flush()
+            return False
+        # 이미 이은 호출을 다시 올렸다(서버는 받았으나 작업꾼이 답을 받지 못했다)
+        if taken_by_server_call(session, task_id, attempt, call_id, fields):
+            return False
+    names = ("tokens", "text", "call_id", "tool", "arguments", "message")
+    return append(session, task_id, attempt, key, "call", at, **{name: fields.get(name) for name in names})
+
+
 def add_result(session: Session, task_id: int, attempt: int, key: str, at: datetime, fields: dict[str, Any]) -> bool:
     """Hermes의 도구 결과 하나. 서버의 호출과 이으면 서버가 아는 결과나 거절 이유로 남긴다."""
     call_id = fields.get("call_id")
     call = latest_call(session, task_id, attempt, call_id) if call_id else None
     if call is not None and answered(session, call):
+        return False
+    # 흐름에 그 id의 호출 줄이 없고 서버만의 호출로 이었으면 서버의 결과가 이미 있다
+    if call is None and taken_by_server_call(session, task_id, attempt, call_id):
         return False
     tool = call.tool if call is not None else fields.get("tool")
     row = find_tool_call(session, task_id, attempt, tool, call.arguments) if call is not None else None
@@ -190,6 +257,9 @@ def add_events(session: Session, task_id: int, attempt: int, events: list[dict[s
         key = f"{attempt}.{event['key']}"
         if event["type"] == "result":
             added += add_result(session, task_id, attempt, key, at, event)
+            continue
+        if event["type"] == "call":
+            added += add_call(session, task_id, attempt, key, at, event)
             continue
         fields = {name: event.get(name) for name in ("tokens", "text", "call_id", "tool", "arguments", "message")}
         added += append(session, task_id, attempt, key, event["type"], at, **fields)
@@ -239,7 +309,7 @@ def attach_leftover(session: Session, task_id: int, number: int, call: ToolCall)
         append(session, task_id, number, f"{number}.tool{call.id}.answer", type, call.created_at,
                tokens=None, call_id=match.call_id, tool=call.tool, **answer)
         return
-    call.call_id = f"server-{call.id}"
+    call.call_id = f"{SERVER_CALL}{call.id}"
     append(session, task_id, number, f"{number}.tool{call.id}.call", "call", call.created_at,
            call_id=call.call_id, tool=call.tool, arguments=call.arguments, message=NO_HERMES_RECORD)
     append(session, task_id, number, f"{number}.tool{call.id}.answer", type, call.created_at,

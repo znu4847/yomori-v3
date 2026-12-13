@@ -36,6 +36,9 @@ def task_events(id: int, session: Annotated[Session, Depends(get_session)], afte
     return JSONResponse(body, status_code=status)
 
 
+MAX_AT = 253402300800  # 10000-01-01T00:00:00Z
+
+
 def bad_event(event: Any) -> bool:
     if not isinstance(event, dict) or event.get("type") not in trace.WORKER_TYPES:
         return True
@@ -46,7 +49,10 @@ def bad_event(event: Any) -> bool:
     tokens, at = event.get("tokens"), event.get("at")
     if tokens is not None and (type(tokens) is not int or tokens < 0):
         return True
-    return at is not None and (isinstance(at, bool) or not isinstance(at, (int, float)))
+    if at is None:
+        return False
+    # 초 단위 유닉스 시각만(밀리초를 잘못 주면 datetime으로 바꾸다 500이 난다)
+    return isinstance(at, bool) or not isinstance(at, (int, float)) or not 0 <= at < MAX_AT
 
 
 @router.post("/agent/tasks/{id}/events", response_model=None)
