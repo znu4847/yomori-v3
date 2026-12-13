@@ -134,6 +134,8 @@ class Instances:
             "YOMORI_HOST": "127.0.0.1", "YOMORI_PORT": str(port),
             "YOMORI_NOTE_MAX_BYTES": str(s.note_max_bytes),
         })
+        if s.format_threshold is not None:
+            env["YOMORI_FORMAT_THRESHOLD"] = str(s.format_threshold)
         if admin:
             # 관리자의 단어장은 개인용과 같은 기본 한도다(관문의 하루 몫에서 빠진다)
             env.update({"YOMORI_TOKEN_LIMIT": str(s.daily_tokens), "YOMORI_TOKEN_PAUSE_AT": str(s.daily_tokens)})
@@ -531,6 +533,9 @@ class Instances:
                     break
             # 작업꾼이 쓸 MCP 등록(공용 프로필). 자리가 날 때만 더한다. 되지 않으면 붙이지 않고 다음에 다시 해 본다
             if not self.registry.ensure(instance.port):
+                continue
+            # 막 더한 등록은 Hermes 데몬이 도구를 실을 때까지 기다린다(그 전의 작업은 도구 없이 돌아 실패한다)
+            if not self.registry.ready(instance.port):
                 continue
             with self.lock:
                 if self.running_workers() >= self.settings.max_workers:

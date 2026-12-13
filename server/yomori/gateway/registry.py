@@ -8,6 +8,8 @@ import logging
 import re
 import subprocess
 import threading
+import time
+from datetime import datetime
 from pathlib import Path
 
 from yomori.gateway.config import GatewaySettings
@@ -16,6 +18,8 @@ log = logging.getLogger("yomori.gateway")
 
 PROFILE = "yomori"
 TIMEOUT = 120
+# 데몬의 로그는 끝의 이만큼만 읽는다
+LOG_TAIL = 512 * 1024
 
 
 class Registry:
@@ -24,6 +28,8 @@ class Registry:
         self.run = run
         self.lock = threading.Lock()
         self.registered: set[int] = set()
+        # 막 더해 아직 Hermes 데몬이 도구를 싣지 않았을 수 있는 등록: 포트 → 더한 때(벽시계)
+        self.added_at: dict[int, float] = {}
 
     @property
     def enabled(self) -> bool:
@@ -66,8 +72,49 @@ class Registry:
                     pass
                 return False
             self.registered.add(port)
+            self.added_at[port] = time.time()
             log.info("MCP 등록 %s를 더했다", self.name(port))
             return True
+
+    def ready(self, port: int, now: float | None = None) -> bool:
+        """그 등록의 도구를 작업꾼이 쓸 수 있는가. 이미 있던 등록은 바로 True.
+
+        `mcp add`는 프로필 설정만 바꾸고, 도구는 Hermes 데몬이 설정을 다시 읽을 때(1분쯤마다) 실린다. 데몬은 그때
+        로그에 "MCP server '<이름>' (stdio): registered N tool(s)"를 남긴다. 더한 뒤의 그 줄을 보면 True,
+        못 보아도 `mcp_wait_seconds`가 지나면 True다."""
+        if not self.enabled:
+            return True
+        with self.lock:
+            added = self.added_at.get(port)
+        if added is None:
+            return True
+        now = time.time() if now is None else now
+        if now - added >= self.settings.mcp_wait_seconds or self.loaded_since(port, added):
+            with self.lock:
+                self.added_at.pop(port, None)
+            log.info("MCP 등록 %s의 도구가 실렸다(%.0f초)", self.name(port), now - added)
+            return True
+        return False
+
+    def loaded_since(self, port: int, since: float) -> bool:
+        """Hermes 데몬의 로그 끝에 `since` 뒤로 이 등록의 도구를 실은 줄이 있는가. 로그는 읽기만 한다."""
+        path = self.settings.hermes_log
+        try:
+            with path.open("rb") as handle:
+                handle.seek(0, 2)
+                handle.seek(max(0, handle.tell() - LOG_TAIL))
+                tail = handle.read().decode("utf-8", "replace")
+        except OSError:
+            return False
+        pattern = rf"^(\d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d)\S* .*MCP server '{re.escape(self.name(port))}' \(\w+\): registered \d+ tool"
+        for stamp in re.findall(pattern, tail, re.M):
+            try:
+                # 데몬의 로그 시각은 이 기계의 지역 시각이다
+                if datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").timestamp() >= int(since):
+                    return True
+            except ValueError:
+                continue
+        return False
 
     def enabled_in_list(self, port: int) -> bool:
         listed = self.hermes("list").stdout
@@ -84,6 +131,7 @@ class Registry:
                 log.exception("MCP 등록 %s를 지우지 못했다", self.name(port))
                 return
             self.registered.discard(port)
+            self.added_at.pop(port, None)
             log.info("MCP 등록 %s를 지웠다", self.name(port))
 
     def keep_only(self, ports: set[int]) -> None:

@@ -44,7 +44,8 @@ def settings_for(tmp_path: Path, **changes) -> GatewaySettings:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     values = dict(root=tmp_path / "gw", dictionary=dictionary, dev_login=True, ports=free_ports(3),
-                  google_env_file=tmp_path / "none.env", extra_env={"HOME": str(home)})
+                  google_env_file=tmp_path / "none.env", extra_env={"HOME": str(home)},
+                  hermes_log=tmp_path / "hermes-agent.log")
     values.update(changes)
     return GatewaySettings(**values)
 
@@ -413,6 +414,11 @@ def test_instance_env_drops_gateway_and_lab_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("YOMORI_HERMES_STREAM_IDLE", "90")
     assert manager.worker_env(instance)["YOMORI_HERMES_STREAM_IDLE"] == "90"
     assert "YOMORI_HERMES_STREAM_IDLE" not in manager.server_env(tmp_path, 9001)
+    # 형식 판별의 선(기본 0.8)을 사용자 서버(관리자 것도)에 넘긴다. 비워 두면 넘기지 않는다(늘 묻는다)
+    assert manager.server_env(tmp_path, 9001)["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    assert manager.server_env(tmp_path, 9001, admin=True)["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    assert Instances(settings_for(tmp_path, format_threshold=0.9)).server_env(tmp_path, 9001)["YOMORI_FORMAT_THRESHOLD"] == "0.9"
+    assert "YOMORI_FORMAT_THRESHOLD" not in Instances(settings_for(tmp_path, format_threshold=None)).server_env(tmp_path, 9001)
     # luna 자리 모델은 관문의 설정이 있을 때만 작업꾼에 넘긴다. terra 자리(HEAVY)는 관문에 있어도 넘기지 않는다
     assert "YOMORI_HERMES_MODEL" not in manager.worker_env(instance)
     monkeypatch.setenv("YOMORI_HERMES_MODEL", "gpt-6-luna")
@@ -1166,6 +1172,58 @@ def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
     calls.clear()
     off = Registry(settings_for(tmp_path), run=run)
     assert off.ensure(8811) and calls == []
+
+
+def test_a_new_mcp_registration_waits_until_the_hermes_daemon_loads_its_tools(tmp_path, monkeypatch):
+    import subprocess
+    from datetime import datetime
+
+    from yomori.gateway.registry import Registry
+
+    def run(command, **kwargs):
+        listed = "  yomori-gw-8811   python  all  ✓ enabled\n" if command[-1] == "list" else ""
+        return subprocess.CompletedProcess(command, 0, stdout=listed, stderr="")
+
+    log_file = tmp_path / "hermes-agent.log"
+    settings = settings_for(tmp_path, ports=(8811,), mcp_register=True, mcp_wait_seconds=70, hermes_log=log_file)
+    registry = Registry(settings, run=run)
+    added = 1_800_000_000.0
+    monkeypatch.setattr("yomori.gateway.registry.time.time", lambda: added)
+    assert registry.ensure(8811)
+    stamp = lambda wall: datetime.fromtimestamp(wall).strftime("%Y-%m-%d %H:%M:%S,000")
+    line = lambda wall, name: (f"{stamp(wall)} INFO tools.mcp_tool: MCP server '{name}' (stdio): registered 18 tool(s): "
+                               f"mcp__x__lookup_word\n")
+    # 로그가 없거나, 더하기 전의 줄(지난 등록)과 다른 등록의 줄만 있으면 기다린다
+    assert not registry.ready(8811, now=added + 5)
+    log_file.write_text(line(added - 600, "yomori-gw-8811") + line(added + 10, "yomori-gw-88110"))
+    assert not registry.ready(8811, now=added + 20)
+    # 데몬이 실었다는 줄이 보이면 70초 전이라도 된다. 한 번 되면 다시 보지 않는다
+    log_file.write_text(log_file.read_text() + line(added + 30, "yomori-gw-8811"))
+    assert registry.ready(8811, now=added + 31)
+    log_file.unlink()
+    assert registry.ready(8811, now=added + 32)
+    # 줄이 끝내 없으면 70초가 지나서 된다
+    registry.remove(8811)
+    assert registry.ensure(8811)
+    assert not registry.ready(8811, now=added + 69) and registry.ready(8811, now=added + 70)
+
+
+def test_pump_does_not_start_a_worker_before_the_registration_is_ready(tmp_path, monkeypatch):
+    manager = Instances(settings_for(tmp_path, max_workers=1, idle_seconds=100))
+    started = []
+    ready = {"now": False}
+    monkeypatch.setattr(manager.registry, "ensure", lambda _port: True)
+    monkeypatch.setattr(manager.registry, "ready", lambda _port: ready["now"])
+    monkeypatch.setattr(manager, "start_worker", lambda instance: (started.append(instance.user_id),
+                                                                    setattr(instance, "worker", FakeProcess())))
+    monkeypatch.setattr(manager, "over_budget", lambda _user: None)
+    manager.instances[1] = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0)
+    status = lambda _instance: {"queue_length": 3, "paused": False}
+    manager.pump(now=100, status=status)
+    assert started == [] and manager.instances[1].waiting_since == 100
+    ready["now"] = True
+    manager.pump(now=110, status=status)
+    assert started == [1]
 
 
 def test_new_vocabulary_starts_from_a_seed_copy_without_its_token_records(tmp_path):
