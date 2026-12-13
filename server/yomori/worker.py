@@ -7,6 +7,7 @@
 명세 "API"의 "누가 부르는가"를 따른다.
 """
 import argparse
+import http.client
 import json
 import os
 import shutil
@@ -23,6 +24,8 @@ from urllib.request import Request, urlopen
 
 from yomori.agent.prompts import INSTRUCTIONS, build_prompt, model, provider, reasoning, toolset
 from yomori.agent.tool_prompts import MCP_SERVERS, PROFILE, mode_toolset
+from yomori import hermes_trace
+from yomori.hermes_trace import Trace, state_db
 
 Post = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
 # Hermes가 호출마다 늘 싣는 글의 토큰(어림). 죽인 호출이 쓴 양을 어림할 때 쓴다.
@@ -110,9 +113,10 @@ def hermes_tools(
 
 def run_hermes(
     hermes: str, prompt: str, kind: str, timeout: float, mode: str = "v2",
-    model_name: str | None = None, provider_name: str | None = None,
+    model_name: str | None = None, provider_name: str | None = None, trace: Trace | None = None,
 ) -> HermesRun:
-    """`model_name`, `provider_name`은 부를 모델과 공급자다. 없으면 종류와 환경 변수의 기본값이다."""
+    """`model_name`, `provider_name`은 부를 모델과 공급자다. 없으면 종류와 환경 변수의 기본값이다.
+    `trace`가 있으면 Hermes가 도는 동안 `hermes_trace.POLL_SECONDS`마다 그 세션의 새 메시지를 서버에 올린다."""
     # 빈 폴더에서 부른다. Hermes의 설정은 바꾸지 않고 필요한 것은 인자로 준다.
     with tempfile.TemporaryDirectory(prefix="yomori-worker-") as directory:
         usage_file = Path(directory) / "usage.json"
@@ -129,13 +133,33 @@ def run_hermes(
             command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", start_new_session=True,
         )
+        if trace is not None:
+            trace.watch(state_db(profile), directory)
+        deadline = started + timeout
         try:
-            stdout, stderr = process.communicate(timeout=timeout)
-            returncode = process.returncode
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            stdout, stderr = process.communicate()
-            returncode = None
+            while True:
+                # 기다리다 시간이 지나도 다시 부르면 그동안의 출력을 잃지 않는다(subprocess의 communicate).
+                try:
+                    wait = min(hermes_trace.POLL_SECONDS, max(deadline - time.monotonic(), 0))
+                    stdout, stderr = process.communicate(timeout=wait)
+                    returncode = process.returncode
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= deadline:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        stdout, stderr = process.communicate()
+                        returncode = None
+                        break
+                    if trace is not None:
+                        trace.poll()
+        except BaseException:
+            # 기다리다 뜻밖의 오류가 나면 떼어 띄운 Hermes를 남기지 않는다. 임시 폴더도 곧 지워진다.
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.communicate()
+            raise
+        if trace is not None:
+            trace.finish(stdout if returncode == 0 else None)
         return HermesRun(returncode, stdout, stderr, read_tokens(usage_file), time.monotonic() - started)
 
 
@@ -155,8 +179,8 @@ def http_post(server: str) -> Post:
                     return error.code, json.load(error)
                 except ValueError:
                     return error.code, {"message": str(error.reason)}
-        except OSError as error:
-            # 서버가 내려가 있다. 작업꾼은 죽지 않고 기다렸다가 다시 부른다.
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            # 서버가 내려가 있거나 답이 깨졌다. 작업꾼은 죽지 않고 기다렸다가 다시 부른다.
             return 0, {"message": f"서버에 닿지 않는다: {error}"}
     return post
 
@@ -186,8 +210,13 @@ def handle(
     # v3 실험실: 넣기에 정해 둔 모델과 공급자가 작업과 함께 온다. 없으면(null) 이 작업꾼의 기본값이다.
     # 실제로 부른 모델을 결과나 실패와 함께 알린다.
     used_model, used_provider = model(kind, task.get("model")), provider(task.get("provider"))
-    run = run_hermes(hermes, prompt, kind, timeout, mode, used_model, used_provider)
-    if run.returncode is None and run.tokens == 0:
+    # 에이전트 흐름: 지시문을 올리고, 도는 동안 Hermes의 기록을 올린다. 서버가 시도의 번호를 주지 않으면 하지 않는다.
+    trace = Trace(post, task_id, task["attempt"]) if type(task.get("attempt")) is int else None
+    if trace is not None:
+        trace.prompt(prompt)
+    run = run_hermes(hermes, prompt, kind, timeout, mode, used_model, used_provider, trace)
+    estimated = run.returncode is None and run.tokens == 0
+    if estimated:
         run.tokens = estimate_tokens(prompt)
     label = f"#{task_id} {kind} {used_model} {run.seconds:.1f}초 tokens={run.tokens}"
     reason = None
@@ -206,7 +235,8 @@ def handle(
         # 작업꾼이 잇달아 세 번으로 내려가면 그 넣기가 대기로 남아 실험실이 다음 넣기를 받지 못한다.
         answered = run.returncode == 0 or bool(task.get("model"))
         status, body = deliver(
-            post, f"{task_id}/fail", {"reason": reason, "tokens": run.tokens, "retry": True, "model": used_model}, wait,
+            post, f"{task_id}/fail",
+            {"reason": reason, "tokens": run.tokens, "retry": True, "model": used_model, "estimated": estimated}, wait,
         )
         return f"{label} 실패({body.get('status', status)}): {reason}", answered
 

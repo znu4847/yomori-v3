@@ -60,12 +60,14 @@ def task_fail(id: int, session: Annotated[Session, Depends(get_session)], body: 
     if (
         not isinstance(body, dict) or not isinstance(body.get("reason"), str)
         or not is_count(body.get("tokens", 0)) or not isinstance(body.get("retry", False), bool)
+        or not isinstance(body.get("estimated", False), bool)
     ):
-        return invalid("reason과 0 이상의 정수 tokens, 참거짓 retry가 있어야 한다")
+        return invalid("reason과 0 이상의 정수 tokens, 참거짓 retry(와 estimated)가 있어야 한다")
     if (model := model_of(body)) is False:
         return invalid("model은 문자열이다")
     return respond(queue.fail(
         session, id, body["reason"], body.get("tokens", 0), body.get("retry", False), utc_now(), model,
+        body.get("estimated", False),
     ))
 
 

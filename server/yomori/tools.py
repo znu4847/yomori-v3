@@ -28,6 +28,7 @@ from yomori.jmdict.lookup import lookup_with_connection, open_dictionary
 from yomori.jmdict.pos import pos_names
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji as lookup_kanji_entries
 from yomori.models import Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordRelation
+from yomori.trace import current_attempt
 
 # 작업 하나에 도구를 부를 수 있는 위. 넘으면 그 작업은 실패로 끝난다.
 TOOL_CALL_LIMIT = 60
@@ -86,9 +87,13 @@ def tool(arguments: dict[str, type | tuple[type, ...]], kinds: set[str] | None =
 
 
 def record_call(
-    session: Session, task_id: int, tool: str, arguments: Any, ok: bool, message: str | None,
+    session: Session, task: Task, tool: str, arguments: Any, ok: bool, message: str | None, result: Any = None,
 ) -> None:
-    session.add(ToolCall(task_id=task_id, tool=tool, arguments=arguments, ok=ok, message=message))
+    """도구 호출 한 번. 몇 번째 시도에서 불렀는지와 도구가 돌려준 result를 함께 남긴다(에이전트 흐름)."""
+    session.add(ToolCall(
+        task_id=task.id, tool=tool, arguments=arguments, ok=ok, message=message, result=result,
+        attempt=current_attempt(session, task),
+    ))
     session.flush()
 
 
@@ -152,12 +157,12 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
         counted = counted.where(ToolCall.created_at >= task.claimed_at)
     if session.scalar(counted) >= call_limit(task.kind):
         reason = too_many_calls(task.kind)
-        record_call(session, task_id, name, arguments, False, reason)
+        record_call(session, task, name, arguments, False, reason)
         settle(session, task, "실패", utc_now(), reason)
         session.commit()
         return failure(429, "too_many_calls", reason)
     if entry.kinds is not None and task.kind not in entry.kinds:
-        record_call(session, task_id, name, arguments, False, "이 작업에서는 부를 수 없는 도구다")
+        record_call(session, task, name, arguments, False, "이 작업에서는 부를 수 없는 도구다")
         session.commit()
         return failure(403, "not_allowed", f"{task.kind} 작업에서는 {name}을 부를 수 없다")
 
@@ -169,7 +174,7 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
     except Exception as exc:  # noqa: BLE001
         # 거절이 아닌 오류(사전 파일이 없다 따위)도 기록하고 같은 모양으로 돌려준다. 쓰던 것은 되돌린다.
         return refused(session, task_id, name, arguments, f"도구가 오류를 냈다: {exc!r}")
-    record_call(session, task_id, name, arguments, True, None)
+    record_call(session, task, name, arguments, True, None, result)
     session.commit()
     return ToolResponse(200, {"ok": True, "result": result, "message": None})
 
@@ -177,7 +182,7 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
 def refused(session: Session, task_id: int, name: str, arguments: dict[str, Any], message: str) -> ToolResponse:
     """도구가 일을 하지 않았다. 쓰던 것을 되돌리고, 그 호출을 `ok: false`로 남긴다."""
     session.rollback()
-    record_call(session, task_id, name, arguments, False, message)
+    record_call(session, session.get(Task, task_id), name, arguments, False, message)
     session.commit()
     return ToolResponse(200, {"ok": False, "result": None, "message": message})
 

@@ -140,10 +140,10 @@ def test_one_worker_uses_the_model_of_each_task_not_its_environment(session, cli
     calls = []
     real = worker.run_hermes
 
-    def spy(hermes_bin, prompt, kind, timeout, mode="v2", model_name=None, provider_name=None):
+    def spy(hermes_bin, prompt, kind, timeout, mode="v2", model_name=None, provider_name=None, trace=None):
         record = tmp_path / f"args-{len(calls)}.json"
         monkeypatch.setenv("FAKE_HERMES_ARGS", str(record))
-        result = real(hermes_bin, prompt, kind, timeout, mode, model_name, provider_name)
+        result = real(hermes_bin, prompt, kind, timeout, mode, model_name, provider_name, trace)
         args = json.loads(record.read_text(encoding="utf-8"))
         calls.append((args[args.index("-m") + 1], args[args.index("--provider") + 1]))
         return result

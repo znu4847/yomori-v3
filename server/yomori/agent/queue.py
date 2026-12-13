@@ -12,6 +12,7 @@ from yomori.config import Settings
 from yomori.agent.tool_prompts import prompt_version, uses_tools
 from yomori.importer.tasks import ACTIVE_STATUSES, BACKGROUND_KINDS, HOLDING_TASKS, close_finished_runs, mode_a_input
 from yomori.models import Task, Word
+from yomori.trace import end_attempt, note_tokens, open_attempt
 
 CLAIM_TIMEOUT = timedelta(minutes=10)
 MAX_ATTEMPTS = 3
@@ -38,8 +39,15 @@ def queue_length(session: Session) -> int:
     return session.scalar(select(func.count()).select_from(Task).where(Task.status.in_(ACTIVE_STATUSES)))
 
 
-def settle(session: Session, task: Task, status: str, now: datetime, reason: str | None = None) -> None:
-    """작업을 끝남이나 실패로 굳힌다. 단어의 `agent_done`과 실행 기록의 끝 시각을 맞춘다."""
+def settle(
+    session: Session, task: Task, status: str, now: datetime, reason: str | None = None, *, end: bool = True,
+) -> None:
+    """작업을 끝남이나 실패로 굳힌다. 단어의 `agent_done`과 실행 기록의 끝 시각을 맞춘다.
+
+    `end`이면 진행 중이던 시도를 닫아 에이전트 흐름에 남긴다. `give_back`은 먼저 닫고 False로 부른다.
+    """
+    if end:
+        end_attempt(session, task, now, status, reason)
     task.status, task.finished_at, task.reason = status, now, reason
     session.flush()
     handler = HANDLERS.get(task.kind)
@@ -57,11 +65,13 @@ def settle(session: Session, task: Task, status: str, now: datetime, reason: str
 
 def give_back(session: Session, task: Task, now: datetime, reason: str, *, retry: bool = True) -> None:
     """시도 하나가 실패했다. 다시 큐로 돌리거나, 세 번째이면 실패로 둔다."""
+    again = retry and task.attempts + 1 < MAX_ATTEMPTS
+    end_attempt(session, task, now, "대기" if again else "실패", reason)
     task.attempts += 1
-    if retry and task.attempts < MAX_ATTEMPTS:
+    if again:
         task.status, task.claimed_at, task.reason = "대기", None, reason
     else:
-        settle(session, task, "실패", now, reason)
+        settle(session, task, "실패", now, reason, end=False)
     # 앱의 세션은 저절로 내보내지 않는다(sqladmin이 autoflush를 끈다). 뒤의 조회가 보도록 내보낸다.
     session.flush()
 
@@ -104,6 +114,7 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
         session.commit()
         return {"task": None, "wait_seconds": WAIT_EMPTY, "reason": "empty"}
     task.status, task.claimed_at = "진행 중", now
+    attempt = open_attempt(session, task, now)
     prepare = HANDLERS[task.kind].prepare
     if prepare is not None:
         prepare(session, task)
@@ -119,7 +130,7 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
     task.model = chosen_model
     session.commit()
     return {"task": {"id": task.id, "kind": task.kind, "input": given, "mode": mode,
-                     "model": chosen_model, "provider": chosen_provider}}
+                     "model": chosen_model, "provider": chosen_provider, "attempt": attempt.number}}
 
 
 def result(
@@ -135,6 +146,7 @@ def result(
         return error(409, "conflict", f"받아 간 작업이 아니다. 지금 상태는 {task.status}")
 
     record_tokens(session, task, tokens, now)
+    note_tokens(session, task, tokens)
     task.output = output
     if model:
         task.model = model
@@ -163,6 +175,7 @@ def result(
         session.rollback()
         task = session.get(Task, task_id)
         record_tokens(session, task, tokens, now)
+        note_tokens(session, task, tokens)
         task.output = output
         if model:
             task.model = model
@@ -174,13 +187,16 @@ def result(
 
 def fail(
     session: Session, task_id: int, reason: str, tokens: int, retry: bool, now: datetime, model: str | None = None,
+    estimated: bool = False,
 ) -> Outcome:
+    """`estimated`: 작업꾼이 토큰을 어림했다(죽인 Hermes). 하루 토큰에는 세되 작업 목록에는 내지 않는다."""
     task = session.get(Task, task_id)
     if task is None:
         return error(404, "not_found", "그런 작업이 없다")
     if task.status != "진행 중":
         return error(409, "conflict", f"받아 간 작업이 아니다. 지금 상태는 {task.status}")
     record_tokens(session, task, tokens, now)
+    note_tokens(session, task, None if estimated else tokens)
     if model:
         task.model = model
     give_back(session, task, now, reason, retry=retry)

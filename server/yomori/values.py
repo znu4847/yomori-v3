@@ -23,6 +23,8 @@ RUN_SOURCE = ("file", "paste", "folder")
 NOTE_FORMAT = ("kanji_card", "vocab", "expression")
 # v3 노트 넣기: 줄의 상태. 노트 폴더의 넣기는 줄을 거치지 않아 비어 있다
 RUN_QUEUE = ("queued", "started", "canceled")
+# v3: 에이전트 흐름의 줄. 지시문, 에이전트의 말, 도구 호출, 도구 결과, 서버 거절, 마지막 답, 시도의 오류
+AGENT_EVENT_TYPE = ("prompt", "speech", "call", "result", "refused", "final", "error")
 # v3: 판정의 대상과 답
 JUDGMENT_TARGET = ("fix", "relation", "example")
 # 애매: 맞다 틀리다 가르기 어려운 것. 성공률(맞음 / 맞음+틀림)에는 들지 않고 따로 센다

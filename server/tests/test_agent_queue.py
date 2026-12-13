@@ -96,7 +96,7 @@ def test_claim_order_and_empty(session, client, clock):
 
     got = claim(client)
     assert got == {"task": {"id": from_screen.id, "kind": "merge_glosses", "input": from_screen.input, "mode": "v2",
-                            "model": None, "provider": None}}
+                            "model": None, "provider": None, "attempt": 1}}
     assert [claim(client)["task"]["id"] for _ in range(2)] == [first.id, second.id]
     assert claim(client)["reason"] == "empty"
     session.expire_all()

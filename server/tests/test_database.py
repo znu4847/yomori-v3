@@ -134,9 +134,10 @@ def test_common_fields_and_update(session):
         if name in {"quiz_tally", "review_state", "review_setting"}:
             assert common == {"updated_at"}
         elif name in {"run", "task", "intake", "suggested_category", "token_use", "fix", "quiz_miss",
-                      "recommendation", "recommendation_item", "review_new_word", "tool_call", "judgment"}:
+                      "recommendation", "recommendation_item", "review_new_word", "tool_call", "judgment",
+                      "task_attempt", "agent_event"}:
             assert common == ({"created_at"} if name in {
-                "task", "intake", "fix", "quiz_miss", "recommendation", "tool_call", "judgment",
+                "task", "intake", "fix", "quiz_miss", "recommendation", "tool_call", "judgment", "agent_event",
             } else set())
         else:
             assert common == {"edited", "created_at", "updated_at"}

@@ -17,6 +17,7 @@ from yomori.api.imports import router as imports_router
 from yomori.api.lab import router as lab_router
 from yomori.api.notes import router as notes_router
 from yomori.api.tools import router as tools_router
+from yomori.api.trace import router as trace_router
 from yomori.config import Settings
 from yomori.db import make_engine, make_session_factory
 from yomori.import_queue import QueueRunner
@@ -89,6 +90,7 @@ def create_app(settings: Settings | None = None, *, run_queue: bool = True) -> F
     app.include_router(browse_router)
     app.include_router(fixes_router)
     app.include_router(tools_router)
+    app.include_router(trace_router)
     # 예기치 않은 오류도 다른 오류와 같은 모양으로 답한다.
     app.add_exception_handler(Exception, server_error)
     app.add_exception_handler(HTTPException, http_error)

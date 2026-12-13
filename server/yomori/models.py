@@ -337,9 +337,53 @@ class ToolCall(Base):
     ok: Mapped[bool] = mapped_column(Boolean)
     message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    # 에이전트 흐름: 몇 번째 시도에서 불렀는가(작업의 attempts + 1), 도구가 돌려준 result(거절이면 null),
+    # 이 호출로 이은 Hermes의 호출 id(`agent_event.call_id`). 흐름이 생기기 전의 줄은 셋 다 비어 있다.
+    attempt: Mapped[int | None]
+    result: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    call_id: Mapped[str | None]
 
     def __str__(self) -> str:
         return f"{self.tool} #{self.id}"
+
+
+class TaskAttempt(Base):
+    """에이전트 흐름: 작업꾼이 작업을 받아 간 한 번. 받아 갈 때 열고, 결과나 실패, 되돌림으로 닫는다."""
+    __tablename__ = "task_attempt"
+    __table_args__ = (UniqueConstraint("task_id", "number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("task.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int]
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 닫힌 까닭: 작업의 상태(끝남, 실패)이거나 다시 큐로 돌린 것(대기)
+    outcome: Mapped[str | None]
+    # 작업꾼이 이 시도의 기록을 마지막으로 올린 때. 응답 대기를 가르는 데 쓴다
+    seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 이 시도가 쓴 토큰. 작업꾼이 알린 실제 값만 적는다(어림이거나 알리지 못했으면 비어 있다)
+    tokens: Mapped[int | None]
+
+
+class AgentEvent(Base):
+    """에이전트 흐름의 한 줄. 작업 안에서 `seq`가 1부터 늘고 바뀌지 않는다. 같은 `key`는 한 번만 남는다."""
+    __tablename__ = "agent_event"
+    __table_args__ = (UniqueConstraint("task_id", "seq"), UniqueConstraint("task_id", "key"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("task.id", ondelete="CASCADE"), index=True)
+    attempt: Mapped[int]
+    seq: Mapped[int]
+    key: Mapped[str]
+    type: Mapped[str] = mapped_column(choice("type", values.AGENT_EVENT_TYPE))
+    at: Mapped[datetime] = mapped_column(UTCDateTime)
+    tokens: Mapped[int | None]
+    text: Mapped[str | None] = mapped_column(Text)
+    call_id: Mapped[str | None]
+    tool: Mapped[str | None]
+    arguments: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
 
 
 class Judgment(Base):
