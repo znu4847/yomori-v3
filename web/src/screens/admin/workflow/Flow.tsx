@@ -25,13 +25,11 @@ export function FlowEmpty({ task, trace, loading, error }: {
   error: Error | null;
 }): ReactNode {
   if (!task) return loading ? null : <p className="wf-empty">고른 작업이 없습니다.</p>;
+  // 404는 기록을 이미 가졌어도 알린다(더 묻지 않으므로)
+  if (traceMissing(error)) return <p className="wf-empty">기록을 찾지 못했습니다({error.message}). 다시 묻지 않습니다.</p>;
   if (trace?.events.length) return null;
   if ((trace?.task.status ?? task.status) === "queued") return <p className="wf-empty">아직 시작하지 않은 작업입니다. 시작하면 기록이 여기에 붙습니다.</p>;
-  if (error && !trace) {
-    return traceMissing(error)
-      ? <p className="wf-empty">기록을 찾지 못했습니다({error.message}). 다시 묻지 않습니다.</p>
-      : <p className="wf-empty">기록을 불러오지 못했습니다. 몇 초 뒤에 다시 묻습니다.</p>;
-  }
+  if (error && !trace) return <p className="wf-empty">기록을 불러오지 못했습니다. 몇 초 뒤에 다시 묻습니다.</p>;
   if (loading) return <p className="wf-empty">기록을 불러오는 중</p>;
   if (trace && isTaskFinished(trace.task.status)) {
     // 흐름 기록(0024) 전에 돈 작업은 시도의 기록이 없고, 도구를 불렀어도 흐름이 비어 있다

@@ -3,7 +3,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Workflow, WorkflowResult, WorkflowStep } from "../../../api/admin";
-import { isActive, isTaskFinished, tasksKey, useTaskTrace, useWorkflow, useWorkflowTasks } from "../../../api/admin";
+import {
+  isActive, isTaskFinished, tasksKey, traceMissing, useTaskTrace, useWorkflow, useWorkflowTasks,
+} from "../../../api/admin";
 import { QueryError } from "../../../parts/Feedback";
 import { noteName } from "../tabs";
 import { CallDialog } from "./CallDialog";
@@ -173,11 +175,14 @@ function WorkflowBody({ runId }: { runId: number }) {
   const auto = autoTask(items, memory.auto);
   const selectedId = picked ?? auto;
   const selected = items.find((task) => task.id === selectedId);
-  const trace = useTaskTrace(selectedId);
+  const trace = useTaskTrace(selectedId, live);
   // 기록은 고른 작업만 묻는다. 보지 않는 사이에 끝난 작업은 작업 목록이 먼저 알 수 있다.
+  // 기록이 404가 되면(더 묻지 않는다) 생각 중 표시를 거둔다.
   const traceData = trace.data && selected && trace.data.task.status === "running" && isTaskFinished(selected.status)
     ? { ...trace.data, task: { ...trace.data.task, status: selected.status, waiting: false } }
-    : trace.data;
+    : trace.data && traceMissing(trace.error)
+      ? { ...trace.data, task: { ...trace.data.task, waiting: false } }
+      : trace.data;
 
   useEffect(() => {
     memory.auto = auto;

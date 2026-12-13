@@ -79,7 +79,7 @@ afterEach(async () => {
 describe("리뷰: 작업이 실패로 굳은 뒤에 붙는 기록", () => {
   // 서버의 tools.py는 호출 수 한도에 닿으면 Hermes가 도는 중에 작업을 "실패"로 굳힌다(settle).
   // Hermes는 계속 돌고 작업꾼은 그 뒤의 메시지(마지막 답 포함)를 올리며, 서버는 닫힌 시도의 기록도 받는다(add_events).
-  it("실패를 본 뒤에도 늦게 붙는 기록을 받아 실시간 화면과 새로고침한 화면이 같다. 기록이 그치면 묻기를 멈춘다", async () => {
+  it("실패를 본 뒤에도 늦게 붙는 기록을 받아 실시간 화면과 새로고침한 화면이 같다. 워크플로가 끝나고 기록이 그치면 묻기를 멈춘다", async () => {
     const live = new FakeServer("running");
     await mount(live);
     expect(selected()).toBe(String(SNOW_TASK));
@@ -96,7 +96,15 @@ describe("리뷰: 작업이 실패로 굳은 뒤에 붙는 기록", () => {
     await tick(10000);
     await settle();
     expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    // 마지막 변화 뒤 30초가 지나면 더 묻지 않는다
+    // 워크플로가 도는 동안은 30초가 지나도 계속 묻는다(Hermes의 한 차례가 길어도 마지막 답을 받는다)
+    await tick(40000);
+    live.push(SNOW_TASK, { type: "speech", at: null, tokens: null, text: "40초 뒤의 말" });
+    await tick(2100);
+    await settle();
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    // 워크플로가 끝나고 마지막 변화 뒤 30초가 지나면 더 묻지 않는다
+    live.workflow.status = "error";
+    await tick(5100);
     await tick(31000);
     await settle();
     const quiet = eventRequests();
@@ -109,7 +117,7 @@ describe("리뷰: 작업이 실패로 굳은 뒤에 붙는 기록", () => {
     await mount(live, true);
     await act(async () => $(`[data-task="${SNOW_TASK}"]`)!.click());
     await settle();
-    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
   });
 
   it("오래전에 끝난 작업은 처음 한 번만 묻는다(마지막 기록의 시각이 지났다)", async () => {
@@ -171,6 +179,22 @@ describe("리뷰: 기록이 없는 작업", () => {
     await act(async () => $(`[data-task="${SNOW_TASK}"]`)!.click());
     await settle();
     expect($(".wf-flow .wf-empty")?.textContent).toBe("흐름 기록을 남기기 전에 돈 작업이라 기록이 없습니다.");
+  });
+
+  it("기록을 가진 뒤에 404가 되어도 까닭을 보이고 생각 중 표시를 거둔다", async () => {
+    const gone = new FakeServer("running");
+    await mount(gone);
+    expect($(".wf-thinking")).not.toBeNull();
+    gone.missingTasks.add(SNOW_TASK);
+    await tick(2100);
+    await settle();
+    const first = eventRequests();
+    await tick(10000);
+    await settle();
+    expect(eventRequests()).toBe(first);
+    expect($(".wf-flow .wf-empty")?.textContent).toBe("기록을 찾지 못했습니다(없다). 다시 묻지 않습니다.");
+    expect($(".wf-thinking")).toBeNull();
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
   it("흐름 요청이 404면 다시 묻지 않고 까닭을 보인다", async () => {

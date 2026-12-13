@@ -192,7 +192,7 @@ export function traceLive(trace: TaskTrace, now = Date.now()) {
 }
 
 // 그런 작업이 없다(404)면 다시 묻지 않는다
-export function traceMissing(error: unknown) {
+export function traceMissing(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 404;
 }
 
@@ -213,24 +213,28 @@ export function taskTraceKey(taskId: number) {
 // 한 작업의 기록. 처음(새로고침 포함)에는 after=0으로 모두 받고, 그 뒤로는 가진 것 다음만 받는다.
 // 한 번에 EVENT_PAGE건까지 오므로, 꽉 찬 응답이면 이어서 다음 자리를 바로 묻는다(끝난 작업의 긴 기록).
 // 받다가 끊기면 쥔 기록과 자리를 그대로 두고 다음 간격에 같은 자리부터 다시 묻는다.
-export function useTaskTrace(taskId: number | null) {
+// running: 워크플로가 아직 돈다. 그동안은 끝난 작업의 기록도 계속 묻는다(작업꾼은 한 번에 작업 하나를 돌리므로,
+// 실패로 굳은 작업의 Hermes가 아직 돌면 워크플로도 끝나지 않았다). 워크플로가 끝난 뒤는 traceLive의 꼬리만큼.
+export function useTaskTrace(taskId: number | null, running = false) {
   const client = useQueryClient();
   return useQuery({
     queryKey: taskTraceKey(taskId ?? -1),
     queryFn: async ({ signal, queryKey }) => {
-      let trace = client.getQueryData<TaskTrace>(queryKey);
+      const before = client.getQueryData<TaskTrace>(queryKey);
+      let trace = before;
       for (;;) {
         const page = await fetchApi<EventPage>(`/tasks/${taskId}/events?after=${trace?.after ?? 0}`, { signal });
         trace = mergeTrace(trace, page);
-        if (page.events.length < EVENT_PAGE) return trace;
+        // 처음 받는 것은 여러 쪽에 걸쳐도 변화로 치지 않는다
+        if (page.events.length < EVENT_PAGE) return before ? trace : { ...trace, changedAt: null };
       }
     },
     enabled: taskId !== null,
-    // 대기 중인 작업은 시작할 때까지, 끝난 작업은 늦게 붙는 기록이 그칠 때까지 묻는다(traceLive).
+    // 대기 중인 작업은 시작할 때까지, 끝난 작업은 워크플로가 도는 동안과 늦게 붙는 기록이 그칠 때까지 묻는다.
     refetchInterval: (query) => {
       if (traceMissing(query.state.error)) return false;
       const trace = query.state.data;
-      return !trace || traceLive(trace) ? EVENT_POLL_MS : false;
+      return !trace || running || traceLive(trace) ? EVENT_POLL_MS : false;
     },
     // 다른 작업을 보다 돌아와도 쥔 기록에서 이어 받는다.
     staleTime: 0,
