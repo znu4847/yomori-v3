@@ -97,6 +97,7 @@ class Instances:
         self._total: tuple[float, int] = (0.0, 0)
         self._daily: tuple[float, dict] = (-1e18, {})
         self._last_wake = -1e18
+        self._usage: tuple[float, dict] = (-1e18, {})
         self.registry = Registry(settings)
 
     # 폴더
@@ -109,7 +110,11 @@ class Instances:
         folder = self.folder(user_id)
         (folder / "notes").mkdir(parents=True, exist_ok=True)
         (folder / "logs").mkdir(exist_ok=True)
+        (folder / "tmp").mkdir(exist_ok=True)
         folder.chmod(0o700)
+        database = folder / "yomori.sqlite3"
+        if self.settings.seed_database is not None and not database.exists():
+            copy_seed(self.settings.seed_database, database)
         link = folder / "jmdict.sqlite3"
         if not link.is_symlink() and not link.exists():
             link.symlink_to(self.settings.dictionary)
@@ -134,8 +139,10 @@ class Instances:
             if not s.allowed_models:
                 raise ValueError("사용자 인스턴스의 모델 허용 목록이 비었다")
             env.update({
-                # 하루치 멈춤 선도 사용자의 예산이다. 예산 전체와 하루 몫은 관문이 작업꾼을 붙이기 전에 본다
-                "YOMORI_TOKEN_LIMIT": str(s.user_token_budget), "YOMORI_TOKEN_PAUSE_AT": str(s.user_token_budget),
+                # 서버의 하루치 멈춤 선: 사용자의 예산이 있으면 그것, 없으면 사용자 전체의 하루 몫. 하루 몫은 관문이
+                # 작업꾼을 붙이기 전에 사용자 전체의 합으로 본다
+                "YOMORI_TOKEN_LIMIT": str(s.user_token_budget or s.users_daily_tokens),
+                "YOMORI_TOKEN_PAUSE_AT": str(s.user_token_budget or s.users_daily_tokens),
                 # 서버가 작업꾼에게 이 모델로만 작업을 내준다(무료 몫의 모델)
                 "YOMORI_ALLOWED_MODELS": ",".join(s.allowed_models),
             })
@@ -151,6 +158,8 @@ class Instances:
             "YOMORI_HERMES_BIN": str(Path(s.hermes_bin).expanduser()), "YOMORI_HERMES_TIMEOUT": "300",
             # 이 포트를 가리키는 등록. 이 자리를 빌린 사용자의 서버에만 닿는다
             "YOMORI_MCP_SERVER": f"{s.mcp_prefix}{instance.port}",
+            # 작업꾼이 Hermes를 부르는 임시 폴더를 사용자 폴더 안에 둔다. Hermes 세션의 cwd로 누구의 것인지 안다(맨 위 띠의 가격)
+            "TMPDIR": str(instance.folder / "tmp"),
         })
         return env
 
@@ -216,6 +225,63 @@ class Instances:
         self._daily = (time.monotonic(), state)
         return state
 
+    def usage(self, max_age: float = 15) -> dict:
+        """맨 위 띠: 사용자 전체(관리자 빼고)가 오늘 쓴 토큰, 하루 몫, 정가 기준 가격.
+
+        가격은 Hermes 세션 DB(`state.db`)의 입력·캐시 입력·출력 토큰으로 센다. 사용자 작업꾼의 임시 폴더(TMPDIR)가
+        사용자 폴더 안이라 세션의 cwd로 누구의 세션인지 안다. 모델의 단가를 모르면 가격은 None. 세션에서 찾은 양이
+        장부(token_use)의 합보다 많이 적으면 어림(`estimate`)으로 표시한다."""
+        stamp, cached = self._usage
+        if time.monotonic() - stamp < max_age:
+            return cached
+        admins = self.admin_ids()
+        daily = self.daily(admins)
+        since = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        prefix = str(self.settings.users_dir) + os.sep
+        models: dict[str, list[int]] = {}
+        for database in hermes_state_databases():
+            try:
+                connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
+                try:
+                    rows = connection.execute(
+                        "SELECT cwd, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens"
+                        " FROM sessions WHERE started_at >= ? AND cwd LIKE ?", (since, prefix.replace("%", "") + "%"),
+                    ).fetchall()
+                finally:
+                    connection.close()
+            except sqlite3.Error:
+                continue
+            for cwd, model, fresh, cached_in, written, output in rows:
+                if not cwd.startswith(prefix):
+                    continue
+                owner = cwd[len(prefix):].split(os.sep, 1)[0]
+                if not owner[1:].isdigit() or int(owner[1:]) in admins:
+                    continue
+                total = models.setdefault(model or "", [0, 0, 0])
+                # 캐시에 쓴 입력은 보통 입력 값이다(OpenAI는 쓰기에 따로 받지 않는다). 출력에 추론이 들어 있다
+                total[0] += (fresh or 0) + (written or 0)
+                total[1] += cached_in or 0
+                total[2] += output or 0
+        prices = read_prices(self.settings.prices_file)
+        price: float | None = 0.0
+        for model, (fresh, cached_in, output) in models.items():
+            unit = prices.get(model)
+            if unit is None:
+                price = None
+                break
+            price += (fresh * unit["input"] + cached_in * unit.get("cached_input", unit["input"])
+                      + output * unit["output"]) / 1_000_000
+        counted = sum(sum(value) for value in models.values())
+        state = {
+            "users_today": daily["users"], "users_daily": self.settings.users_daily_tokens,
+            "price_usd": None if price is None else round(price, 4),
+            "estimate": counted < 0.9 * daily["users"],
+            "free": all(model in self.settings.allowed_models for model in models),
+            "waiting": daily["reason"] is not None, "resets_at": "09:00",
+        }
+        self._usage = (time.monotonic(), state)
+        return state
+
     def admin_ids(self) -> frozenset[int]:
         return frozenset(user.id for user in self.store.users() if user.admin)
 
@@ -231,9 +297,10 @@ class Instances:
 
     def over_budget(self, user_id: int) -> str | None:
         """넘었으면 까닭(`user_budget`, `total_cap`)."""
-        if self.tokens_used(user_id, strict=True) >= self.settings.user_token_budget:
+        budget, cap = self.settings.user_token_budget, self.settings.total_token_cap
+        if budget and self.tokens_used(user_id, strict=True) >= budget:
             return "user_budget"
-        if self.total_tokens() >= self.settings.total_token_cap:
+        if cap and self.total_tokens() >= cap:
             return "total_cap"
         return None
 
@@ -520,6 +587,41 @@ class Instances:
                     pass
                 self.store.set_lease(port, user_id, wall + self.settings.fence_seconds)
             self.store.remove_process(pid)
+
+
+def copy_seed(seed: Path, target: Path) -> None:
+    """시드 단어장의 사본(SQLite backup). 시드를 만들 때 쓴 토큰 기록은 지운다(사용자의 하루 몫에 들지 않게)."""
+    partial = target.with_name(target.name + ".seeding")
+    source = sqlite3.connect(f"file:{seed}?mode=ro", uri=True, timeout=10)
+    try:
+        copy = sqlite3.connect(partial)
+        try:
+            source.backup(copy)
+            copy.execute("DELETE FROM token_use")
+            copy.commit()
+        finally:
+            copy.close()
+    finally:
+        source.close()
+    partial.replace(target)
+
+
+def hermes_state_databases() -> list[Path]:
+    """Hermes의 세션 DB: 기본 프로필과 프로필마다."""
+    home = Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser()
+    return [path for path in [home / "state.db", *sorted(home.glob("profiles/*/state.db"))] if path.is_file()]
+
+
+def read_prices(path: Path | None) -> dict[str, dict[str, float]]:
+    """정가 단가표. 없거나 읽지 못하면 빈 표(가격을 모른다)."""
+    if path is None or not path.is_file():
+        return {}
+    try:
+        table = json.loads(path.read_text(encoding="utf-8"))
+        return {str(model): {key: float(value) for key, value in unit.items()}
+                for model, unit in table.items() if isinstance(unit, dict) and "input" in unit and "output" in unit}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def queued_in(database: Path) -> bool:

@@ -57,12 +57,22 @@ class Registry:
             except (OSError, subprocess.SubprocessError):
                 log.exception("MCP 등록 %s를 더하지 못했다", self.name(port))
                 return False
-            if done.returncode != 0:
+            # `mcp add`는 실패해도 0으로 끝나고, 도구를 찾지 못하면 꺼진(disabled) 등록을 남길 수 있다. 목록에서 켜진 것을 확인한다
+            if done.returncode != 0 or not self.enabled_in_list(port):
                 log.warning("MCP 등록 %s를 더하지 못했다(%s)", self.name(port), done.returncode)
+                try:
+                    self.hermes("remove", self.name(port))
+                except (OSError, subprocess.SubprocessError):
+                    pass
                 return False
             self.registered.add(port)
             log.info("MCP 등록 %s를 더했다", self.name(port))
             return True
+
+    def enabled_in_list(self, port: int) -> bool:
+        listed = self.hermes("list").stdout
+        pattern = rf"(?<![\w-]){re.escape(self.name(port))}(?![\w-]).*"
+        return any("enabled" in line and "disabled" not in line for line in re.findall(pattern, listed))
 
     def remove(self, port: int) -> None:
         if not self.enabled:
@@ -97,5 +107,7 @@ class Registry:
                 self.remove(int(match))
 
     def clear(self) -> None:
-        for port in sorted(self.registered):
+        with self.lock:
+            ports = sorted(self.registered)
+        for port in ports:
             self.remove(port)

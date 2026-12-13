@@ -935,7 +935,7 @@ def test_start_gives_an_id_code_cookie_and_an_own_empty_vocabulary(tmp_path):
     settings = start_settings(tmp_path)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
         landing = client.get("/").text
-        assert "/start" in landing and "OpenAI" in landing and "jev" in landing and "300,000" in landing
+        assert "/start" in landing and "OpenAI" in landing and "jev" in landing and "6,000,000" in landing
         assert client.post("/start", follow_redirects=False).status_code == 403  # Origin 없음
         answer = start(client)
         assert answer.status_code == 303 and answer.headers["location"] == "/welcome"
@@ -1002,18 +1002,37 @@ def test_one_ip_cannot_make_many_ids(tmp_path):
         assert len(client.app.state.store.users()) == 4
 
 
+def practice_folder(tmp_path: Path) -> tuple[Path, Path]:
+    """가짜 연습 노트(어휘 두 장)와 안내 문서."""
+    notes = tmp_path / "practice" / "notes"
+    notes.mkdir(parents=True)
+    (notes / "연습 A.md").write_text("山 やま 산\n川 かわ 강\n", encoding="utf-8")
+    (notes / "연습 B.md").write_text("硬い かたい 단단하다\n", encoding="utf-8")
+    guide = tmp_path / "practice" / "안내.md"
+    guide.write_text("# 안내\n\n먼저 **연습 B**를 넣는다.\n\n## 확인해 볼 것\n\n- 山의 읽기\n"
+                     "- [고리](https://example.org/x) [안쪽](notes/x.md) [나쁜](javascript:alert(1))\n", encoding="utf-8")
+    return notes, guide
+
+
 def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
-    settings = start_settings(tmp_path, notes_per_day=1)
+    notes, guide = practice_folder(tmp_path)
+    settings = start_settings(tmp_path, notes_per_day=1, practice_notes=notes, practice_guide=guide,
+                              practice_first="연습 B")
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
         assert client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC).status_code == 401
         start(client)
         user = client.get("/auth/me").json()["user"]
         page = client.get("/welcome").text
-        assert "9001~9003 넣기" in page and "硬" in page
+        # 먼저 넣을 노트가 맨 앞, 안내 문서(확인해 볼 것, 바깥 고리만 고리로)를 함께 보인다
+        assert page.index("연습 B 넣기") < page.index("연습 A 넣기") and "硬い" in page
+        assert "<h3>확인해 볼 것</h3>" in page and "<strong>연습 B</strong>" in page
+        assert "href='https://example.org/x'" in page and "notes/x.md" not in page and "javascript:" not in page
         answer = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
         assert answer.status_code == 303 and answer.headers["location"] == "/?view=admin", answer.text
-        # 판별기 키가 없어 형식을 물었고, 관문이 한자 카드로 정해 넣기가 섰다
+        # 판별기 키가 없어 형식을 물었고, 관문이 연습 노트의 형식(어휘)으로 정해 넣기가 섰다
         assert count_runs(settings, user) == 1
+        with sqlite3.connect(database(settings, user)) as connection:
+            assert connection.execute("SELECT format, mode FROM run").fetchall() == [("vocab", "A")]
         # 하루 노트 수를 넘으면 넣지 않는다
         again = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
         assert again.status_code == 429 and "하루" in again.text
@@ -1022,7 +1041,8 @@ def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
 
 
 def test_start_is_refused_when_users_are_full(tmp_path):
-    settings = start_settings(tmp_path, max_users=1)
+    # id 코드 사용자의 자리는 로그인 사용자와 따로 센다
+    settings = start_settings(tmp_path, max_users=0, max_code_users=1)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
         assert start(client).status_code == 303
         client.cookies.clear()
@@ -1036,18 +1056,27 @@ def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
     from yomori.gateway.registry import Registry
 
     calls: list[list[str]] = []
-    listed = "  yomori-gw-8812   python  all  ✓ enabled\n  yomori-gw-9999 x\n  yomori-gw-88123 x\n  yomori-view-8790 x\n"
+    entries = {"yomori-gw-8812": "enabled", "yomori-gw-9999": "enabled", "yomori-gw-88123": "enabled",
+               "yomori-view-8790": "enabled"}
+    broken = {"yomori-gw-8813"}  # Hermes가 0으로 끝나도 꺼진 등록을 남기는 경우
 
     def run(command, **kwargs):
-        calls.append(command[command.index("mcp") + 1:])
+        args = command[command.index("mcp") + 1:]
         assert command[1:3] == ["-p", "yomori"]
-        return subprocess.CompletedProcess(command, 0, stdout=listed if "list" in command else "", stderr="")
+        if args[0] != "list":
+            calls.append(args)
+        if args[0] == "add":
+            entries[args[1]] = "disabled" if args[1] in broken else "enabled"
+        elif args[0] == "remove":
+            entries.pop(args[1], None)
+        listed = "".join(f"  {name}   python  all  ✓ {state}\n" for name, state in entries.items())
+        return subprocess.CompletedProcess(command, 0, stdout=listed if args[0] == "list" else "", stderr="")
 
     settings = settings_for(tmp_path, ports=(8811, 8812, 8813), mcp_register=True, max_registrations=2)
     registry = Registry(settings, run=run)
     # 뜰 때: 앞 관문이 남긴 이 관문의 포트 자리 등록만 지운다(다른 등록과 자리 밖의 포트는 그대로)
     registry.clear_leftovers()
-    assert calls == [["list"], ["remove", "yomori-gw-8812"]]
+    assert calls == [["remove", "yomori-gw-8812"]] and "yomori-gw-9999" in entries
     calls.clear()
     assert registry.ensure(8811) and registry.ensure(8811)
     assert calls == [["add", "yomori-gw-8811", "--command", settings.python,
@@ -1055,6 +1084,12 @@ def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
     assert registry.ensure(8812)
     # 상한과 자리 밖의 포트
     assert not registry.ensure(8813) and not registry.ensure(8790)
+    # 0으로 끝났지만 꺼진 등록이 남으면 되지 않은 것으로 보고 지운다
+    registry.registered.discard(8812)
+    calls.clear()
+    assert not registry.ensure(8813) and "yomori-gw-8813" not in entries
+    assert calls[-1] == ["remove", "yomori-gw-8813"]
+    assert registry.ensure(8812)
     calls.clear()
     registry.keep_only({8812})
     assert calls == [["remove", "yomori-gw-8811"]] and registry.registered == {8812}
@@ -1064,3 +1099,89 @@ def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
     calls.clear()
     off = Registry(settings_for(tmp_path), run=run)
     assert off.ensure(8811) and calls == []
+
+
+def test_new_vocabulary_starts_from_a_seed_copy_without_its_token_records(tmp_path):
+    (tmp_path / "seed-maker").mkdir()
+    seed_settings = settings_for(tmp_path / "seed-maker")
+    seed_folder = Instances(seed_settings).prepare(1)
+    seed = seed_folder / "yomori.sqlite3"
+    with sqlite3.connect(seed) as connection:
+        connection.execute("INSERT INTO kanji (char, meaning, status, edited, created_at, updated_at)"
+                           " VALUES ('日', '날 일', '임시', 0, '2026-12-14', '2026-12-14')")
+        connection.execute("INSERT INTO token_use (kind, tokens, used_at) VALUES ('relate', 5000, datetime('now'))")
+    settings = start_settings(tmp_path, seed_database=seed)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        start(client)
+        user = client.get("/auth/me").json()["user"]
+        assert client.get("/api/status").status_code == 200
+        with sqlite3.connect(database(settings, user)) as connection:
+            assert connection.execute("SELECT char FROM kanji").fetchall() == [("日",)]
+            # 시드를 만들 때 쓴 토큰은 사용자의 하루 몫에 들지 않는다
+            assert connection.execute("SELECT COUNT(*) FROM token_use").fetchone()[0] == 0
+        assert client.get("/gw/usage").json()["users_today"] == 0
+
+
+def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_path, monkeypatch):
+    hermes = tmp_path / "hermes-home"
+    (hermes / "profiles" / "yomori").mkdir(parents=True)
+    prices = tmp_path / "prices.json"
+    prices.write_text(json.dumps({"m-free": {"input": 1.0, "cached_input": 0.1, "output": 10.0}}))
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<!doctype html><html><body><div id='root'></div></body></html>")
+    settings = start_settings(tmp_path, prices_file=prices, allowed_models=("m-free",), users_daily_tokens=1_000_000,
+                              web_dir=web)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        start(client)
+        user = client.get("/auth/me").json()["user"]
+        assert client.get("/api/status").status_code == 200  # 인스턴스(단어장)를 띄운다
+        with sqlite3.connect(database(settings, user)) as connection:
+            connection.execute("INSERT INTO token_use (kind, tokens, used_at) VALUES ('relate', 3100000, datetime('now'))")
+        state = hermes / "profiles" / "yomori" / "state.db"
+        with sqlite3.connect(state) as connection:
+            connection.execute("CREATE TABLE sessions (cwd TEXT, model TEXT, started_at REAL, input_tokens INT,"
+                               " cache_read_tokens INT, cache_write_tokens INT, output_tokens INT)")
+            mine = str(settings.users_dir / f"u{user}" / "tmp" / "yomori-worker-x")
+            connection.executemany("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)", [
+                (mine, "m-free", time.time(), 100_000, 2_000_000, 900_000, 100_000),
+                ("/tmp/yomori-worker-8790", "m-free", time.time(), 9_000_000, 0, 0, 0),  # 관문 밖(세지 않는다)
+                (mine, "m-free", time.time() - 3 * 86400, 9_000_000, 0, 0, 0),  # 지난날
+            ])
+        monkeypatch.setenv("HERMES_HOME", str(hermes))
+        client.app.state.instances._usage = (-1e18, {})
+        client.app.state.instances._daily = (-1e18, {})
+        usage = client.get("/gw/usage").json()
+        assert usage["users_today"] == 3_100_000 and usage["users_daily"] == 1_000_000
+        # (100k + 900k) × $1 + 2M × $0.1 + 100k × $10 = $1 + $0.2 + $1
+        assert usage["price_usd"] == 2.2 and usage["free"] is True and usage["estimate"] is False
+        assert usage["waiting"] is True and usage["resets_at"] == "09:00"
+        # 단가를 모르면 가격은 없다
+        prices.write_text("{}")
+        client.app.state.instances._usage = (-1e18, {})
+        assert client.get("/gw/usage").json()["price_usd"] is None
+        # 띠는 관문의 화면과 넘기는 화면에 붙는다
+        assert "yomori-usage" in client.get("/choose").text
+        assert "yomori-usage" in client.get("/").text
+
+
+def test_ip_keys_group_ipv6_by_64_and_forms_before_login_stay_small(tmp_path):
+    from yomori.gateway.app import ip_key
+
+    assert ip_key("2001:db8:1:2:aaaa::1") == ip_key("2001:db8:1:2:bbbb::9") == "2001:db8:1:2::/64"
+    assert ip_key("::ffff:203.0.113.7") == "203.0.113.7" and ip_key("203.0.113.7") == "203.0.113.7"
+    settings = start_settings(tmp_path)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        big = client.post("/continue", data={"code": "x" * 5000}, headers=PUBLIC)
+        assert big.status_code == 413
+
+
+def test_leftover_dev_session_does_not_hide_the_id_code(tmp_path):
+    settings = settings_for(tmp_path)  # 개발 모드에서 dev 세션을 만든다
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        dev = login(client, "carol")
+    public = start_settings(tmp_path)
+    with TestClient(create_gateway(public, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        start(client)
+        client.cookies.set(COOKIE, dev["cookie"].split("=", 1)[1])
+        assert client.get("/auth/me").json()["provider"] == "code"
