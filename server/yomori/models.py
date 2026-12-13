@@ -245,7 +245,7 @@ class WordOutside(Base):
     word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), index=True)
     surface: Mapped[str] = mapped_column(Text)
     reading: Mapped[str] = mapped_column(Text)
-    kind: Mapped[str] = mapped_column(choice("kind", values.WORD_RELATION_KIND))
+    kind: Mapped[str] = mapped_column(choice("kind", values.OUTSIDE_KIND))
     source: Mapped[str] = mapped_column(choice("source", values.OUTSIDE_SOURCE))
     # 이 줄을 남긴 넣기. 그 넣기를 지워도 줄은 남는다
     run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))

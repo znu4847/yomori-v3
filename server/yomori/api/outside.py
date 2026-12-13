@@ -1,8 +1,9 @@
 """단어장에 없는 비슷한 말·반대말(명세 "화면/v3 단어 상세").
 
 단어 상세가 그 단어에 남은 줄(`word_outside`)을 받고, 줄의 "단어장에 넣기"가 그 한 단어를 노트 한 줄로 만들어 넣기를
-시작한다(형식은 어휘, 방식은 워크플로 + 에이전트, 곧 A). 넣기가 그 단어를 단어장에 넣으면 남긴 줄은 관련어로 이어지고
-지워진다(`yomori.outside.settle`). 데모(읽기 전용)는 쓰기를 모두 막으므로 넣기는 시작되지 않는다.
+시작한다(형식은 어휘, 방식은 워크플로 + 에이전트, 곧 A). 넣기가 그 단어를 단어장에 넣으면 남긴 줄은 지워지고, 에이전트가 낸
+줄은 관련어로 이어진다. 사전이 가리킨 줄은 잇지 않고 그 넣기의 관련어 후보로 에이전트가 정한다(`yomori.outside.settle`).
+데모(읽기 전용)는 쓰기를 모두 막으므로 넣기는 시작되지 않는다.
 """
 from typing import Annotated, Any
 
@@ -12,7 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from yomori import import_queue, outside, values
-from yomori.agent.relate import link
 from yomori.api.imports import error
 from yomori.api.notes import Refused, enqueue, queued
 from yomori.db import get_session
@@ -22,8 +22,8 @@ from yomori.models import Run, WordOutside
 router = APIRouter(prefix="/api")
 DatabaseSession = Annotated[Session, Depends(get_session)]
 
-# 화면의 두 묶음: 뜻이 비슷한 단어(동의, 유의), 뜻이 반대인 단어(반의)
-SIMILAR = ("동의", "유의")
+# 화면의 두 묶음: 비슷한 말(동의, 유의, 사전의 참조), 반대말(반의)
+OPPOSITE = "반의"
 
 
 def active_import(session: Session, row: WordOutside) -> Run | None:
@@ -45,7 +45,7 @@ def outside_rows(session: Session, word_id: int) -> dict[str, list[dict[str, Any
     groups: dict[str, list[dict[str, Any]]] = {"similar": [], "opposite": []}
     rows = session.scalars(select(WordOutside).where(WordOutside.word_id == word_id).order_by(WordOutside.id))
     for row in rows:
-        groups["similar" if row.kind in SIMILAR else "opposite"].append({
+        groups["opposite" if row.kind == OPPOSITE else "similar"].append({
             "id": row.id, "surface": row.surface, "reading": row.reading, "kind": row.kind, "source": row.source,
             "importing": active_import(session, row) is not None,
             # 표기에 한자가 없는 단어는 넣기가 받지 않는다(명세 "v3 워크플로"의 "1. 읽기")
@@ -70,15 +70,12 @@ def import_outside(word_id: int, outside_id: int, request: Request, session: Dat
         row.import_run_id = running.id
         session.commit()
         return queued(session, running, status=200)
-    # 그 사이 다른 넣기로 단어장에 들어왔으면 넣지 않고 지금 잇는다. 학습자가 고른 줄이라 사전이 가리킨 것도 잇는다
+    # 그 사이 다른 넣기로 단어장에 들어왔으면 넣지 않는다. 에이전트가 낸 줄은 지금 잇고, 사전이 가리킨 줄은 지우기만 한다
     other = outside.same_word(session, row.surface, row.reading)
     if other is not None:
-        if other.id != row.word_id:
-            link(session, row.word_id, other.id, row.kind, None, judged=False)
-        session.delete(row)
-        outside.settle(session, [other])
+        linked = outside.settle(session, [other]) > 0
         session.commit()
-        return JSONResponse(status_code=200, content={"linked": True, "word_id": other.id})
+        return JSONResponse(status_code=200, content={"linked": linked, "word_id": other.id})
     if not written_with_kanji(row.surface):
         return error(422, "no_kanji", "표기에 한자가 없는 단어는 넣지 않습니다")
     try:

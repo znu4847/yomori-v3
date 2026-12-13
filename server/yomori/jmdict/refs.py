@@ -1,6 +1,6 @@
 """사전의 참조(xref)와 반의어(ant). 명세 "화면/v3 단어 상세"의 "단어장에 없는 비슷한 말·반대말"과 관련어의 후보.
 
-참조는 "함께 보라"는 표시라서 비슷한 말(유의)로, 반의어는 반대말(반의)로 보인다. 사전의 사본이 `dict_ref` 전에 만든 것이면
+참조는 "함께 보라"는 표시일 뿐 비슷한 말이라는 뜻이 아니어서 종류를 참조로 두고(비슷한 말 쪽에 보인다), 반의어는 반의다. 사전의 사본이 `dict_ref` 전에 만든 것이면
 아무것도 내지 않는다(`python -m yomori.jmdict.load`로 다시 만든다).
 """
 from collections import defaultdict
@@ -14,7 +14,7 @@ from yomori.importer.readings import hiragana, kana_only
 from yomori.jmdict.models import DictForm, DictRef
 
 # 사전의 이름 → 관련어의 종류
-KINDS = {"참조": "유의", "반의": "반의"}
+KINDS = {"참조": "참조", "반의": "반의"}
 CHUNK = 500
 # 사전의 사본은 연결(Connection)로 읽는다. 줄의 열을 이름으로 읽는다
 REF = tuple(DictRef.__table__.c)

@@ -30,7 +30,8 @@ function renderWord(data: WordData, readOnly = false) {
 const withRows: WordData = {
   ...word,
   outside: {
-    similar: [row(1, "玄関", "げんかん", "유의"), row(2, "ドア", "ドア", "동의", { can_import: false })],
+    similar: [row(1, "玄関", "げんかん", "유의"), row(2, "ドア", "ドア", "동의", { can_import: false }),
+      row(4, "門", "もん", "참조", { source: "사전" })],
     opposite: [row(3, "出口", "でぐち", "반의", { importing: true, source: "사전" })],
   },
 };
@@ -49,13 +50,16 @@ describe("단어장에 없는 말", () => {
     expect(html.indexOf("玄関")).toBeGreaterThan(html.indexOf("단어장에 없는 비슷한 말"));
     expect(html.indexOf("出口")).toBeGreaterThan(html.indexOf("단어장에 없는 반대말"));
     for (const text of ["げんかん", "유의", "반의", "에이전트", "사전"]) expect(html).toContain(text);
+    // 사전의 참조는 종류를 참조로 보이고 비슷한 말 쪽에 둔다
+    expect(html.indexOf("참조")).toBeGreaterThan(html.indexOf("門"));
+    expect(html.indexOf("門")).toBeLessThan(html.indexOf("단어장에 없는 반대말"));
     // 표기와 읽기가 같은 가나 단어는 읽기를 한 번만 보인다
     expect(html.split("ドア").length - 1).toBe(1);
   });
 
   it("넣을 수 있는 줄에 단어장에 넣기, 넣는 중인 줄에 넣는 중, 한자가 없는 표기에는 단추가 없다", () => {
     const html = renderWord(withRows);
-    expect(html.split("단어장에 넣기").length - 1).toBe(1);
+    expect(html.split("단어장에 넣기").length - 1).toBe(2);
     expect(html).toContain("넣는 중");
     const doorRow = html.slice(html.indexOf("ドア"), html.indexOf("</li>", html.indexOf("ドア")));
     expect(doorRow).not.toContain("<button");

@@ -17,7 +17,7 @@ down_revision = "0028"
 branch_labels = None
 depends_on = None
 
-KIND = sa.Enum("동의", "유의", "반의", name="kind", native_enum=False, create_constraint=True)
+KIND = sa.Enum("동의", "유의", "반의", "참조", name="kind", native_enum=False, create_constraint=True)
 SOURCE = sa.Enum("에이전트", "사전", name="source", native_enum=False, create_constraint=True)
 # relate의 others는 단어마다 셋까지 받았다(`yomori/agent/relate.py`의 OTHERS_LIMIT)
 OTHERS_LIMIT = 3

@@ -4,9 +4,10 @@
 읽기의 단어가 있으면 남기지 않고 관련어로 잇는다. 남긴 단어가 나중에 단어장에 들어오면(넣기의 `save_words`) 그때
 관련어로 잇고 남긴 줄은 지운다.
 
-사전의 참조와 반의어(`yomori.jmdict.refs`)도 단어장에 없는 것은 같은 줄로 남긴다(출처 "사전"). 사전이 가리킨 것은 에이전트가
-판단하지 않았으므로 단어장에 들어와도 저절로 잇지 않는다. 그 단어는 관련어의 후보(`find_related`)에 들고 에이전트가 정한다.
-줄의 "단어장에 넣기"로 넣은 것만 학습자가 고른 것이라 잇는다.
+사전의 참조와 반의어(`yomori.jmdict.refs`)도 단어장에 없는 것은 같은 줄로 남긴다(출처 "사전", 종류 참조나 반의). 사전이 가리킨
+것은 에이전트가 판단하지 않았으므로 단어장에 들어와도("단어장에 넣기"로 넣어도) 저절로 잇지 않고 줄만 지운다. 그 단어는
+관련어의 후보(`find_related`, 넣기의 관련어 작업)에 들고 에이전트가 종류를 정한다. 에이전트가 같은 단어를 다시 대면 그 판단으로
+바꾼다.
 """
 import argparse
 from collections.abc import Iterable
@@ -40,7 +41,7 @@ def keep(
     단어장에 없고 넣을 수도 없는 것(읽기가 가나가 아니다, 표기에 띄어쓰기가 있다)은 남기지 않고 `invalid`다."""
     from yomori.agent.relate import link
 
-    if kind not in values.WORD_RELATION_KIND or source not in values.OUTSIDE_SOURCE:
+    if kind not in values.WORD_RELATION_KIND or source not in values.OUTSIDE_SOURCE:  # 에이전트의 판단만 받는다
         raise ValueError(f"종류나 출처가 틀렸다: {kind}, {source}")
     surface, reading = surface.strip(), hiragana("".join(reading.split()))
     if not surface or not reading:
@@ -55,10 +56,15 @@ def keep(
         return "linked"
     if not kana_only(reading) or any(char.isspace() for char in surface):
         return "invalid"
-    exists = session.scalar(select(WordOutside.id).where(
+    exists = session.scalar(select(WordOutside).where(
         WordOutside.word_id == word.id, WordOutside.surface == surface, WordOutside.reading == reading,
     ))
     if exists is not None:
+        # 사전이 가리키기만 한 것을 에이전트가 판단했으면 그 판단으로 바꾼다
+        if exists.source == "사전" and source == "에이전트":
+            exists.kind, exists.source, exists.run_id = kind, source, run_id
+            session.flush()
+            return "kept"
         return "same"
     session.add(WordOutside(word_id=word.id, surface=surface, reading=reading, kind=kind, source=source, run_id=run_id))
     session.flush()
@@ -79,8 +85,8 @@ def settle(session: Session, words: Iterable[Word]) -> int:
         match = next((word for word in by_surface[row.surface] if hiragana(word.reading) == row.reading), None)
         if match is None:
             continue
-        # 사전이 가리킨 것은 "단어장에 넣기"로 넣었을 때만 잇는다. 아니면 관련어의 후보로 에이전트가 정한다
-        if match.id != row.word_id and (row.source == "에이전트" or row.import_run_id is not None):
+        # 사전이 가리킨 것은 잇지 않는다. 관련어의 후보로 에이전트가 정한다
+        if match.id != row.word_id and row.source == "에이전트":
             link(session, row.word_id, match.id, row.kind, None, judged=False)
             linked += 1
         session.delete(row)
