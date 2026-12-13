@@ -79,14 +79,26 @@ def queued(session: Session, run: Run, status: int = 201) -> JSONResponse:
 FORM_OVERHEAD = 64 * 1024
 
 
+BOM = b"\xef\xbb\xbf"
+
+
 def too_large(limit: int) -> Refused:
-    return Refused(413, "too_large", f"노트가 너무 크다. {limit // 1024}KB까지 받는다")
+    size = f"{limit // 1024}KB" if limit >= 1024 else f"{limit}바이트"
+    return Refused(413, "too_large", f"노트가 너무 크다. {size}까지 받는다")
+
+
+def note_size(text: str) -> int:
+    """노트의 크기. UTF-8 바이트이고 줄바꿈은 LF로 센다. 붙여넣은 글은 폼이 줄바꿈을 CRLF로 바꿔 보내므로,
+    파일과 붙여넣은 글이 같은 노트에서 같은 크기가 되게 한다."""
+    return len(text.replace("\r\n", "\n").encode("utf-8"))
 
 
 async def read_upload(upload: UploadFile, limit: int) -> bytes:
-    """상한보다 한 바이트 더 읽어 보고 넘으면 거절한다. 큰 파일을 통째로 메모리에 올리지 않는다."""
-    data = await upload.read(limit + 1)
-    if len(data) > limit:
+    """상한을 넘는지 볼 만큼만 읽는다(앞의 BOM은 세지 않는다). 큰 파일을 통째로 메모리에 올리지 않는다.
+    줄바꿈의 몫까지 넉넉히 읽은 뒤 `note_size`로 잰다."""
+    data = await upload.read(2 * limit + len(BOM) + 1)
+    text = data.removeprefix(BOM)
+    if len(text) > 2 * limit or note_size(text.decode("utf-8", "replace")) > limit:
         raise too_large(limit)
     return data
 
@@ -117,17 +129,18 @@ def answer_for(key: str) -> Answered:
 @router.post("/note", response_model=None)
 async def put_note(request: Request, session: Annotated[Session, Depends(get_session)]) -> JSONResponse:
     limit = get_settings().note_max_bytes
-    # 폼의 칸이 가질 수 있는 바이트. URL로 적은 폼(application/x-www-form-urlencoded)은 한 글자가 `%E8%AA%AC`처럼
-    # 9바이트까지 늘어난다. 그 안에서 받고 노트의 크기는 읽은 뒤에 UTF-8로 잰다
+    # 폼의 칸이 가질 수 있는 바이트. 노트의 크기(`note_size`)는 읽은 뒤에 잰다. 그 앞에서는 넉넉히 받는다:
+    # multipart는 줄바꿈이 CRLF가 되어 2배까지, URL로 적은 폼(application/x-www-form-urlencoded)은 한 바이트가 `%E8`처럼
+    # 3바이트, 줄바꿈은 `%0D%0A` 6바이트까지 는다
     multipart = request.headers.get("content-type", "").startswith("multipart/form-data")
-    room = (limit if multipart else 9 * limit) + FORM_OVERHEAD
+    room = (2 * limit if multipart else 6 * limit) + FORM_OVERHEAD
     # 본문이 그보다 크게 온다고 알리면 폼을 읽기 전에 거절한다
     length = request.headers.get("content-length", "")
     if length.isdigit() and int(length) > room:
         return too_large(limit).response
     try:
         # 칸의 한도(Starlette의 기본 1MB)가 이 상한보다 먼저 걸려 틀린 까닭이 나가지 않게, 상한에 맞춘다
-        form = await request.form(max_part_size=room)
+        form = await request.form(max_part_size=room, max_fields=10, max_files=2)
     except HTTPException as exc:
         # 길이를 알리지 않고 보낸 본문의 칸이 넘친 것. Starlette는 앱 안에서 이것을 400으로 바꿔 던진다
         if "maximum size" in str(exc.detail):
@@ -144,7 +157,10 @@ async def put_note(request: Request, session: Annotated[Session, Depends(get_ses
     async with entry.lock:
         if entry.run_id is not None and (run := session.get(Run, entry.run_id)) is not None:
             return queued(session, run, 200)
-        if entry.ask is not None and entry.ask["draft"] in import_queue.drafts:
+        if entry.ask is not None and (draft := import_queue.drafts.get(entry.ask["draft"])) is not None:
+            # 그 사이에 형식을 골라 넣기가 생겼으면 그 넣기를 준다
+            if draft.run_id is not None and (run := session.get(Run, draft.run_id)) is not None:
+                return queued(session, run, 200)
             return JSONResponse(entry.ask)
         response = await take_note(request, session, form, limit)
         if response.status_code == 201:
@@ -172,7 +188,7 @@ async def take_note(request: Request, session: Session, form: Any, limit: int) -
                 raise Refused(400, "bad_file", "UTF-8로 읽지 못했다") from None
         elif has_text:
             note, source, text = import_queue.PASTE_NOTE, "paste", pasted
-            if len(text.encode("utf-8")) > limit:
+            if note_size(text) > limit:
                 raise too_large(limit)
         else:
             raise Refused(400, "empty", "파일을 고르거나 글을 붙여넣는다")

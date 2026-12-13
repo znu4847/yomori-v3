@@ -131,6 +131,17 @@ def note_file(run: Run) -> str:
     return f"{UPLOADS}/{FOLDERS[run.format]}/{stem}.md"
 
 
+# 노트의 글은 바이트 그대로 다룬다. 글로 읽으면 줄바꿈(CRLF)이 바뀌어 넣기가 둔 노트를 알아보지 못하고, 되살린 노트도 달라진다.
+# UTF-8이 아닌 바이트도 그대로 되살리도록 surrogateescape로 글에 담는다(실행 기록의 JSON)
+
+def unbytes(data: bytes) -> str:
+    return data.decode("utf-8", "surrogateescape")
+
+
+def note_bytes(run: Run) -> bytes:
+    return (run.note_text or "").encode("utf-8", "surrogateescape")
+
+
 def place_note(session: Session, notes_dir: Path, run: Run) -> None:
     """노트를 `.uploads/<형식 폴더>/`에 둔다. 같은 이름은 덮어쓰고, 다른 형식 폴더에 있던 같은 이름은 지운다
     (노트 하나는 한 형식으로만 읽는다). 두기 전의 글을 먼저 실행 기록에 남긴다(`note_before`)."""
@@ -138,7 +149,7 @@ def place_note(session: Session, notes_dir: Path, run: Run) -> None:
     name = target.rsplit("/", 1)[1]
     places = [f"{UPLOADS}/{folder}/{name}" for folder in FOLDERS.values()]
     run.note_before = {
-        place: ((notes_dir / place).read_text(encoding="utf-8") if (notes_dir / place).is_file() else None)
+        place: (unbytes((notes_dir / place).read_bytes()) if (notes_dir / place).is_file() else None)
         for place in places
     }
     session.commit()
@@ -147,7 +158,7 @@ def place_note(session: Session, notes_dir: Path, run: Run) -> None:
         for place in places:
             if place != target:
                 (notes_dir / place).unlink(missing_ok=True)
-        (notes_dir / target).write_text(run.note_text or "", encoding="utf-8")
+        (notes_dir / target).write_bytes(note_bytes(run))
     except OSError:
         put_back(notes_dir, run)
         raise
@@ -163,10 +174,10 @@ def put_back(notes_dir: Path, run: Run) -> None:
         try:
             if text is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text, encoding="utf-8")
-            elif path.is_file() and path.read_text(encoding="utf-8") == (run.note_text or ""):
+                path.write_bytes(text.encode("utf-8", "surrogateescape"))
+            elif path.is_file() and path.read_bytes() == note_bytes(run):
                 path.unlink()
-        except OSError:
+        except (OSError, ValueError):
             log.exception("노트를 되돌리지 못했다: %s", path.name)
 
 
@@ -199,8 +210,6 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
                 raise RuntimeError(f"노트 폴더가 없다: {settings.notes_dir}")
             place_note(session, settings.notes_dir, run)
             run_import(session, settings, run=run)
-            run.note_before = None
-            session.commit()
         except Exception as exc:
             log.warning("넣기 #%s를 넣다가 오류가 났다: %s", run.id, exc)
             session.rollback()
@@ -210,6 +219,14 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
             if run.report is None or not run.report.get("error"):
                 run.report = {"error": str(exc) or type(exc).__name__}
             session.commit()
+            return run
+        # 넣기를 마쳤다. 되돌릴 기록을 비운다. 비우지 못해도 넣은 노트를 되돌리지 않는다(recover는 결과가 있는 넣기를 보지 않는다)
+        try:
+            run.note_before = None
+            session.commit()
+        except Exception:
+            log.exception("넣기 #%s의 되돌릴 기록을 비우지 못했다", run.id)
+            session.rollback()
         return run
     finally:
         import_lock.release()

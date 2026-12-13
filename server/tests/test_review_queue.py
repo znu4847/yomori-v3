@@ -122,3 +122,110 @@ def test_same_request_key_gives_the_same_draft_and_errors_are_not_kept(session, 
     refused = client.post("/api/imports/note", data={"text": " ", "request_key": "e"})
     assert refused.json()["code"] == "empty"
     assert client.post("/api/imports/note", data={"text": VOCAB, "request_key": "e"}).json()["status"] == "ask"
+
+
+# 두 번째 리뷰에서 나온 것
+
+CRLF_CARD = CARD.replace("\n", "\r\n")
+
+
+def test_a_failed_crlf_note_is_taken_back_and_an_earlier_crlf_note_comes_back(session, client, judged, notes, decided, monkeypatch):
+    judged.answer = probs(kanji_card=0.99)
+    earlier = notes / ".uploads/카드/明.md"
+    write(notes, ".uploads/카드/明.md", "")
+    earlier.write_bytes("앞 노트\r\n둘째 줄\r\n".encode("utf-8"))
+    put_file(client, "明.md", CRLF_CARD)
+    response = client.post(
+        "/api/imports/note", data={"text": CRLF_CARD},
+        files={"_": ("", b"")},  # multipart로 보낸다
+    )
+    paste_id = response.json()["id"]
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("멈춤")
+    monkeypatch.setattr(import_queue, "run_import", broken)
+    import_queue.start_next(session)
+    import_queue.start_next(session)
+    assert earlier.read_bytes() == "앞 노트\r\n둘째 줄\r\n".encode("utf-8")
+    assert not (notes / f".uploads/카드/붙여넣은 글 {paste_id}.md").exists()
+    assert [run.report["error"] for run in runs(session)] == ["멈춤", "멈춤"]
+
+
+def test_recover_with_crlf_and_non_utf8_files(session, notes):
+    stuck = Run(source="file", note="a.md", format="kanji_card", note_text=CRLF_CARD, queue="started",
+                queued_at=utc_now(), started_at=utc_now(),
+                note_before={".uploads/카드/a.md": None, ".uploads/어휘/a.md": None})
+    odd = Run(source="file", note="b.md", format="kanji_card", note_text=CARD, queue="started",
+              queued_at=utc_now(), started_at=utc_now(), note_before={".uploads/카드/b.md": None})
+    session.add_all([stuck, odd])
+    session.commit()
+    (notes / ".uploads/카드").mkdir(parents=True)
+    (notes / ".uploads/카드/a.md").write_bytes(CRLF_CARD.encode("utf-8"))
+    (notes / ".uploads/카드/b.md").write_bytes(b"\xff\xfe not utf-8")
+    import_queue.recover(session)
+    assert not (notes / ".uploads/카드/a.md").exists()
+    assert (notes / ".uploads/카드/b.md").read_bytes() == b"\xff\xfe not utf-8"
+    assert stuck.report == odd.report == {"error": import_queue.INTERRUPTED}
+
+
+def test_a_non_utf8_earlier_note_comes_back_byte_for_byte(session, client, judged, notes, decided, monkeypatch):
+    judged.answer = probs(kanji_card=0.99)
+    (notes / ".uploads/카드").mkdir(parents=True)
+    (notes / ".uploads/카드/c.md").write_bytes(b"\x82\xa0 sjis")
+    put_file(client, "c.md", CARD)
+    monkeypatch.setattr(import_queue, "run_import", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("x")))
+    import_queue.start_next(session)
+    assert (notes / ".uploads/카드/c.md").read_bytes() == b"\x82\xa0 sjis"
+
+
+def test_crlf_and_bom_do_not_change_the_size(session, client, judged):
+    judged.answer = None
+    at = CARD + "\n" * (LIMIT - len(CARD.encode("utf-8")))
+    crlf = at.replace("\n", "\r\n")
+    assert client.post("/api/imports/note", data={"text": crlf}).json()["status"] == "ask"
+    assert client.post(
+        "/api/imports/note", data={"text": at}, files={"_": ("", b"")},
+    ).json()["status"] == "ask"
+    assert put_file(client, "crlf.md", crlf.encode("utf-8")).json()["status"] == "ask"
+    assert put_file(client, "bom.md", b"\xef\xbb\xbf" + at.encode("utf-8")).json()["status"] == "ask"
+    assert put_file(client, "over.md", b"\xef\xbb\xbf" + at.encode("utf-8") + b"x").status_code == 413
+
+
+def test_chunked_urlencoded_text_over_the_limit_is_too_large(session, client, judged):
+    from urllib.parse import quote
+    body = ("text=" + quote("説" * (LIMIT // 3 * 3))).encode()
+
+    def chunks():
+        for start in range(0, len(body), 65536):
+            yield body[start:start + 65536]
+    response = client.post(
+        "/api/imports/note", content=chunks(), headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413 and judged.seen == []
+
+
+def test_small_limit_message(session, client, judged, monkeypatch):
+    monkeypatch.setenv("YOMORI_NOTE_MAX_BYTES", "100")
+    assert client.post("/api/imports/note", data={"text": CARD}).json()["message"] == "노트가 너무 크다. 100바이트까지 받는다"
+
+
+def test_resending_a_key_after_the_format_was_chosen_gives_the_workflow(session, client, judged):
+    judged.answer = None
+    draft = client.post("/api/imports/note", data={"text": VOCAB, "request_key": "k"}).json()["draft"]
+    run_id = client.post(f"/api/imports/note/{draft}/format", json={"format": "vocab"}).json()["id"]
+    again = client.post("/api/imports/note", data={"text": VOCAB, "request_key": "k"})
+    assert again.status_code == 200 and again.json()["id"] == run_id and len(runs(session)) == 1
+
+
+def test_same_key_at_once_makes_one_workflow(session, client, judged, decided):
+    import threading
+    judged.answer = probs(kanji_card=0.99)
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(
+        client.post("/api/imports/note", data={"text": CARD, "request_key": "same"}))) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(response.status_code for response in answers) == [200, 200, 200, 201]
+    assert len(runs(session)) == 1 and len(judged.seen) == 1
