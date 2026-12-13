@@ -8,8 +8,9 @@
 //   에이전트로 가는 길은 서버의 정해진 표다. 그래서 판별과 길을 화살표로 나눠 적는다
 // 읽기 전용 모드에서도 보인다(바꾸는 것이 없다)
 import { useId, useState } from "react";
-import type { NoteFormat, Probabilities, Workflow } from "../../../api/admin";
-import { FORMAT_NAMES, MODE_NAMES } from "../importList";
+import { useModeNames } from "../../../api/admin";
+import type { ModeNames, NoteFormat, Probabilities, Workflow } from "../../../api/admin";
+import { FORMAT_NAMES, modeText } from "../importList";
 
 const CHOICES: { key: keyof Probabilities; label: string }[] = [
   { key: "kanji_card", label: "한자 카드" },
@@ -20,14 +21,17 @@ const CHOICES: { key: keyof Probabilities; label: string }[] = [
 
 export const prob = (value: number) => value.toFixed(2);
 
-// 형식이 정한 워크플로. 넣기에 적힌 방식이 카드 에이전트(B)나 단어 에이전트(C)일 때만 있다
-export function workflowName(mode: string | null | undefined): string | null {
-  return mode === "B" || mode === "C" ? MODE_NAMES[mode] : null;
+// 형식이 정한 워크플로. 넣기에 적힌 방식이 카드 에이전트(B)나 단어 에이전트(C)일 때만 있다.
+// 이름은 서버 이름표(`GET /api/modes`)의 것이고, 받기 전에는 코드 그대로다
+export function workflowName(mode: string | null | undefined, modes?: ModeNames): string | null {
+  return mode === "B" || mode === "C" ? modeText(mode, modes) : null;
 }
 
-export function chipText(workflow: Pick<Workflow, "format" | "probabilities"> & { mode?: string | null }): string | null {
+export function chipText(
+  workflow: Pick<Workflow, "format" | "probabilities"> & { mode?: string | null }, modes?: ModeNames,
+): string | null {
   if (!workflow.format) return null;
-  const name = workflowName(workflow.mode);
+  const name = workflowName(workflow.mode, modes);
   const to = name ? ` → ${name}` : "";
   if (!workflow.probabilities) return `jev 답 없음 · 사람이 고름${to}`;
   const value = workflow.probabilities[workflow.format];
@@ -81,7 +85,7 @@ export function excludedText(workflow: Pick<Workflow, "format" | "excluded">): s
 export function FormatChip({ workflow }: { workflow: Workflow }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
-  const text = chipText(workflow);
+  const text = chipText(workflow, useModeNames().data);
   if (text === null) return null;
   const probabilities = workflow.probabilities;
   if (!probabilities) return <div className="wf-format"><span className="wf-format-chip is-static">{text}</span></div>;

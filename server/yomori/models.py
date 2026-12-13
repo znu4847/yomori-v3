@@ -436,6 +436,16 @@ class TokenUse(Base):
     kind: Mapped[str]
     tokens: Mapped[int]
     used_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, index=True)
+    # 토큰의 종류와 모델(0027). 작업꾼이 Hermes의 사용량 파일에서 읽어 알린 값이다. 예전 기록과 어림(죽인 Hermes)은
+    # 비어 있다. 입력은 캐시를 뺀 것이고, 추론은 출력에 들어 있다(Hermes의 `CanonicalUsage`).
+    # `tokens`는 Hermes가 센 합계 그대로이고 하루 한도는 그것만 더한다.
+    attempt: Mapped[int | None]
+    model: Mapped[str | None]
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    cache_read_tokens: Mapped[int | None]
+    cache_write_tokens: Mapped[int | None]
+    reasoning_tokens: Mapped[int | None]
 
     task: Mapped[Task | None] = relationship()
 

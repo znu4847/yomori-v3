@@ -867,6 +867,25 @@ def test_workflow_counts_agents_in_their_steps_and_names_each_line(session, voca
     ]
 
 
+def test_agent_work_counts_kanji_agents_and_word_batches(session, vocab):
+    # 단어 에이전트(C)의 "에이전트가 한 일": 한자는 끝난 한자 에이전트 작업의 수, 단어는 단어 에이전트가 답에 적은 수
+    work = import_queue.agent_work(session, vocab)
+    assert (work["kanji_checked"], work["words_checked"]) == (0, None)
+    kanji = tasks(session, "kanji_agent", vocab)
+    for task in kanji[:4]:
+        task.status, task.output = "끝남", {"summary": "뜻을 넣었다"}
+    batches = tasks(session, "word_agent", vocab)
+    batches[0].status, batches[0].output = "끝남", {"summary": "끝", "words_checked": 5}
+    session.commit()
+    work = import_queue.agent_work(session, vocab)
+    assert (work["kanji_checked"], work["words_checked"]) == (4, 5)
+    # 한자 에이전트가 없는 넣기(B)는 한자를 세지 않는다
+    for task in kanji:
+        session.delete(task)
+    session.commit()
+    assert import_queue.agent_work(session, vocab)["kanji_checked"] is None
+
+
 def test_kanji_screen_shows_processing_while_its_agent_waits(session, vocab, client):
     assert client.get("/api/kanji/叩").json()["processing"] == {"meaning": True, "readings": True}
     assert client.get("/api/kanji/明").json()["processing"] == {"meaning": True, "readings": False}

@@ -1,7 +1,7 @@
 """v3 방식 C: 넣기와 작업의 방식에 C를 더한다. 방식의 CHECK 제약을 바꾼다.
 
-C는 노트의 형식에 따라 길이 갈리는 방식이다(`yomori/routes.py`). 한자 카드는 B와 같은 `card_agent`,
-어휘와 표현은 한자 에이전트(`kanji_agent`)와 단어 에이전트(`word_agent`)로 간다. 작업의 종류는 문자열이라 칸을 더하지 않는다.
+C는 단어 에이전트다(`yomori/routes.py`). 어휘와 표현 노트를 한자 에이전트(`kanji_agent`)와 단어 에이전트(`word_agent`)가
+맡는다. 작업의 종류는 문자열이라 칸을 더하지 않는다. 0027(토큰의 종류) 뒤에 잇는다.
 
 내릴 때는 C의 넣기와 작업을 B로 적는다(옛 제약이 C를 받지 않는다). 그 넣기는 비교 화면에 B로 보인다.
 `kanji_agent`와 `word_agent`를 모르는 옛 코드로 내리려면 그 종류의 대기 중인 작업을 먼저 끝내거나 지운다.
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0028"
-down_revision = "0026"
+down_revision = "0027"
 branch_labels = None
 depends_on = None
 

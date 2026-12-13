@@ -4,7 +4,7 @@ import type { EventPage, TaskEvent, TaskTrace } from "../../../api/admin";
 import { statusText } from "../importList";
 import { FakeServer, SNOW_FINAL, SNOW_TASK, snowEvents } from "./fake";
 import {
-  argumentEntries, argumentsJson, autoTask, callView, count, duration, eventNote, finalOf, followUp, shortValue, tableRows, tokenText,
+  argumentEntries, argumentsJson, autoTask, callView, count, duration, eventNote, finalOf, flowItems, foldParts, foldSummary, followUp, responseHead, shortValue, tableItems, tokenText,
   workflowBadge,
 } from "./trace";
 
@@ -21,6 +21,12 @@ function head(status: Status, waiting = status === "running", attempt: number | 
 
 function trace(events: TaskEvent[], status: Status = "running"): TaskTrace {
   return { task: head(status), events, after: events.length, changedAt: null };
+}
+
+// 확대 표의 항목을 글로: 호출은 call:도구:상태, 그 밖은 줄의 종류, 묶음은 r번호
+function rowsOf(value: TaskTrace) {
+  return tableItems(value).items.map((item) => item.kind === "response" ? `r${item.number}`
+    : item.view ? `call:${item.view.call.tool}:${item.view.state}` : item.event.type);
 }
 
 function ev(seq: number, type: TaskEvent["type"], extra: Partial<TaskEvent> = {}): TaskEvent {
@@ -100,8 +106,7 @@ describe("응답 상태", () => {
     ];
     expect(callView(repeated[0], repeated, head("running"))).toMatchObject({ state: "refused", reply: { seq: 4 } });
     expect(callView(repeated[1], repeated, head("running"))).toMatchObject({ state: "received", reply: { seq: 3 } });
-    const { rows } = tableRows(trace(repeated));
-    expect(rows.map((row) => row.kind)).toEqual(["call", "call"]);
+    expect(rowsOf(trace(repeated))).toEqual(["call:add_example:refused", "call:add_example:received"]);
   });
 
   it("다시 시도한 작업이 같은 call_id를 써도 시도마다 따로 잇는다", () => {
@@ -114,9 +119,8 @@ describe("응답 상태", () => {
     const task = head("running", true, 2);
     expect(callView(retried[0], retried, task)).toMatchObject({ state: "missing", reply: null });
     expect(callView(retried[2], retried, task)).toMatchObject({ state: "received", reply: { seq: 4 } });
-    const { rows } = tableRows({ task, events: retried, after: 4, changedAt: null });
-    expect(rows.map((row) => (row.kind === "call" ? `call:${row.view.state}` : row.event.type)))
-      .toEqual(["call:missing", "error", "call:received"]);
+    expect(rowsOf({ task, events: retried, after: 4, changedAt: null }))
+      .toEqual(["call:read_card:missing", "error", "call:read_card:received"]);
   });
 
   it("다시 시도하는 중이면 앞 시도의 마지막 답을 작업의 답으로 쓰지 않고 한 줄로 남긴다", () => {
@@ -127,14 +131,13 @@ describe("응답 상태", () => {
     ];
     const running = { task: head("running", true, 2), events, after: 3, changedAt: null };
     expect(finalOf(running)).toBeNull();
-    const { rows, final } = tableRows(running);
-    expect(final).toBeNull();
-    expect(rows.map((row) => (row.kind === "call" ? "call" : row.event.type))).toEqual(["final", "error", "call"]);
+    expect(tableItems(running).final).toBeNull();
+    expect(rowsOf(running)).toEqual(["final", "error", "call:read_card:waiting"]);
     const done = {
       task: head("done", false, 2), events: [...events, ev(4, "final", { text: "새 답", attempt: 2 })], after: 4, changedAt: null,
     };
     expect(finalOf(done)?.seq).toBe(4);
-    expect(tableRows(done).rows.map((row) => (row.kind === "call" ? "call" : row.event.type))).toEqual(["final", "error", "call"]);
+    expect(rowsOf(done)).toEqual(["final", "error", "call:read_card:missing"]);
     // 시도의 기록이 없는 옛 작업은 마지막 답 그대로
     expect(finalOf({ task: head("done", false, null), events, after: 3, changedAt: null })?.seq).toBe(1);
   });
@@ -171,20 +174,20 @@ describe("응답 상태", () => {
   });
 
   it("거절 뒤의 다음 호출까지 이어 보이고, 거절은 작업을 실패로 만들지 않는다", () => {
-    const { rows, final } = tableRows(trace(events));
-    expect(final).toBeNull();
-    expect(rows.map((row) => (row.kind === "call" ? `${row.number}:${row.view.call.tool}:${row.view.state}` : `${row.number}:${row.event.type}`)))
-      .toEqual(["1:prompt", "2:read_card:received", "3:speech", "4:propose_fix:received", "5:check_examples:refused", "6:add_example:waiting"]);
+    expect(tableItems(trace(events)).final).toBeNull();
+    expect(rowsOf(trace(events))).toEqual(["prompt", "call:read_card:received", "speech", "call:propose_fix:received",
+      "call:check_examples:refused", "call:add_example:waiting"]);
     const server = new FakeServer("running");
     expect(server.task(SNOW_TASK)?.status).toBe("running");
   });
 
   it("끝난 작업은 마지막 답을 따로 두고, 잇지 못한 결과는 한 줄로 남긴다", () => {
     const orphan = ev(11, "result", { call_id: "zz", text: "주인 없는 결과" });
-    const { rows, final } = tableRows(trace([...events, SNOW_FINAL, orphan], "done"));
-    expect(final?.seq).toBe(10);
-    expect(rows[rows.length - 1]).toMatchObject({ kind: "span", number: 7, event: { seq: 11 } });
-    expect(rows.find((row) => row.kind === "call" && row.view.call.seq === 9)).toMatchObject({ view: { state: "missing" } });
+    const done = trace([...events, SNOW_FINAL, orphan], "done");
+    expect(tableItems(done).final?.seq).toBe(10);
+    expect(rowsOf(done)).toEqual(["prompt", "call:read_card:received", "speech", "call:propose_fix:received",
+      "call:check_examples:refused", "call:add_example:missing", "result"]);
+    expect(tableItems(done).items[6]).toMatchObject({ kind: "event", event: { seq: 11 } });
   });
 
   it("이어진 일: 같은 작업의 다음 호출에서 만든다", () => {
@@ -241,5 +244,89 @@ describe("글", () => {
     expect(workflowBadge({ ...running, steps: reading })).toEqual({ tone: "running", text: "읽기 중" });
     expect(statusText({ status: "running", position: null, error: null, step: { key: "read", label: "읽기", done: null, total: null } }))
       .toBe("읽기 중");
+  });
+});
+
+describe("모델 응답별 묶음", () => {
+  // 응답 1: 말, check_example 둘(하나는 거절), read_card. 응답 2: add_example. 응답 3: 마지막 답. 지시문은 응답이 없다
+  const grouped: TaskEvent[] = [
+    ev(1, "prompt", { text: "지시문" }),
+    ev(2, "speech", { text: "본다", response: 1, tokens: 500 }),
+    ev(3, "call", { call_id: "a", tool: "check_example", arguments: {}, response: 1 }),
+    ev(4, "call", { call_id: "b", tool: "check_example", arguments: {}, response: 1 }),
+    ev(5, "call", { call_id: "c", tool: "read_card", arguments: {}, response: 1 }),
+    ev(6, "result", { call_id: "a", text: "{}", response: 1 }),
+    ev(7, "refused", { call_id: "b", message: "거절", response: 1 }),
+    ev(8, "result", { call_id: "c", text: "{}", response: 1 }),
+    ev(9, "call", { call_id: "d", tool: "add_example", arguments: {}, response: 2, tokens: 700 }),
+    ev(10, "final", { text: "끝", response: 3, tokens: 300 }),
+  ];
+
+  it("응답의 경계는 서버가 준 response이고, 토큰은 그 응답의 줄에 있던 값 하나다", () => {
+    const items = flowItems(grouped, head("running"));
+    expect(items.map((item) => item.kind === "response" ? [item.number, item.calls, item.tokens] : item.event.type))
+      .toEqual(["prompt", [1, 3, 500], [2, 1, 700], [3, 0, 300]]);
+    const first = items[1];
+    if (first.kind !== "response") throw new Error("묶음이 아니다");
+    expect(first.parts.map((part) => part.kind === "event" ? part.event.type : part.kind === "call" ? part.view.call.tool
+      : `${part.tool}×${part.views.length}`)).toEqual(["speech", "check_example×2", "read_card"]);
+    const fold = first.parts[1];
+    if (fold.kind !== "fold") throw new Error("접히지 않았다");
+    // 판정은 결과의 passes에서 읽는다. 결과가 JSON이 아니면 판정을 짓지 않고 "결과"다
+    expect(foldSummary("check_example", fold.views)).toBe("결과 1 · 거절 1");
+    const judged = fold.views.map((view, index) => index === 0
+      ? { ...view, reply: { ...view.reply!, text: '{"passes": false, "reasons": ["읽기"]}' } } : view);
+    expect(foldParts("check_example", judged)).toEqual([{ text: "불통과 1" }, { text: "거절 1", refused: true }]);
+    expect(responseHead(first)).toEqual(["응답 1", "–:–:–", "도구 3개", `${tokenText(500)} 토큰`]);
+  });
+
+  it("응답을 가를 수 없는 예전 기록은 묶지 않고 받은 차례대로 한 줄씩이다", () => {
+    const old = grouped.map(({ response: _, ...event }) => event);
+    const items = flowItems(old, head("running"));
+    expect(items.every((item) => item.kind === "event")).toBe(true);
+    expect(items.map((item) => item.kind === "event" && item.event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    // 확대 표는 답을 호출의 줄에 넣는다
+    expect(rowsOf(trace(old, "done"))).toEqual(["prompt", "speech", "call:check_example:received",
+      "call:check_example:refused", "call:read_card:received", "call:add_example:missing"]);
+  });
+
+  it("한 응답의 같은 도구가 하나면 접지 않고, 기다리는 호출은 응답 대기로 센다", () => {
+    const live = [...grouped, ev(11, "call", { call_id: "e", tool: "add_example", arguments: {}, response: 4, tokens: 90 }),
+      ev(12, "call", { call_id: "f", tool: "add_example", arguments: {}, response: 4 })];
+    const items = flowItems(live, head("running"));
+    const last = items[items.length - 1];
+    if (last.kind !== "response") throw new Error("묶음이 아니다");
+    const fold = last.parts[0];
+    if (fold.kind !== "fold") throw new Error("접히지 않았다");
+    expect(foldSummary("add_example", fold.views)).toBe("응답 대기 2");
+    const second = items[2];
+    expect(second.kind === "response" && second.parts[0].kind).toBe("call");
+  });
+});
+
+describe("접은 호출의 요약", () => {
+  const view = (seq: number, state: "received" | "refused", text: string) => ({
+    call: ev(seq, "call", { call_id: `c${seq}`, tool: "x" }),
+    reply: ev(seq + 100, state === "refused" ? "refused" : "result", { call_id: `c${seq}`, text, message: "거절" }),
+    state,
+  });
+
+  it("check_example은 통과/불통과, add_example은 넣음, 그 밖은 결과. 거절은 따로, 없으면 적지 않는다", () => {
+    const checks = [view(1, "received", '{"passes": true, "reasons": []}'), view(2, "received", '{"passes": true, "reasons": []}'),
+      view(3, "received", '{"passes": false, "reasons": ["읽기"]}')];
+    expect(foldSummary("check_example", checks)).toBe("통과 2 · 불통과 1");
+    const adds = [view(1, "received", '{"example_id": 7, "count": 1}'), view(2, "received", '{"example_id": 8, "count": 2}'),
+      view(3, "refused", "")];
+    expect(foldParts("add_example", adds)).toEqual([{ text: "넣음 2" }, { text: "거절 1", refused: true }]);
+    expect(foldSummary("lookup_word", [view(1, "received", "{}"), view(2, "received", "[]")])).toBe("결과 2");
+    // 다른 도구의 결과에 passes가 있어도 판정으로 읽지 않는다
+    expect(foldSummary("find_related", [view(1, "received", '{"passes": true}')])).toBe("결과 1");
+  });
+
+  it("판정 다음에 응답 대기, 기록 없음, 거절 차례로 적는다", () => {
+    const waiting = { call: ev(4, "call", { call_id: "c4", tool: "x" }), reply: null, state: "waiting" as const };
+    const missing = { call: ev(5, "call", { call_id: "c5", tool: "x" }), reply: null, state: "missing" as const };
+    expect(foldSummary("check_example", [view(3, "refused", ""), missing, waiting, view(1, "received", '{"passes": true, "reasons": []}')]))
+      .toBe("통과 1 · 응답 대기 1 · 기록 없음 1 · 거절 1");
   });
 });

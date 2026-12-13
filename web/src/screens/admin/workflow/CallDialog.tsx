@@ -1,7 +1,9 @@
 // 호출 상세 창(시안 d1~d5). 입력 인자, 호출 원문, 상태에 따른 응답·거절 사유·대기·기록 없음, 이어진 일
 import { useEffect, useRef } from "react";
 import type { TaskEvent, Workflow, WorkflowTask } from "../../../api/admin";
+import { useToolCatalog } from "../../../api/admin";
 import { noteName } from "../tabs";
+import { ToolHead } from "./Flow";
 import { Badge } from "./parts";
 import { argumentEntries, argumentsJson, CALL_STATE, clock, eventNote, eventText, followUp, fullValue, tokensLabel } from "./trace";
 import type { CallView } from "./trace";
@@ -22,6 +24,11 @@ export function CallDialog({ workflow, task, view, events, final, onClose }: {
   const args = argumentEntries(call.arguments);
   const next = followUp(call, events);
   const titleId = `wf-call-${call.seq}`;
+  const catalog = useToolCatalog().data;
+  // 토큰은 호출이 아니라 모델 응답의 것이다. 응답을 가를 수 있으면 그 응답의 토큰을 응답 번호와 함께 적는다
+  const response = call.response ?? null;
+  const responseTokens = response === null ? null
+    : events.find((event) => event.response === response && event.tokens !== null)?.tokens ?? null;
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -48,14 +55,16 @@ export function CallDialog({ workflow, task, view, events, final, onClose }: {
           <p className="wf-dialog-path">
             #{workflow.id} {noteName(workflow.note, workflow.source)} <span aria-hidden="true">/</span> {task?.kind ?? "–"} · <span lang="ja">{task?.target ?? "–"}</span>
           </p>
-          <h2 id={titleId}><span className="wf-tool">{call.tool ?? "–"}</span><Badge tone={CALL_STATE[state].tone}>{CALL_STATE[state].text}</Badge></h2>
+          <h2 id={titleId}><ToolHead tool={call.tool} catalog={catalog} large about={false} /><Badge tone={CALL_STATE[state].tone}>{CALL_STATE[state].text}</Badge></h2>
+          {call.tool && catalog?.get(call.tool)?.about && <p className="wf-tool-about">{catalog.get(call.tool)!.about}</p>}
         </div>
         <button type="button" ref={closeRef} className="wf-button" onClick={onClose}>닫기</button>
       </header>
       <div className="wf-dialog-body">
         <div className="wf-dialog-args-head">
           <h3>입력 인자</h3>
-          <span className="wf-tt-inline">시각 {clock(call.at)} <span aria-hidden="true">·</span> {tokensLabel(call.tokens)}</span>
+          <span className="wf-tt-inline">시각 {clock(call.at)} <span aria-hidden="true">·</span> {response === null
+            ? tokensLabel(call.tokens) : `응답 ${response}의 ${tokensLabel(responseTokens)}`}</span>
         </div>
         <dl className="wf-dialog-args">
           {args.length === 0 && <div><dt>인자 없음</dt><dd /></div>}

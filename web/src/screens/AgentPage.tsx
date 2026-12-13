@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "../api/fetch";
+import { useModeNames } from "../api/admin";
+import type { ModeNames } from "../api/admin";
 import { useExperimentRuns, useJudge, useRunSample, useUploadImport } from "../api/experiment";
 import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
 import { QueryError } from "../parts/Feedback";
@@ -44,9 +46,11 @@ export function AgentLayout({ importer, compare, judge, back = "/" }: {
 // 가져오기: 파일, 방식, 모델, 메모, "분석 시작", 지금 넣기의 진행. 앞 넣기가 남아 있으면(blocked) 시작하지 못한다
 export function ImportForm({
   file, mode, model = "", memo = "", models = MODEL_NAMES, busy, blocked, error, progress,
-  onFile, onMode, onModel = () => {}, onMemo = () => {}, onStart,
+  onFile, onMode, onModel = () => {}, onMemo = () => {}, onStart, modes,
 }: {
   file: File | null;
+  // 방식의 화면 이름표(`useModeNames`). 없으면(받기 전) 코드 그대로다
+  modes?: ModeNames;
   mode: Mode;
   model?: string;
   memo?: string;
@@ -71,7 +75,7 @@ export function ImportForm({
     {file && problem && <p className="agent-hint">{problem}</p>}
     <div className="agent-modes" role="group" aria-label="방식">
       {MODES.map((option) => <button key={option} type="button" aria-pressed={option === mode}
-        className={"agent-mode" + (option === mode ? " on" : "")} onClick={() => onMode(option)}>{modeLabel(option)}</button>)}
+        className={"agent-mode" + (option === mode ? " on" : "")} onClick={() => onMode(option)}>{modeLabel(option, modes)}</button>)}
     </div>
     <p className="agent-hint">{MODE_NOTES[mode]}</p>
     <label className="agent-field">
@@ -95,14 +99,14 @@ export function ImportForm({
 }
 
 // 비교 표. 좁은 화면에서는 옆으로 스크롤하고 첫 칸(넣기)은 붙어 있다
-export function CompareTable({ runs }: { runs: ExperimentRun[] }) {
+export function CompareTable({ runs, modes }: { runs: ExperimentRun[]; modes?: ModeNames }) {
   if (runs.length === 0) return <p className="agent-empty">아직 넣기가 없다</p>;
   return <div className="agent-table-scroll">
     <table className="agent-table">
       <thead><tr>{COLUMNS.map(({ key, label, title }) =>
         <th key={key} scope="col" title={title} className={"agent-cell-" + key}>{label}</th>)}</tr></thead>
       <tbody>{runs.map((run) => <tr key={run.run_id}>
-        {compareCells(run).map((cell, index) => index === 0
+        {compareCells(run, modes).map((cell, index) => index === 0
           ? <th key={cell.key} scope="row">{cell.value}</th>
           : <td key={cell.key} className={"agent-cell-" + cell.key}>{cell.value}</td>)}
       </tr>)}</tbody>
@@ -182,7 +186,7 @@ export function SampleList({ sample, pending, error, onJudge }: {
   </div>;
 }
 
-function ImportSection({ runs }: { runs: ExperimentRun[] }) {
+function ImportSection({ runs, modes }: { runs: ExperimentRun[]; modes?: ModeNames }) {
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<Mode>("A");
   const [model, setModel] = useState("");
@@ -198,14 +202,14 @@ function ImportSection({ runs }: { runs: ExperimentRun[] }) {
   }
 
   return <ImportForm file={file} mode={mode} model={model} memo={memo} models={knownModels(runs)}
-    busy={upload.isPending} blocked={blockedBy(runs)}
+    busy={upload.isPending} blocked={blockedBy(runs, modes)} modes={modes}
     error={upload.error ? messageOf(upload.error) : null}
-    progress={watched ? { label: runLabel(watched), text: progressText(watched) } : null}
+    progress={watched ? { label: runLabel(watched, modes), text: progressText(watched) } : null}
     onFile={(next) => { upload.reset(); setFile(next); }}
     onMode={setMode} onModel={(next) => { upload.reset(); setModel(next); }} onMemo={setMemo} onStart={start} />;
 }
 
-function JudgeSection({ runs }: { runs: ExperimentRun[] }) {
+function JudgeSection({ runs, modes }: { runs: ExperimentRun[]; modes?: ModeNames }) {
   const [chosen, setChosen] = useState<number | null>(null);
   const id = chosenRun(runs, chosen);
   const sample = useRunSample(id);
@@ -216,7 +220,7 @@ function JudgeSection({ runs }: { runs: ExperimentRun[] }) {
   return <div className="agent-judge">
     <select className="agent-picker" aria-label="판정할 넣기" value={id}
       onChange={(event) => { judge.reset(); setChosen(Number(event.target.value)); }}>
-      {runs.map((run) => <option key={run.run_id} value={run.run_id}>{runLabel(run)}</option>)}
+      {runs.map((run) => <option key={run.run_id} value={run.run_id}>{runLabel(run, modes)}</option>)}
     </select>
     {sample.error ? <QueryError error={sample.error} retry={() => void sample.refetch()} missing="그런 넣기가 없다" />
       : sample.data ? <SampleList sample={sample.data} pending={pending}
@@ -231,6 +235,7 @@ function JudgeSection({ runs }: { runs: ExperimentRun[] }) {
 
 export function AgentPage() {
   const runs = useExperimentRuns();
+  const modes = useModeNames().data;
   const back = useRef(viewUrl(window.location.href, "sphere"));
   const readOnly = useReadOnly();
 
@@ -242,7 +247,7 @@ export function AgentPage() {
   const failed = runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null;
   const loading = !runs.data && !runs.error ? <p className="agent-empty" role="status">불러오는 중</p> : null;
   return <AgentLayout back={back.current}
-    importer={readOnly ? null : <ImportSection runs={list} />}
-    compare={failed ?? loading ?? <CompareTable runs={list} />}
-    judge={failed ?? loading ?? <JudgeSection runs={list} />} />;
+    importer={readOnly ? null : <ImportSection runs={list} modes={modes} />}
+    compare={failed ?? loading ?? <CompareTable runs={list} modes={modes} />}
+    judge={failed ?? loading ?? <JudgeSection runs={list} modes={modes} />} />;
 }

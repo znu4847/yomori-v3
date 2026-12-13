@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportItem } from "../../../api/admin";
 import { cellText } from "../importList";
 import { KANJI_ONLY } from "../newImport";
-import { FAKE_RUN, FakeServer } from "./fake";
+import { FAKE_RUN, FakeServer, SERVER_MODES, serverModes } from "./fake";
 import { chipText, decidedText, excludedText, routeText } from "./FormatHead";
 import { forgetWorkflowMemory, WorkflowTab } from "./WorkflowTab";
 
@@ -23,10 +23,12 @@ describe("글", () => {
     expect(chipText({ format: "vocab", probabilities: PROBS })).toBe("jev · 어휘 0.97");
     expect(chipText({ format: "vocab", probabilities: null })).toBe("jev 답 없음 · 사람이 고름");
     // 에이전트로 넣은 것은 칩 옆에 정해진 워크플로를 보인다. jev가 한 일은 형식 판별이고 워크플로는 그 형식에 정해진 것이다
-    expect(chipText({ format: "vocab", probabilities: PROBS, mode: "C" })).toBe("jev · 어휘 0.97 → 단어 에이전트");
-    expect(chipText({ format: "kanji_card", probabilities: { ...PROBS, kanji_card: 0.98 }, mode: "B" }))
+    expect(chipText({ format: "vocab", probabilities: PROBS, mode: "C" }, serverModes())).toBe("jev · 어휘 0.97 → 단어 에이전트");
+    // 이름표를 받기 전에는 코드 그대로다
+    expect(chipText({ format: "vocab", probabilities: PROBS, mode: "C" })).toBe("jev · 어휘 0.97 → C");
+    expect(chipText({ format: "kanji_card", probabilities: { ...PROBS, kanji_card: 0.98 }, mode: "B" }, serverModes()))
       .toBe("jev · 한자 카드 0.98 → 카드 에이전트");
-    expect(chipText({ format: "expression", probabilities: null, mode: "C" })).toBe("jev 답 없음 · 사람이 고름 → 단어 에이전트");
+    expect(chipText({ format: "expression", probabilities: null, mode: "C" }, serverModes())).toBe("jev 답 없음 · 사람이 고름 → 단어 에이전트");
     // 단계별 방식에는 워크플로가 붙지 않는다
     expect(chipText({ format: "vocab", probabilities: PROBS, mode: "v2" })).toBe("jev · 어휘 0.97");
     expect(chipText({ format: "vocab", probabilities: PROBS, mode: "A" })).toBe("jev · 어휘 0.97");
@@ -128,6 +130,7 @@ describe("워크플로 탭 머리", () => {
   it("간 길을 머리 아래에 한 줄로 보인다. 길이 없는 방식에는 없다", async () => {
     media("desktop");
     const server = new FakeServer("running");
+    server.modes = SERVER_MODES;
     Object.assign(server.workflow, {
       format: "vocab", mode: "C", probabilities: PROBS, format_decided_by: "auto", format_threshold: 0.8,
       route: { agents: [{ kind: "kanji_agent", count: 24 }, { kind: "word_agent", count: 4 }] },

@@ -31,7 +31,9 @@ from yomori.importer.parse import UPLOADS
 from yomori.importer.report import ImportReport
 from yomori.importer.run import run_import
 from yomori.importer.tasks import ACTIVE_STATUSES
-from yomori.models import Run, Task
+from yomori import usage
+from yomori.models import Run, Task, ToolCall
+from yomori.trace import response_count
 from yomori.note_format import FOLDERS, read_as
 
 log = logging.getLogger(__name__)
@@ -505,6 +507,44 @@ def route_of(session: Session, run: Run) -> dict[str, Any] | None:
     }
 
 
+def agent_work(session: Session, run: Run) -> dict[str, int | None]:
+    """에이전트가 한 일(명세 "워크플로 탭"). 단계가 나뉘지 않는 방식(B, C)의 화면이 단계 줄 대신 보인다. 도는 중에도 센다.
+    - words_checked: 끝난 작업의 마지막 답(`output.words_checked`)을 더한 것. 그런 답이 하나도 없으면 None.
+      카드 에이전트(B)와 단어 에이전트(C)가 답에 적는다. 한자 에이전트의 답에는 없다
+    - kanji_checked: 끝난 한자 에이전트 작업의 수(작업 하나가 한자 하나를 맡는다). 한자 에이전트의 작업이 없는
+      넣기(B, 표에 한자 에이전트가 없는 형식)는 None
+    - fixes, relations, examples: 결과 요약과 같다(`result_queries`, 넣기의 구간에 생긴 것)
+    - reading_types: 받아들여진 `set_reading_type` 호출(`tool_call.ok`)
+    - calls, refused: 그 넣기의 작업이 부른 도구 호출(`tool_call`)과 그 가운데 거절된 것(`ok`가 거짓)
+    - responses: 모델 응답 수(`trace.response_count`, 에이전트 흐름의 Hermes 메시지). 응답을 가를 수 있는 기록이
+      하나도 없으면(Hermes의 기록을 읽지 못했거나 아직 응답이 없다) None
+    """
+    task_ids = list(session.scalars(select(Task.id).where(Task.run_id == run.id)))
+    kanji_tasks = dict(session.execute(
+        select(Task.status, func.count()).where(Task.run_id == run.id, Task.kind == routes.KANJI_AGENT)
+        .group_by(Task.status)
+    ).all())
+    outputs = session.scalars(select(Task.output).where(
+        Task.run_id == run.id, Task.status == "끝남", Task.output.is_not(None),
+    ))
+    checked = [output["words_checked"] for output in outputs
+               if isinstance(output, dict) and type(output.get("words_checked")) is int]
+    calls = select(ToolCall).where(ToolCall.task_id.in_(task_ids))
+    responses = response_count(session, task_ids)
+    queries = result_queries(session, run)
+    return {
+        "words_checked": sum(checked) if checked else None,
+        "kanji_checked": kanji_tasks.get("끝남", 0) if kanji_tasks else None,
+        "fixes": count(session, queries["fix"]),
+        "reading_types": count(session, calls.where(ToolCall.tool == "set_reading_type", ToolCall.ok.is_(True))),
+        "relations": count(session, queries["relation"]),
+        "examples": count(session, queries["example"]),
+        "calls": count(session, calls),
+        "refused": count(session, calls.where(ToolCall.ok.is_(False))),
+        "responses": responses or None,
+    }
+
+
 def workflow(session: Session, run: Run) -> dict[str, Any]:
     item, rows = summary(session, run)
     state = item["status"]
@@ -513,9 +553,10 @@ def workflow(session: Session, run: Run) -> dict[str, Any]:
     )}
     report = run.report or {}
     return {
-        **head, "model": model_of(session, run), "probabilities": run.probabilities,
+        **head, "usage": usage.of_run(session, run.id), "model": model_of(session, run), "probabilities": run.probabilities,
         "format_decided_by": run.format_decided_by, "format_threshold": run.format_threshold,
         "excluded": excluded(run), "ended": report.get("ended") if not report.get("error") else None,
         "route": route_of(session, run),
         "steps": rows, "result": result(session, run) if state == "done" else None,
+        "work": agent_work(session, run),
     }

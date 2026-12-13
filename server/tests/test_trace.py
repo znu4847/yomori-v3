@@ -18,7 +18,7 @@ from test_worker import hermes, post  # noqa: F401
 from yomori import hermes_trace, trace, worker
 from yomori.agent import queue
 from yomori.main import create_app
-from yomori.models import AgentEvent, Run, Task, TaskAttempt, ToolCall, Word
+from yomori.models import AgentEvent, Kanji, Run, Task, TaskAttempt, ToolCall, Word, WordKanji
 
 
 @pytest.fixture
@@ -213,15 +213,19 @@ def test_task_list_of_an_import(session, client, agent, now):
     first = items[0]
     assert first | {"started_at": None} == {
         "id": task.id, "kind": "card_agent", "target": "雪", "status": "running", "calls": 2,
-        "tokens": None, "started_at": None, "elapsed_s": 12.0,
+        "tokens": None, "started_at": None, "elapsed_s": 12.0, "usage": None,
     }
     assert first["started_at"].startswith("2026-11-30T10:00:00")
     assert [(item["target"], item["status"], item["calls"], item["tokens"], item["elapsed_s"]) for item in items[1:]] == [
         ("積雪", "queued", 0, None, None), ("氷 外 2", "queued", 0, None, None), ("積雪 外 1", "queued", 0, None, None)]
-    client.post(f"/api/agent/tasks/{task.id}/result", json={"output": {"summary": "끝", "words_checked": 3}, "tokens": 4321})
+    kinds = {"input": 1321, "output": 1000, "cache_read": 2000, "cache_write": 0, "reasoning": 400}
+    client.post(f"/api/agent/tasks/{task.id}/result", json={
+        "output": {"summary": "끝", "words_checked": 3}, "tokens": 4321, "usage": {**kinds, "model": "gpt-5.6-luna"}})
     now.forward(seconds=100)
     first = client.get(f"/api/imports/{task.run_id}/tasks").json()["items"][0]
     assert (first["status"], first["tokens"], first["elapsed_s"]) == ("done", 4321, 12.0)
+    # 단가표가 없으면 가격은 None이다
+    assert first["usage"] == {"tokens": 4321, **kinds, "estimated": False, "cost_usd": None, "unpriced_tokens": None}
 
 
 def test_not_found_and_bad_requests(client, agent):
@@ -539,3 +543,106 @@ def test_queued_or_canceled_import_has_no_tasks_yet(session, client):
     for run in (waiting, canceled):
         response = client.get(f"/api/imports/{run.id}/tasks")
         assert response.status_code == 200 and response.json() == {"items": []}
+
+
+def test_events_carry_the_model_response_they_belong_to(session, client, agent):
+    task, (snow, *_) = agent
+    # 응답 하나(m1)가 말과 도구 둘을 내고, 토큰은 그 응답의 첫 줄에만 있다. 결과(m2, m3)는 다른 메시지다
+    upload(client, task, {"key": "prompt", "type": "prompt", "text": "지시문", "at": time.time()},
+           {"key": "m1", "type": "speech", "text": "카드를 본다", "at": time.time(), "tokens": 500},
+           call("m1.0", "call_1", "find_related", task_id=task.id, word_id=snow.id),
+           call("m1.1", "call_2", "find_related", task_id=task.id, word_id=999))
+    tool(client, task, "find_related", word_id=snow.id)
+    tool(client, task, "find_related", word_id=999)
+    upload(client, task, answer("m2", "call_1", "find_related"), answer("m3", "call_2", "find_related"),
+           {**call("m4.0", "call_3", "find_related", task_id=task.id, word_id=snow.id), "tokens": 700})
+    tool(client, task, "find_related", word_id=snow.id)
+    upload(client, task, answer("m5", "call_3", "find_related"),
+           {"key": "m6", "type": "final", "text": "끝", "at": time.time(), "tokens": 300})
+    body = flow(client, task)
+    assert [(event["type"], event["response"], event["tokens"]) for event in body["events"]] == [
+        ("prompt", None, None), ("speech", 1, 500), ("call", 1, None), ("call", 1, None),
+        ("result", 1, None), ("refused", 1, None), ("call", 2, 700), ("result", 2, None), ("final", 3, 300)]
+    # 쪽으로 나눠 받아도 번호가 같다
+    assert [event["response"] for event in flow(client, task, after=6)["events"]] == [2, 2, 3]
+    # 서버만의 호출(Hermes의 기록에 없다)은 응답을 가를 수 없다
+    tool(client, task, "find_related", word_id=snow.id)
+    queue.requeue_stale(session, task.claimed_at + queue.CLAIM_TIMEOUT + timedelta(seconds=1))
+    session.commit()
+    assert [(event["type"], event["response"]) for event in flow(client, task, after=9)["events"]] == [
+        ("call", None), ("result", None), ("error", None)]
+
+
+def test_modes_have_screen_names_and_lines(client):
+    items = {item["code"]: item for item in client.get("/api/modes").json()["items"]}
+    assert {code: item["name"] for code, item in items.items()} == {
+        "v2": "단계별 · 도구 없음", "A": "단계별 · 사전 찾기", "B": "카드 에이전트", "C": "단어 에이전트",
+        "agent": "에이전트", "agent_waiting": "에이전트(형식 대기)"}
+    assert {code: item["about"] for code, item in items.items()} == {
+        "v2": "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다",
+        "A": "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다",
+        "B": "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다",
+        "C": "단어장에 없는 한자는 한자마다 에이전트가 도구로 조사하고, 단어는 몇 개씩 묶어 에이전트가 검사, 관련어, 예문을 맡는다. "
+             "차례와 도구는 에이전트가 정한다",
+        "agent": "jev가 가린 형식으로 워크플로가 정해진다. 한자 카드는 카드 에이전트, 어휘와 표현은 단어 에이전트로 간다",
+        "agent_waiting": "형식을 고르면 워크플로가 정해진다",
+    }
+
+
+def test_tool_catalog_gives_each_tool_its_use_and_line(client):
+    items = {item["name"]: item for item in client.get("/api/tools").json()["items"]}
+    assert items["read_card"] == {"name": "read_card", "use": "보기", "about": "맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다"}
+    assert items["add_example"]["use"] == "쓰기"
+    assert {name for name, item in items.items() if item["use"] == "쓰기"} == {
+        "propose_fix", "set_reading_type", "add_relation", "add_example",
+        "propose_example_fix", "set_kanji_meaning", "set_kanji_readings"}
+    assert {name for name, item in items.items() if item["use"] == "보기"} == {
+        "lookup_word", "lookup_kanji", "kanji_words", "find_related", "check_example", "read_card", "read_words"}
+    assert all(item["about"] for item in items.values())
+
+
+def test_workflow_counts_what_the_agent_did(session, client, agent, now):
+    task, (snow, accumulation, removal) = agent
+    run = task.run
+    run.started_at = now() - timedelta(seconds=1)
+    kanji = Kanji(char="雪", meaning="눈 설", status="등록")
+    session.add(kanji)
+    session.flush()
+    session.add_all([WordKanji(word_id=word.id, kanji_id=kanji.id, position=position, card_order=order)
+                     for order, (word, position) in enumerate(((snow, 1), (accumulation, 2), (removal, 2)), 1)])
+    session.commit()
+    work = client.get(f"/api/imports/{run.id}/workflow").json()["work"]
+    assert work == {"words_checked": None, "kanji_checked": None, "fixes": 0, "reading_types": 0, "relations": 0, "examples": 0,
+                    "calls": 0, "refused": 0, "responses": None}
+    upload(client, task, {"key": "m1", "type": "speech", "text": "본다", "at": time.time(), "tokens": 10},
+           call("m1.0", "call_1", "read_card"), call("m1.1", "call_2", "set_reading_type"),
+           {"key": "m2", "type": "speech", "text": "잇는다", "at": time.time(), "tokens": 20})
+    assert tool(client, task, "read_card")["ok"] is True
+    assert tool(client, task, "set_reading_type", word_id=accumulation.id, kanji="雪", type="음독")["ok"] is True
+    assert tool(client, task, "set_reading_type", word_id=accumulation.id, kanji="雪", type="음독")["ok"] is False
+    assert tool(client, task, "add_relation", word_a=accumulation.id, word_b=removal.id, kind="유의", note="")["ok"]
+    assert tool(client, task, "propose_fix", word_id=snow.id, field="뜻", suggestion=None, reason="뜻이 비었다")["ok"]
+    # 도는 중에도 센다. 마지막 답이 아직 없어 확인한 단어는 모른다
+    work = client.get(f"/api/imports/{run.id}/workflow").json()["work"]
+    assert work == {"words_checked": None, "kanji_checked": None, "fixes": 1, "reading_types": 1, "relations": 1, "examples": 0,
+                    "calls": 5, "refused": 1, "responses": 2}
+    client.post(f"/api/agent/tasks/{task.id}/result", json={"output": {"summary": "끝", "words_checked": 3}, "tokens": 30})
+    assert client.get(f"/api/imports/{run.id}/workflow").json()["work"]["words_checked"] == 3
+
+
+def test_response_numbers_continue_across_attempts_and_reused_call_ids(session, client, agent):
+    task, (snow, *_) = agent
+    upload(client, task, {**call("m1.0", "call_1", "find_related", task_id=task.id, word_id=snow.id), "tokens": 40})
+    tool(client, task, "find_related", word_id=snow.id)
+    upload(client, task, answer("m2", "call_1", "find_related"))
+    client.post(f"/api/agent/tasks/{task.id}/fail", json={"reason": "답이 JSON이 아니다", "tokens": 50, "retry": True})
+    assert client.post("/api/agent/tasks/claim", json={"kinds": ["card_agent"]}).json()["task"]["attempt"] == 2
+    # 다음 시도의 Hermes는 메시지 id와 call_id를 처음부터 다시 쓴다
+    upload(client, task, {**call("m1.0", "call_1", "find_related", task_id=task.id, word_id=snow.id), "tokens": 60},
+           attempt=2)
+    tool(client, task, "find_related", word_id=snow.id)
+    upload(client, task, answer("m2", "call_1", "find_related"), attempt=2)
+    body = flow(client, task)
+    assert [(event["attempt"], event["type"], event["response"], event["tokens"]) for event in body["events"]] == [
+        (1, "call", 1, 40), (1, "result", 1, None), (1, "error", None, None),
+        (2, "call", 2, 60), (2, "result", 2, None)]

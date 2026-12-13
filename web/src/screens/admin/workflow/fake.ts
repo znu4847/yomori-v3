@@ -3,8 +3,32 @@
 // add_example 積雪)다. 앱은 이것을 싣지 않는다.
 import { EVENT_PAGE } from "../../../api/admin";
 import type {
-  EventPage, TaskEvent, TaskList, TaskStatus, Workflow, WorkflowStep, WorkflowTask,
+  EventPage, ModeInfo, TaskEvent, TaskList, TaskStatus, ToolInfo, Workflow, WorkflowStep, WorkflowTask,
 } from "../../../api/admin";
+
+// 서버의 방식 이름표(`GET /api/modes`). C는 없는 것으로 둔다(코드 그대로 보이는지 본다)
+export const FAKE_MODES: ModeInfo[] = [
+  { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" },
+  { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" },
+  { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다" },
+];
+
+// 서버 이름표 전체(`server/yomori/values.py`의 MODE_NAMES와 같다). 에이전트와 워크플로를 고르는 화면의 시험이 쓴다
+export const SERVER_MODES: ModeInfo[] = [
+  ...FAKE_MODES,
+  { code: "C", name: "단어 에이전트", about: "단어장에 없는 한자는 한자마다 에이전트가 도구로 조사하고, 단어는 몇 개씩 묶어 에이전트가 검사, 관련어, 예문을 맡는다. 차례와 도구는 에이전트가 정한다" },
+  { code: "agent", name: "에이전트", about: "jev가 가린 형식으로 워크플로가 정해진다. 한자 카드는 카드 에이전트, 어휘와 표현은 단어 에이전트로 간다" },
+  { code: "agent_waiting", name: "에이전트(형식 대기)", about: "형식을 고르면 워크플로가 정해진다" },
+];
+export const serverModes = () => new Map(SERVER_MODES.map((item) => [item.code, item]));
+
+// 서버의 도구 표(`GET /api/tools`) 가운데 시안의 기록에 나오는 것. check_examples는 표에 없는 도구(이름만 보인다)다
+export const FAKE_TOOLS: ToolInfo[] = [
+  { name: "read_card", use: "보기", about: "맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다" },
+  { name: "check_example", use: "보기", about: "쓴 예문에 그 단어가 그 읽기로 들었는지 검사한다. 넣지는 않는다" },
+  { name: "propose_fix", use: "쓰기", about: "읽기, 뜻, 표기가 틀려 보이면 고칠 후보로 올린다. 값은 바꾸지 않고 사람이 확인에서 판정한다" },
+  { name: "add_example", use: "쓰기", about: "예문(문장, 읽기, 한국어 뜻)을 넣는다" },
+];
 
 export const FAKE_RUN = 15;
 export const SNOW_TASK = 35;
@@ -57,6 +81,8 @@ export type FakeScene = "running" | "done";
 
 // 요청을 받아 가짜 응답을 내는 서버. 시험은 값을 바꾸고 기록을 붙여 가며 화면을 본다.
 export class FakeServer {
+  // 방식 이름표. 시험이 서버 이름표 전체(SERVER_MODES)로 바꿀 수 있다
+  modes: ModeInfo[] = FAKE_MODES;
   workflow: Workflow;
   tasks: WorkflowTask[];
   events = new Map<number, TaskEvent[]>();
@@ -78,6 +104,9 @@ export class FakeServer {
       started_at: new Date(now - 19 * 60 * 1000).toISOString(),
       elapsed_s: 19 * 60, tokens: 380000, error: null, steps: steps(done),
       result: done ? { fixes: 1, words_added: null, examples: 18, relations: null } : null,
+      work: done
+        ? { words_checked: 42, fixes: 1, reading_types: 3, relations: 0, examples: 18, calls: 61, refused: 1, responses: 20 }
+        : { words_checked: 18, fixes: 1, reading_types: 1, relations: 0, examples: 9, calls: 30, refused: 1, responses: 11 },
     };
     this.tasks = CARDS.map((target, index) => {
       const id = 32 + index;
@@ -112,6 +141,8 @@ export class FakeServer {
 
   respond(path: string): unknown {
     const url = new URL(path, "http://fake");
+    if (url.pathname === "/api/tools") return { items: structuredClone(FAKE_TOOLS) };
+    if (url.pathname === "/api/modes") return { items: structuredClone(this.modes) };
     const run = url.pathname.match(/^\/api\/imports\/(\d+)\/(workflow|tasks)$/);
     if (run && Number(run[1]) === this.workflow.id) {
       return run[2] === "workflow" ? structuredClone(this.workflow) : { items: structuredClone(this.tasks) } satisfies TaskList;

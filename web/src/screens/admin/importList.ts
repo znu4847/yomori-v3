@@ -1,23 +1,11 @@
 // 넣기 목록의 칸과 글. 모르는 값은 "–". 명세 "관리"의 "넣기 목록"
-import type { ImportItem, ImportMode, ImportStatus, NoteFormat, RunMode } from "../../api/admin";
+import type { ImportItem, ImportStatus, ModeNames, NoteFormat, RunMode } from "../../api/admin";
 import { noteName } from "./tabs";
 
 export const UNKNOWN = "–";
 
-// 화면과 문서에 쓰는 방식의 이름. 코드(v2, A, B, C, agent)는 API와 데이터에만 쓴다
-export const MODE_NAMES: Record<ImportMode, string> = {
-  v2: "단계별 · 도구 없음",
-  A: "단계별 · 사전 찾기",
-  agent: "에이전트",
-  B: "카드 에이전트",
-  C: "단어 에이전트",
-};
 // 형식 → 에이전트를 골랐을 때의 워크플로. 서버의 표(`server/yomori/routes.py`)와 같다
 export const WORKFLOWS: Record<NoteFormat, RunMode> = { kanji_card: "B", vocab: "C", expression: "C" };
-
-export function modeText(mode: string | null | undefined): string | null {
-  return mode ? MODE_NAMES[mode as ImportMode] ?? mode : null;
-}
 
 export const FORMAT_NAMES: Record<NoteFormat, string> = {
   kanji_card: "한자 카드",
@@ -100,12 +88,18 @@ export const COLUMN_NAMES: Record<ColumnKey, string> = {
 export const WIDE_COLUMNS: ColumnKey[] = ["id", "note", "format", "mode", "words", "status", "started", "elapsed", "tokens"];
 export const NARROW_COLUMNS: ColumnKey[] = ["id", "note", "status", "format", "mode", "words", "started", "elapsed", "tokens"];
 
-export function cellText(item: ImportItem, key: Exclude<ColumnKey, "status">, now: number): string {
+// 방식의 화면 이름. 이름표(modes)에 없는 코드는 코드 그대로, 모르면 –
+export function modeText(mode: string | null | undefined, modes?: ModeNames): string {
+  if (!mode) return UNKNOWN;
+  return modes?.get(mode)?.name ?? mode;
+}
+
+export function cellText(item: ImportItem, key: Exclude<ColumnKey, "status">, now: number, modes?: ModeNames): string {
   switch (key) {
     case "id": return `#${item.id}`;
     case "note": return noteName(item.note, item.source);
     case "format": return item.format ? FORMAT_NAMES[item.format] ?? UNKNOWN : UNKNOWN;
-    case "mode": return modeText(item.mode) ?? UNKNOWN;
+    case "mode": return modeText(item.mode, modes);
     case "words": {
       if (item.words === null || item.words === undefined) return UNKNOWN;
       // 표기에 한자가 없어 뺀 것이 있으면 짧게 붙인다: "5 · 제외 2"

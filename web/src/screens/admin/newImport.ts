@@ -1,22 +1,24 @@
 // "새로 넣기"의 상태. 파일 고르기와 글 붙여넣기 중 하나, 방식, 서버의 판별(형식 확인, 거절).
 // 화면 없이 시험하려고 상태 바꾸기를 여기에 모았다. 명세 "관리"의 "새로 넣기"
-import type { ImportMode, NoteFormat, NoteInput, Probabilities } from "../../api/admin";
+import type { ImportMode, ModeNames, NoteFormat, NoteInput, Probabilities } from "../../api/admin";
+import { modeText } from "./importList";
 
 // 넣는 사람이 고르는 방식은 셋이다. 에이전트를 고르면 형식 판별로 워크플로가 정해진다(서버의 정해진 표)
 export const MODES: ImportMode[] = ["v2", "A", "agent"];
 // 워크플로를 직접 고르기. 관리자의 실험용이라 관리자에게만 보인다. 형식에 맞지 않으면 서버가 거절한다
 export const DIRECT_MODES: ImportMode[] = ["B", "C"];
 const directMode = (mode: ImportMode) => DIRECT_MODES.includes(mode);
-export const AGENT_NOTE = "형식이 정해지면 워크플로가 정해져요. 한자 카드는 카드 에이전트, 어휘와 표현은 단어 에이전트로 가요.";
-// 사람이 형식을 고르기를 기다리는 동안. 워크플로는 형식을 고를 때 함께 정해진다
-export const AGENT_WAITING = "에이전트(형식 대기)";
+// 에이전트를 골랐는데 사람이 형식을 고르기를 기다리는 초안. 서버 이름표(`GET /api/modes`)의 이 코드에 이름과 설명이 있다.
+// 워크플로는 형식을 고를 때 함께 정해진다
+export const AGENT_WAITING = "agent_waiting";
 export const FORMATS: NoteFormat[] = ["vocab", "expression", "kanji_card"];
 
 export const FILE_HINT = "파일은 .md, .txt만 가능해요.";
 // 명세 "v3 워크플로" 1. 읽기: 표기에 한자가 없는 단어와 표현은 넣지 않는다. 넣기 전에 미리 알린다
 export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있어요.";
-export const B_ONLY = "카드 에이전트는 한자 카드에만 쓸 수 있어요.";
-export const C_ONLY = "단어 에이전트는 어휘와 표현 노트에만 쓸 수 있어요.";
+// 직접 고른 워크플로가 그 형식을 받지 않을 때. name은 방식의 화면 이름(이름표를 받기 전에는 코드)
+export const bOnly = (name: string) => `${name} 방식은 한자 카드에만 쓸 수 있어요.`;
+export const cOnly = (name: string) => `${name} 방식은 어휘와 표현 노트에만 쓸 수 있어요.`;
 
 // 직접 고른 워크플로가 그 형식을 받는가. 카드 에이전트(B)는 한자 카드만, 단어 에이전트(C)는 어휘와 표현만 받는다
 export function fits(mode: ImportMode, format: NoteFormat): boolean {
@@ -209,7 +211,8 @@ export function noteInput(form: Form): NoteInput | null {
 }
 
 export const modeBlocked = (form: Form) => form.unfit !== null && form.mode === form.unfit;
-export const unfitText = (form: Form) => form.unfit === "C" ? C_ONLY : form.unfit === "B" ? B_ONLY : null;
+export const unfitText = (form: Form, modes?: ModeNames) =>
+  form.unfit === "C" ? cOnly(modeText("C", modes)) : form.unfit === "B" ? bOnly(modeText("B", modes)) : null;
 
 // 보내거나 형식을 등록하는 동안에는 넣을 것과 방식을 바꾸지 못한다. 바꾸면 앞의 답이 새 입력에 붙는다
 export function inputLocked(form: Form): boolean {
