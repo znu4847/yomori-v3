@@ -49,7 +49,8 @@ export function RunTab({ runId }: { runId: number }) {
     ]),
   });
 
-  if (workflow.error) {
+  // 다시 받다가 한 번 실패해도 가진 워크플로는 그대로 보인다(워크플로 탭과 열린 창이 닫히지 않게)
+  if (workflow.error && !workflow.data) {
     return <div className="admin-message">
       <QueryError error={workflow.error} retry={() => void workflow.refetch()} missing="그런 워크플로가 없다" />
     </div>;

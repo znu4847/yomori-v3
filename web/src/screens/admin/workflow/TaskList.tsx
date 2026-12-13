@@ -1,7 +1,7 @@
 // 작업 목록. 에이전트를 한 번 부른 작업 하나가 한 줄이다(시안 10·05). 좁은 화면은 한자 단추 한 줄(09).
 import { useEffect, useRef } from "react";
 import type { WorkflowTask } from "../../../api/admin";
-import { Badge, KanjiBox } from "./parts";
+import { Badge, isOneChar, KanjiBox } from "./parts";
 import { count, DASH, duration, finishedCount, TASK_STATUS, tokensLabel } from "./trace";
 
 function minutes(task: WorkflowTask) {
@@ -83,7 +83,7 @@ export function TaskStrip({ tasks, selected, onPick }: {
         const active = task.id === selected;
         return <button key={task.id} type="button" lang="ja" aria-pressed={active} data-task={task.id}
           aria-label={`${task.target ?? "–"} ${TASK_STATUS[task.status].text}`}
-          className={`wf-strip-card wf-strip-${task.status}${active ? " is-selected" : ""}`}
+          className={`wf-strip-card wf-strip-${task.status}${isOneChar(task.target) ? "" : " is-text"}${active ? " is-selected" : ""}`}
           onClick={() => onPick(task.id)}>{task.target ?? "–"}</button>;
       })}
     </div>

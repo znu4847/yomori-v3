@@ -435,6 +435,15 @@ describe("대기 중인 워크플로 탭", () => {
     expect(html).not.toContain("대기");
   });
 
+  it("다시 받다가 실패해도 가진 워크플로로 본문을 계속 보인다", () => {
+    const html = render(<RunTab runId={15} />, (client) => {
+      client.setQueryData(workflowKey(15), workflow({ id: 15, status: "running", position: null }));
+      client.getQueryCache().find({ queryKey: workflowKey(15) })!.setState({ status: "error", error: new ApiError(0, "network_error", "서버에 연결하지 못했다") });
+    });
+    expect(html).toContain("wf-title");
+    expect(html).not.toContain("서버에 연결하지 못했다");
+  });
+
   it("취소하면 상태가 취소로 바뀌고 취소 단추는 없다", () => {
     const html = render(<RunTab runId={17} />, (client) => client.setQueryData(workflowKey(17), workflow({ status: "canceled", position: null })));
     expect(html).toContain("취소</p>");

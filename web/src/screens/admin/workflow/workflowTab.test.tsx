@@ -351,6 +351,48 @@ describe("넣기 바꾸기", () => {
   });
 });
 
+describe("서버의 상태", () => {
+  it("워크플로가 끝나면 작업 목록을 한 번 더 받아 마지막 상태를 맞춘다", async () => {
+    await mount();
+    const tasks = () => server.requests.filter((path) => path.endsWith("/tasks")).length;
+    server.workflow.status = "done";
+    server.tasks.forEach((task) => server.setTask(task.id, "done"));
+    await poll();
+    const before = tasks();
+    await settle();
+    expect($('[data-task="38"] .wf-badge')?.textContent).toBe("끝남");
+    // 끝난 뒤로는 더 묻지 않는다
+    await poll();
+    expect(tasks()).toBe(before);
+  });
+
+  it("오류로 멈추면 까닭을 적고 읽기를 멈춘 단계로 보인다(수가 없는 단계는 수를 적지 않는다)", async () => {
+    media("tablet");
+    const errored = new FakeServer("running");
+    Object.assign(errored.workflow, {
+      status: "error", error: "넣기가 끝나지 않고 멈췄다", elapsed_s: null, tokens: null,
+      steps: errored.workflow.steps.map((step) => ({
+        ...step, state: step.key === "read" ? "current" : "todo", done: null, total: null,
+      })),
+    });
+    errored.tasks = [];
+    await mount(errored);
+    expect($(".wf-head .wf-badge")?.textContent).toBe("오류");
+    expect($(".wf-error")?.textContent).toBe("오류 · 넣기가 끝나지 않고 멈췄다");
+    expect($(".wf-step-stopped .wf-step-label")?.textContent).toBe("읽기");
+    expect($(".wf-step-count")).toBeNull();
+    expect($(".wf-summary")?.textContent).toContain("고칠 후보 –");
+  });
+
+  it("방식 A와 v2의 작업은 대상이 글이라 상자를 글 폭으로 둔다", async () => {
+    const vocab = new FakeServer("running");
+    vocab.tasks = vocab.tasks.map((task) => ({ ...task, kind: "check_words", target: "積雪 외 5" }));
+    await mount(vocab);
+    expect($(".wf-task .wf-kanji")?.className).toContain("is-text");
+    expect($(".wf-tasks-group")).toBeNull();
+  });
+});
+
 describe("완료 로그", () => {
   it("같은 기록에 마지막 답, 결과 요약은 워크플로 전체의 수이고 모르면 –", async () => {
     await mount("done");
@@ -361,7 +403,7 @@ describe("완료 로그", () => {
     expect($(".wf-ev-final")?.textContent).toContain("마지막 답");
     expect($(".wf-thinking")).toBeNull();
     expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
-    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드방식 Bgpt-5.6-luna시작 –19분38만 토큰");
+    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드방식 Bgpt-5.6-luna19분 전 시작19분38만 토큰");
     // 데스크톱은 요약이 단계 줄의 자리에 들고, 확대하면 단계 줄이 돌아온다
     expect($(".wf-steps")).toBeNull();
     await click(button("흐름 확대"));

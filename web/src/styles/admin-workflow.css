@@ -268,6 +268,8 @@
 .wf-step-current .wf-step-bar { background: #dce7fb; }
 .wf-step-done .wf-step-bar > span { background: var(--admin-status-done-fg); }
 .wf-step-none .wf-step-bar { background: var(--admin-surface-muted); }
+.wf-step-stopped .wf-step-head { color: var(--admin-status-error-fg); }
+.wf-step-stopped .wf-step-icon { background: var(--admin-status-error-fg); color: #fff; }
 
 .wf-steps.is-compact {
   gap: 4px;
@@ -460,6 +462,22 @@
   background: var(--admin-surface-muted);
   color: var(--admin-ink);
   font-size: 22px;
+}
+
+.wf-kanji.is-text,
+.wf-strip-card.is-text {
+  width: auto;
+  min-width: var(--wf-kanji);
+  max-width: 132px;
+  padding: 0 10px;
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-task:has(.wf-kanji.is-text) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .wf-kanji.is-selected {

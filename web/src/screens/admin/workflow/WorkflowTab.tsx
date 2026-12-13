@@ -120,9 +120,11 @@ function StepIcon({ step, index }: { step: WorkflowStep; index: number }) {
 
 const STEP_STATE: Record<WorkflowStep["state"], string> = { done: "끝남", current: "지금 단계", todo: "남음", none: "없음" };
 
-function Steps({ steps, compact }: { steps: WorkflowStep[]; compact: boolean }) {
+// 오류로 멈춘 워크플로의 지금 단계는 멈춘 단계로 보인다(서버는 오류에도 그 단계를 current로 준다)
+function Steps({ steps, compact, stopped }: { steps: WorkflowStep[]; compact: boolean; stopped: boolean }) {
   return <ol className={`wf-steps${compact ? " is-compact" : ""}`} aria-label="단계">
-    {steps.map((step, index) => <li key={step.key} className={`wf-step wf-step-${step.state}`}
+    {steps.map((step, index) => <li key={step.key}
+      className={`wf-step wf-step-${step.state}${stopped && step.state === "current" ? " wf-step-stopped" : ""}`}
       aria-current={step.state === "current" ? "step" : undefined}>
       <span className="wf-step-head">
         {!compact && <StepIcon step={step} index={index} />}
@@ -130,7 +132,7 @@ function Steps({ steps, compact }: { steps: WorkflowStep[]; compact: boolean }) 
         {!compact && step.state === "current" && step.done !== null && step.total !== null
           && <span className="wf-step-count">{fraction(step.done, step.total)}</span>}
         {!compact && step.state === "none" && <span className="wf-step-none">없음</span>}
-        <span className="wf-visually-hidden">{STEP_STATE[step.state]}</span>
+        <span className="wf-visually-hidden">{stopped && step.state === "current" ? "멈춘 단계" : STEP_STATE[step.state]}</span>
       </span>
       <span className="wf-step-bar" aria-hidden="true"><span style={{ width: `${stepFill(step) * 100}%` }} /></span>
     </li>)}
@@ -247,7 +249,7 @@ function WorkflowBody({ runId }: { runId: number }) {
   return <div className={`wf wf-${layout}`} ref={root}>
     <Head workflow={run} layout={layout} />
     {run.status === "error" && <p className="wf-error" role="alert">오류 · {run.error ?? DASH}</p>}
-    {showSteps && <Steps steps={run.steps} compact={layout === "phone"} />}
+    {showSteps && <Steps steps={run.steps} compact={layout === "phone"} stopped={run.status === "error"} />}
     {finished && !showTable && <Summary result={run.result} />}
     {tasks.isError && !tasks.data && <QueryError error={tasks.error} retry={() => void tasks.refetch()} />}
     {layout === "phone"
@@ -265,7 +267,7 @@ function WorkflowBody({ runId }: { runId: number }) {
             onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} />
         </div>}
     {layout === "tablet" && !finished && <p className="wf-hints">
-      <span>작업을 누르면 해당 카드의 에이전트 흐름을 볼 수 있어요.</span><span>탭을 닫아도 작업은 계속됩니다.</span>
+      <span>작업을 누르면 그 작업의 에이전트 흐름을 볼 수 있어요.</span><span>탭을 닫아도 작업은 계속됩니다.</span>
     </p>}
     {dialogCall && traceData && <CallDialog workflow={run} task={selected} events={traceData.events}
       view={callView(dialogCall, traceData.events, traceData.task.status)}
