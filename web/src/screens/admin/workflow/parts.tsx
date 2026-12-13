@@ -1,7 +1,7 @@
 // 워크플로 탭의 작은 조각: 상태 표, 한자 상자, 시각·토큰, 화면 폭, 지금 시각, 맨 아래 따라가기
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import type { TaskEvent } from "../../../api/workflow";
+import type { TaskEvent } from "../../../api/admin";
 import { useNarrow } from "../../../state/narrow";
 import { clock, tokensLabel } from "./trace";
 import type { Tone } from "./trace";

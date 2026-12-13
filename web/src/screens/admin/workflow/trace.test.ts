@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mergeTrace } from "../../../api/workflow";
-import type { EventPage, TaskEvent, TaskTrace } from "../../../api/workflow";
+import { mergeTrace } from "../../../api/admin";
+import type { EventPage, TaskEvent, TaskTrace } from "../../../api/admin";
+import { statusText } from "../importList";
 import { FakeServer, SNOW_FINAL, SNOW_TASK, snowEvents } from "./fake";
 import {
   argumentsJson, autoTask, callView, count, duration, followUp, shortValue, tableRows, tokenText, workflowBadge,
@@ -119,5 +120,13 @@ describe("글", () => {
     expect(workflowBadge(running)).toEqual({ tone: "running", text: "검사 중 3/7" });
     expect(workflowBadge(new FakeServer("done").workflow)).toEqual({ tone: "done", text: "끝남" });
     expect(workflowBadge({ ...running, status: "error" })).toEqual({ tone: "error", text: "오류" });
+    expect(workflowBadge({ ...running, status: "canceled" })).toEqual({ tone: "muted", text: "취소" });
+    // 서버: 넣기 전(읽는 중)에는 읽기가 지금 단계이고 수가 null이다
+    const reading = running.steps.map((step) => step.key === "read"
+      ? { ...step, state: "current" as const, done: null, total: null }
+      : { ...step, state: "todo" as const, done: null, total: null });
+    expect(workflowBadge({ ...running, steps: reading })).toEqual({ tone: "running", text: "읽기 중" });
+    expect(statusText({ status: "running", position: null, error: null, step: { key: "read", label: "읽기", done: null, total: null } }))
+      .toBe("읽기 중");
   });
 });

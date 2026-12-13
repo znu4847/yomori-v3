@@ -20,6 +20,22 @@
   line-height: var(--admin-line-20);
 }
 
+/* 관리 틀의 탭 본문 안의 자리. 본문은 1120px까지 넓어지고 가운데 둔다(시안 10·05의 x=251, x=214) */
+.admin-run-body {
+  padding: 24px 32px 32px;
+}
+
+.admin-run-body > .wf {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+@media (max-width: 599.98px) {
+  .admin-run-body {
+    padding: 16px;
+  }
+}
+
 .wf *,
 .wf *::before,
 .wf *::after {
@@ -43,7 +59,7 @@
   list-style: none;
 }
 
-.wf button {
+:where(.wf) button {
   font: inherit;
   color: inherit;
 }
@@ -740,7 +756,7 @@
   border: 0;
   border-radius: 17px;
   background: var(--admin-status-running-fg);
-  color: #fff !important;
+  color: #fff;
   font-size: 13px;
   font-weight: var(--admin-weight-bold);
   box-shadow: 0 4px 12px rgba(22, 35, 60, 0.18);
@@ -1201,6 +1217,9 @@
 }
 
 .wf-strip-card {
+  display: grid;
+  place-items: center;
+  padding: 0;
   flex: none;
   width: 44px;
   height: 44px;
@@ -1249,7 +1268,7 @@
   border: 0;
   border-bottom: 1px solid var(--admin-border);
   background: none;
-  color: var(--admin-status-running-fg) !important;
+  color: var(--admin-status-running-fg);
   font-weight: var(--admin-weight-bold);
   cursor: pointer;
 }

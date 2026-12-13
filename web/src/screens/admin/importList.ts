@@ -62,6 +62,8 @@ export function statusText(item: Pick<ImportItem, "status" | "position" | "step"
       return item.position ? `대기 ${item.position}번째` : "대기";
     case "running":
       if (!item.step) return "진행 중";
+      // 읽기는 작업이 없어 수가 없다
+      if (item.step.done === null || item.step.total === null) return `${item.step.label} 중`;
       return `${item.step.label} 중 ${item.step.done}/${item.step.total}`;
     case "done":
       return "끝남";

@@ -1,8 +1,13 @@
 // 워크플로 탭의 값 만들기. 화면과 따로 두어 시험한다. 명세 "관리 > 노트 넣기"의 워크플로와 에이전트 흐름
-import type {
-  TaskEvent, TaskStatus, TaskTrace, Workflow, WorkflowStatus, WorkflowStep, WorkflowTask,
-} from "../../../api/workflow";
-import { isTaskFinished } from "../../../api/workflow";
+import type { NoteFormat, TaskEvent, TaskStatus, TaskTrace, Workflow, WorkflowStep, WorkflowTask } from "../../../api/admin";
+import { isTaskFinished } from "../../../api/admin";
+import { elapsedText, FORMAT_NAMES, startedText, statusText, tokenText } from "../importList";
+import { STATUS_WORDS } from "../tabs";
+
+// 수와 시각의 글은 넣기 목록과 같은 것을 쓴다
+export { tokenText };
+export const duration = (seconds: number | null | undefined) => elapsedText(seconds ?? null);
+export const ago = (at: string | null | undefined, now: number) => startedText(at ?? null, now);
 
 export const DASH = "–";
 export const NO_TIME = "–:–:–";
@@ -13,35 +18,8 @@ export function count(value: number | null | undefined, unit = "") {
   return value === null || value === undefined ? DASH : value.toLocaleString("ko-KR") + unit;
 }
 
-// 토큰 수. 만 단위로 줄인다(380000 → 38만). 모르면 –
-export function tokenText(value: number | null | undefined) {
-  if (value === null || value === undefined) return DASH;
-  if (value < 10000) return value.toLocaleString("ko-KR");
-  const man = value / 10000;
-  return (man >= 100 ? Math.round(man).toLocaleString("ko-KR") : String(Math.round(man * 10) / 10)) + "만";
-}
-
 export function tokensLabel(value: number | null | undefined) {
-  return `${tokenText(value)} 토큰`;
-}
-
-export function duration(seconds: number | null | undefined) {
-  if (seconds === null || seconds === undefined) return DASH;
-  if (seconds < 60) return `${Math.max(0, Math.round(seconds))}초`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}분`;
-  const hours = Math.floor(minutes / 60);
-  return minutes % 60 ? `${hours}시간 ${minutes % 60}분` : `${hours}시간`;
-}
-
-// 시작 시각을 지금에서 얼마 전으로. 모르면 –
-export function ago(at: string | null | undefined, now: number) {
-  if (!at) return DASH;
-  const time = Date.parse(at);
-  if (Number.isNaN(time)) return DASH;
-  const seconds = Math.max(0, (now - time) / 1000);
-  if (seconds < 60) return "방금";
-  return `${duration(seconds)} 전`;
+  return `${tokenText(value ?? null)} 토큰`;
 }
 
 export function clock(at: string | null | undefined) {
@@ -53,9 +31,7 @@ export function clock(at: string | null | undefined) {
 
 // ---- 머리와 단계 ----
 
-const FORMAT_NAMES: Record<string, string> = { kanji_card: "한자 카드", card: "한자 카드" };
-
-export function formatName(format: string | null) {
+export function formatName(format: NoteFormat | null) {
   return format ? FORMAT_NAMES[format] ?? format : DASH;
 }
 
@@ -73,15 +49,16 @@ export function fraction(done: number | null, total: number | null) {
   return done === null || total === null ? DASH : `${done}/${total}`;
 }
 
-// 머리의 상태 표. 도는 중이면 지금 단계와 그 단계의 끝난 작업/전체 작업
+// 머리의 상태 표. 도는 중이면 넣기 목록의 상태 칸과 같은 글(지금 단계와 그 단계의 끝난 작업/전체 작업),
+// 오류의 까닭은 머리 아래에 따로 적는다
+const BADGE_TONE: Record<Workflow["status"], Tone> = {
+  running: "running", queued: "waiting", done: "done", error: "error", canceled: "muted",
+};
+
 export function workflowBadge(workflow: Workflow): { tone: Tone; text: string } {
-  const status: WorkflowStatus = workflow.status;
-  if (status === "done") return { tone: "done", text: "끝남" };
-  if (status === "error") return { tone: "error", text: "오류" };
-  if (status === "canceled") return { tone: "muted", text: "취소됨" };
-  if (status === "queued") return { tone: "waiting", text: "대기" };
-  const step = currentStep(workflow.steps);
-  return { tone: "running", text: step ? `${step.label} 중 ${fraction(step.done, step.total)}` : "진행 중" };
+  const tone = BADGE_TONE[workflow.status];
+  if (workflow.status !== "running") return { tone, text: STATUS_WORDS[workflow.status] };
+  return { tone, text: statusText({ ...workflow, step: currentStep(workflow.steps) }) };
 }
 
 // 단계 막대의 채움(0~1). 모르면 0

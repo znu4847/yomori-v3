@@ -3,7 +3,7 @@
 // add_example 積雪)다. 앱은 이것을 싣지 않는다.
 import type {
   EventPage, TaskEvent, TaskList, TaskStatus, Workflow, WorkflowStep, WorkflowTask,
-} from "../../../api/workflow";
+} from "../../../api/admin";
 
 export const FAKE_RUN = 15;
 export const SNOW_TASK = 35;
@@ -68,6 +68,7 @@ export class FakeServer {
     const done = scene === "done";
     this.workflow = {
       id: FAKE_RUN, note: "0364~0370.md", source: "file", format: "kanji_card", mode: "B", model: "gpt-5.6-luna",
+      words: null, probabilities: null,
       status: done ? "done" : "running", position: null,
       started_at: done ? null : new Date(now - 19 * 60 * 1000).toISOString(),
       elapsed_s: 19 * 60, tokens: 380000, error: null, steps: steps(done),

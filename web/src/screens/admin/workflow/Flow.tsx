@@ -1,8 +1,8 @@
 // 에이전트 흐름(기본, 시안 10·12·05·06·09). 고른 작업의 기록을 시간순으로 한 줄씩 보인다.
 import { useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import type { TaskEvent, TaskTrace, WorkflowTask } from "../../../api/workflow";
-import { isTaskFinished } from "../../../api/workflow";
+import type { TaskEvent, TaskTrace, WorkflowTask } from "../../../api/admin";
+import { isTaskFinished } from "../../../api/admin";
 import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
 import type { ScrollMemory } from "./parts";
 import { argumentsJson, callCount, EVENT_TAG, eventText, firstLine, isFoldable } from "./trace";

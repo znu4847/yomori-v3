@@ -78,7 +78,7 @@ function button(text: string | RegExp) {
 }
 
 async function poll() {
-  await tick(3100);
+  await tick(5100);
   await settle();
 }
 

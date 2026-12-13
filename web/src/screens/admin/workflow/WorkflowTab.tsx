@@ -2,9 +2,10 @@
 // 진행·끝남·오류인 넣기에서 이 컴포넌트를 꽂는다. 명세 "관리 > 노트 넣기"의 워크플로와 에이전트 흐름
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Workflow, WorkflowResult, WorkflowStep } from "../../../api/workflow";
-import { isTaskFinished, isWorkflowLive, useTaskTrace, useWorkflow, useWorkflowTasks } from "../../../api/workflow";
+import type { Workflow, WorkflowResult, WorkflowStep } from "../../../api/admin";
+import { isActive, isTaskFinished, tasksKey, useTaskTrace, useWorkflow, useWorkflowTasks } from "../../../api/admin";
 import { QueryError } from "../../../parts/Feedback";
+import { noteName } from "../tabs";
 import { CallDialog } from "./CallDialog";
 import { FlowPanel, PhoneFlow } from "./Flow";
 import type { FlowMemory } from "./Flow";
@@ -71,11 +72,11 @@ function Meta({ items }: { items: { label?: string; value: string; strong?: bool
 function Head({ workflow, layout }: { workflow: Workflow; layout: Layout }) {
   const now = useNow();
   const badge = workflowBadge(workflow);
-  const live = isWorkflowLive(workflow.status);
+  const live = isActive(workflow.status);
   const started = ago(workflow.started_at, now);
   const elapsed = duration(workflow.elapsed_s);
   const tokens = tokenText(workflow.tokens);
-  const title = <h2 className="wf-title"><span className="wf-run">#{workflow.id}</span> {workflow.note}</h2>;
+  const title = <h2 className="wf-title"><span className="wf-run">#{workflow.id}</span> {noteName(workflow.note, workflow.source)}</h2>;
   if (layout === "desktop") {
     return <header className="wf-head wf-head-desktop">
       {title}
@@ -126,7 +127,8 @@ function Steps({ steps, compact }: { steps: WorkflowStep[]; compact: boolean }) 
       <span className="wf-step-head">
         {!compact && <StepIcon step={step} index={index} />}
         <span className="wf-step-label">{step.label}</span>
-        {!compact && step.state === "current" && <span className="wf-step-count">{fraction(step.done, step.total)}</span>}
+        {!compact && step.state === "current" && step.done !== null && step.total !== null
+          && <span className="wf-step-count">{fraction(step.done, step.total)}</span>}
         {!compact && step.state === "none" && <span className="wf-step-none">없음</span>}
         <span className="wf-visually-hidden">{STEP_STATE[step.state]}</span>
       </span>
@@ -156,7 +158,7 @@ function WorkflowBody({ runId }: { runId: number }) {
   const client = useQueryClient();
   const workflow = useWorkflow(runId);
   const status = workflow.data?.status;
-  const live = isWorkflowLive(status);
+  const live = isActive(status);
   const tasks = useWorkflowTasks(runId, live);
   const memory = memoryOf(runId);
   const [picked, setPicked] = useState(memory.picked);
@@ -182,7 +184,7 @@ function WorkflowBody({ runId }: { runId: number }) {
   // 워크플로가 끝나면 작업 목록을 한 번 더 받아 마지막 상태를 맞춘다
   const wasLive = useRef(live);
   useEffect(() => {
-    if (wasLive.current && !live) void client.invalidateQueries({ queryKey: ["imports", runId, "tasks"] });
+    if (wasLive.current && !live) void client.invalidateQueries({ queryKey: tasksKey(runId) });
     wasLive.current = live;
   }, [client, live, runId]);
 
@@ -229,7 +231,7 @@ function WorkflowBody({ runId }: { runId: number }) {
     return <div className="wf"><QueryError error={workflow.error} retry={() => void workflow.refetch()} missing="그런 넣기가 없습니다." /></div>;
   }
   const run = workflow.data;
-  const finished = !isWorkflowLive(run.status);
+  const finished = !isActive(run.status);
   const flowProps = {
     task: selected,
     trace: traceData,

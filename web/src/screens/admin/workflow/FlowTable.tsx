@@ -1,6 +1,6 @@
 // 흐름 확대(데스크톱만, 시안 11·13). 같은 작업의 기록을 표로: 기록·사용 도구 | 입력 | 출력 | 응답 상태 | ›
-import type { TaskTrace, WorkflowTask } from "../../../api/workflow";
-import { isTaskFinished } from "../../../api/workflow";
+import type { TaskTrace, WorkflowTask } from "../../../api/admin";
+import { isTaskFinished } from "../../../api/admin";
 import { FlowEmpty, traceBadge } from "./Flow";
 import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
 import type { ScrollMemory } from "./parts";

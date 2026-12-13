@@ -31,8 +31,9 @@ const item = (fields: Partial<ImportItem> = {}): ImportItem => ({
 });
 
 const workflow = (fields: Partial<Workflow> = {}): Workflow => ({
-  note: "1121~1127.md", source: "file", format: "kanji_card", mode: "B", model: null, status: "queued", position: 2,
-  started_at: null, elapsed_s: null, tokens: null, error: null, ...fields,
+  id: 17, note: "1121~1127.md", source: "file", format: "kanji_card", mode: "B", words: 7, model: null, status: "queued",
+  position: 2, started_at: null, elapsed_s: null, tokens: null, error: null, probabilities: null,
+  steps: [], result: null, ...fields,
 });
 
 function json(status: number, body: unknown) {
@@ -421,9 +422,16 @@ describe("대기 중인 워크플로 탭", () => {
     expect(html).not.toContain("워크플로 #17");
   });
 
-  it("진행이 되면 워크플로 본문으로 넘어간다", () => {
-    const html = render(<RunTab runId={15} />, (client) => client.setQueryData(workflowKey(15), workflow({ status: "running", position: null })));
-    expect(html).toContain("워크플로 #15");
+  it("진행이 되면 워크플로 본문(WorkflowTab)으로 넘어가고, 같은 캐시의 워크플로를 쓴다", () => {
+    const steps: Workflow["steps"] = [
+      { key: "read", label: "읽기", state: "done", done: null, total: null },
+      { key: "check", label: "검사", state: "current", done: 3, total: 7 },
+    ];
+    const html = render(<RunTab runId={15} />, (client) => client.setQueryData(workflowKey(15),
+      workflow({ id: 15, note: "0364~0370.md", status: "running", position: null, steps })));
+    expect(html).toContain('<h2 class="wf-title"><span class="wf-run">#15</span> 0364~0370.md</h2>');
+    expect(html).toContain("검사 중 3/7");
+    expect(html).toContain("작업 목록");
     expect(html).not.toContain("대기");
   });
 
@@ -438,7 +446,7 @@ describe("대기 중인 워크플로 탭", () => {
     vi.stubGlobal("fetch", fetch);
     expect(await cancelImport(17)).toEqual({ id: 17, status: "canceled" });
     expect(fetch.mock.calls[0]).toEqual(["/api/imports/17/cancel", { method: "POST" }]);
-    expect(cancelMessage(new ApiError(409, "not_queued", "대기 중이 아니다"))).toBe("이미 시작해서 취소하지 못했어요.");
+    expect(cancelMessage(new ApiError(409, "conflict", "대기 중인 넣기만 취소한다"))).toBe("이미 시작해서 취소하지 못했어요.");
     const html = render(<WaitingView position={1} canceled={false} pending error="이미 시작해서 취소하지 못했어요." onCancel={() => {}} />);
     expect(html).toContain("대기 1번째");
     expect(html).toContain("disabled");

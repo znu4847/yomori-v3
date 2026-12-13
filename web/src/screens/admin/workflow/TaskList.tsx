@@ -1,6 +1,6 @@
 // 작업 목록. 에이전트를 한 번 부른 작업 하나가 한 줄이다(시안 10·05). 좁은 화면은 한자 단추 한 줄(09).
 import { useEffect, useRef } from "react";
-import type { WorkflowTask } from "../../../api/workflow";
+import type { WorkflowTask } from "../../../api/admin";
 import { Badge, KanjiBox } from "./parts";
 import { count, DASH, duration, finishedCount, TASK_STATUS, tokensLabel } from "./trace";
 

@@ -32,12 +32,9 @@ style.textContent = `
   .harness { display: grid; grid-template-columns: 182px 1fr; min-height: 100vh; }
   .harness-side { border-right: 1px solid #dfe5ef; }
   .harness-top { height: 116px; border-bottom: 1px solid #dfe5ef; color: #929fb1; font: 13px sans-serif; display: grid; place-items: center; }
-  .harness-main { padding: 24px 69px 32px; }
-  @media (max-width: 1400px) { .harness-main { padding: 24px 32px 32px; } }
   @media (max-width: 599.98px) {
     .harness { grid-template-columns: 1fr; }
     .harness-side { display: none; }
-    .harness-main { padding: 16px; }
   }
 `;
 document.head.append(style);
@@ -50,7 +47,7 @@ createRoot(document.getElementById("root")!).render(
       <div className="harness-side" />
       <div>
         <div className="harness-top">관리 틀과 탭 줄 자리(web-admin-import)</div>
-        <main className="harness-main"><WorkflowTab runId={FAKE_RUN} /></main>
+        <main className="admin-run-body"><WorkflowTab runId={FAKE_RUN} /></main>
       </div>
     </div>
   </QueryClientProvider>,

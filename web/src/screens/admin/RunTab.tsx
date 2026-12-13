@@ -60,5 +60,5 @@ export function RunTab({ runId }: { runId: number }) {
     return <WaitingView position={position} canceled={status === "canceled"} pending={cancel.isPending}
       error={cancel.error ? cancelMessage(cancel.error) : null} onCancel={() => cancel.mutate()} />;
   }
-  return <WorkflowTab runId={runId} />;
+  return <div className="admin-run-body"><WorkflowTab runId={runId} /></div>;
 }

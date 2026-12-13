@@ -1,6 +1,7 @@
 // 호출 상세 창(시안 d1~d5). 입력 인자, 호출 원문, 상태에 따른 응답·거절 사유·대기·기록 없음, 이어진 일
 import { useEffect, useRef } from "react";
-import type { TaskEvent, Workflow, WorkflowTask } from "../../../api/workflow";
+import type { TaskEvent, Workflow, WorkflowTask } from "../../../api/admin";
+import { noteName } from "../tabs";
 import { Badge } from "./parts";
 import { argumentsJson, CALL_STATE, clock, eventText, followUp, fullValue, tokensLabel } from "./trace";
 import type { CallView } from "./trace";
@@ -45,7 +46,7 @@ export function CallDialog({ workflow, task, view, events, final, onClose }: {
       <header className="wf-dialog-head">
         <div>
           <p className="wf-dialog-path">
-            #{workflow.id} {workflow.note} <span aria-hidden="true">/</span> {task?.kind ?? "–"} · <span lang="ja">{task?.target ?? "–"}</span>
+            #{workflow.id} {noteName(workflow.note, workflow.source)} <span aria-hidden="true">/</span> {task?.kind ?? "–"} · <span lang="ja">{task?.target ?? "–"}</span>
           </p>
           <h2 id={titleId}><span className="wf-tool">{call.tool ?? "–"}</span><Badge tone={CALL_STATE[state].tone}>{CALL_STATE[state].text}</Badge></h2>
         </div>
