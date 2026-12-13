@@ -73,9 +73,14 @@ describe("샘플 단추", () => {
     expect(picked.path).toBe("paste");
     expect(picked.text).toBe("快晴 かいせい 쾌청\n");
     expect(noteInput(picked)).toEqual({ kind: "paste", text: "快晴 かいせい 쾌청\n", name: "JLPT N2 01.md" });
+    // 한 글자라도 고치면 샘플이 아니다. 넣기 이름은 붙여넣은 글의 것으로 돌아가고, 다시 같은 글이 되어도 붙이지 않는다
     const edited = apply(picked, { type: "text", text: "快晴 かいせい 맑음\n" });
-    expect(noteInput(edited)).toEqual({ kind: "paste", text: "快晴 かいせい 맑음\n", name: "JLPT N2 01.md" });
-    // 다 지우고 새로 쓰면 샘플이 아니다. 넣고 나면 놓는다
+    expect(noteInput(edited)).toEqual({ kind: "paste", text: "快晴 かいせい 맑음\n" });
+    expect(edited.sample).toBeNull();
+    expect(apply(edited, { type: "text", text: "快晴 かいせい 쾌청\n" }).sample).toBeNull();
+    // 통째로 바꿔도, 다 지우고 새로 써도 샘플이 아니다. 같은 글이 그대로 오면(다시 그리기) 샘플이다. 넣고 나면 놓는다
+    expect(apply(picked, { type: "text", text: "오늘은 날씨가 좋다" }).sample).toBeNull();
+    expect(apply(picked, { type: "text", text: "快晴 かいせい 쾌청\n" }).sample).toBe("JLPT N2 01.md");
     expect(apply(picked, { type: "text", text: "" }, { type: "text", text: "とっくに 벌써" }).sample).toBeNull();
     expect(apply(picked, { type: "queued" }).sample).toBeNull();
     expect(INITIAL_FORM.sample).toBeNull();
