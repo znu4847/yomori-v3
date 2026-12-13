@@ -416,6 +416,13 @@ describe("새로 넣기: 서버의 판별", () => {
     expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d9", choosing: null });
   });
 
+  it("형식 등록의 404라도 초안이 지난 것(not_found)이 아니면 물음을 두고 까닭을 보인다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(404, { detail: "Not Found" })));
+    const it = sender(apply(pasted(), { type: "ask", draft: "d3", probabilities: null }));
+    await it.run.choose("vocab");
+    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d3", choosing: null, error: "불러오지 못했다" });
+  });
+
   it("no_items도 거절이고, 다른 오류는 서버의 글을 보인다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(422, { code: "no_items", message: "넣을 항목이 없다." })));
     const it = sender(pasted());

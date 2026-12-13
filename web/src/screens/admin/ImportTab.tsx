@@ -83,6 +83,8 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
 }) {
   const { phase } = form;
   const locked = inputLocked(form);
+  // 거절이나 오류 뒤에는 "다시 실행"이다
+  const again = phase.kind === "reject" || phase.kind === "error";
   const pasteReason = form.path === "paste" ? pasteProblem(form.text) : null;
   return <div className="admin-new">
     <div className="admin-paths">
@@ -122,8 +124,8 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
       {form.noB && <span className={"admin-hint" + (modeBlocked(form) ? " admin-error-text" : "")}
         role={modeBlocked(form) ? "alert" : undefined}>{B_ONLY}</span>}
       {phase.kind !== "ask" && <button type="button" disabled={!canRun(form)} onClick={onRun}
-        className={"admin-run" + (phase.kind === "reject" ? " again" : "")}>
-        {phase.kind === "sending" ? "보내는 중" : phase.kind === "reject" ? "다시 실행" : "실행"}</button>}
+        className={"admin-run" + (again ? " again" : "")}>
+        {phase.kind === "sending" ? "보내는 중" : again ? "다시 실행" : "실행"}</button>}
     </div>
     <FormatAsk form={form} onChoose={onChoose} />
     {phase.kind === "reject" && <div className="admin-reject" role="alert">
@@ -171,7 +173,7 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
       dispatch({ type: "queued" });
       await queued(result.id);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) dispatch({ type: "draftGone" });
+      if (error instanceof ApiError && error.status === 404 && error.code === "not_found") dispatch({ type: "draftGone" });
       else dispatch({ type: "chooseFailed", message: messageOf(error), noB: error instanceof ApiError && error.code === "mode_not_allowed" });
     } finally {
       busy = false;
@@ -215,7 +217,7 @@ export function ImportTab({ form, dispatch, onOpen }: {
   const now = useNow();
   const sender = useNoteSender(form, dispatch, onOpen);
 
-  // 파일을 고르면 확장자와 UTF-8을 본다
+  // 파일을 고르면 확장자, 크기, UTF-8을 본다
   useEffect(() => {
     const file = form.file;
     if (!file || !form.checking) return;
