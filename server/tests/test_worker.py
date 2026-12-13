@@ -183,3 +183,22 @@ def test_fake_hermes_answers_every_kind(hermes, tmp_path):
         )
         assert done.returncode == 0, (kind, done.stderr)
         HANDLERS[kind].check(Task(kind=kind, input=task_input), json.loads(done.stdout))
+
+
+@pytest.mark.parametrize("given, expected", [
+    ({}, "120"),
+    ({"YOMORI_HERMES_STREAM_IDLE": "90"}, "90"),
+    # 운영자가 Hermes의 변수를 직접 주었으면 그것을 따른다
+    ({"YOMORI_HERMES_STREAM_IDLE": "90", "HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS": "45"}, "45"),
+])
+def test_hermes_gets_the_stream_idle_threshold(hermes, tmp_path, monkeypatch, given, expected):
+    for name in ("YOMORI_HERMES_STREAM_IDLE", "HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
+    seen = tmp_path / "env"
+    monkeypatch.setenv("FAKE_HERMES_ENV", str(seen))
+    worker.run_hermes(hermes, "지시문\n입력\n{}", "merge_glosses", 30)
+    # 하위 프로세스가 실제로 받은 값이다. 작업꾼 자신의 환경은 바꾸지 않는다
+    assert seen.read_text(encoding="utf-8") == expected
+    assert os.environ.get("HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS") == given.get("HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS")

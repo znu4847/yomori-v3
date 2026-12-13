@@ -163,6 +163,9 @@ class Instances:
             # 작업꾼이 Hermes를 부르는 임시 폴더를 사용자 폴더 안에 둔다. Hermes 세션의 cwd로 누구의 것인지 안다(맨 위 띠의 가격)
             "TMPDIR": str(instance.folder / "tmp"),
         })
+        # Hermes 응답 스트림의 유휴 기준(작업꾼이 Hermes에 넘긴다). `YOMORI_*`는 위에서 빠지므로 이것만 넘긴다
+        if os.environ.get("YOMORI_HERMES_STREAM_IDLE"):
+            env["YOMORI_HERMES_STREAM_IDLE"] = os.environ["YOMORI_HERMES_STREAM_IDLE"]
         return env
 
     # 토큰

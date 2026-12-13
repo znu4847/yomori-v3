@@ -111,6 +111,22 @@ def hermes_tools(
     return ["-p", PROFILE], mcp_server or tools
 
 
+# Hermes가 응답 스트림을 끊는 유휴 기준(초). Hermes의 기본값은 요청이 1만 토큰 이하면 첫 이벤트 뒤 12초라, 모델이 추론하는
+# 동안 조용한 정상 응답을 끊고 다시 보내기를 되풀이한다(방식 A 예문 작업이 멈춘 원인). 명세 "v3 워크플로"의 "토큰"(2026-12-14 znu).
+# Hermes의 공용 설정과 프로필은 바꾸지 않고 부를 때의 환경으로만 준다. 작업꾼의 환경에 이미 있으면 그것을 따른다.
+STREAM_IDLE_ENV = "YOMORI_HERMES_STREAM_IDLE"
+HERMES_STREAM_IDLE = "HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS"
+DEFAULT_STREAM_IDLE = "120"
+
+
+def hermes_env() -> dict[str, str]:
+    """Hermes 하위 프로세스의 환경: 작업꾼의 환경에 스트림 유휴 기준을 더한 것."""
+    env = dict(os.environ)
+    if not env.get(HERMES_STREAM_IDLE):
+        env[HERMES_STREAM_IDLE] = env.get(STREAM_IDLE_ENV) or DEFAULT_STREAM_IDLE
+    return env
+
+
 def run_hermes(
     hermes: str, prompt: str, kind: str, timeout: float, mode: str = "v2",
     model_name: str | None = None, provider_name: str | None = None, trace: Trace | None = None,
@@ -130,7 +146,7 @@ def run_hermes(
         started = time.monotonic()
         # 따로 떼어 띄운다. 작업꾼이 Ctrl-C를 받아도 하던 호출은 끝까지 간다.
         process = subprocess.Popen(
-            command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            command, cwd=directory, env=hermes_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", start_new_session=True,
         )
         if trace is not None:

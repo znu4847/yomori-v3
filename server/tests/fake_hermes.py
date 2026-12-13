@@ -193,6 +193,10 @@ def main():
     if os.environ.get("FAKE_HERMES_ARGS"):
         with open(os.environ["FAKE_HERMES_ARGS"], "w", encoding="utf-8") as stream:
             json.dump(args, stream, ensure_ascii=False)
+    if os.environ.get("FAKE_HERMES_ENV"):
+        # 작업꾼이 넘긴 스트림 유휴 기준(없으면 빈 줄)
+        with open(os.environ["FAKE_HERMES_ENV"], "w", encoding="utf-8") as stream:
+            stream.write(os.environ.get("HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS", ""))
     if os.environ.get("FAKE_HERMES_PID"):
         with open(os.environ["FAKE_HERMES_PID"], "w", encoding="utf-8") as stream:
             stream.write(str(os.getpid()))

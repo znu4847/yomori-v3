@@ -398,6 +398,11 @@ def test_instance_env_drops_gateway_and_lab_settings(tmp_path, monkeypatch):
     assert env["YOMORI_HOST"] == "127.0.0.1" and env["YOMORI_PORT"] == "9001"
     instance = Instance(1, 9001, tmp_path, FakeProcess(), last_used=0)
     assert manager.worker_env(instance)["YOMORI_MCP_SERVER"] == "yomori-gw-9001"
+    # 스트림 유휴 기준은 관문의 설정이 있을 때만 작업꾼에 넘긴다(없으면 작업꾼의 기본값 120)
+    assert "YOMORI_HERMES_STREAM_IDLE" not in manager.worker_env(instance)
+    monkeypatch.setenv("YOMORI_HERMES_STREAM_IDLE", "90")
+    assert manager.worker_env(instance)["YOMORI_HERMES_STREAM_IDLE"] == "90"
+    assert "YOMORI_HERMES_STREAM_IDLE" not in manager.server_env(tmp_path, 9001)
 
 
 def test_settings_from_env(tmp_path):
