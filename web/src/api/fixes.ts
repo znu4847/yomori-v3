@@ -68,9 +68,10 @@ export function useFixList() {
 
 // 고치거나 닫으면 단어와 한자의 상세, 바둑판의 점, 후보의 목록이 모두 달라진다.
 // 단어가 합쳐지면 카테고리 상세와 메모 상세에 든 단어도 달라지므로 함께 다시 받는다.
+// 넣기의 결과 요약(관리 > 노트 넣기의 "imports")도 합치기로 예문과 관련어의 수가 바뀔 수 있어 다시 받는다.
 function useRefresh() {
   const client = useQueryClient();
-  return () => Promise.all(["fixes", "kanji", "words", "categories", "memos"].map(
+  return () => Promise.all(["fixes", "kanji", "words", "categories", "memos", "imports"].map(
     (key) => client.invalidateQueries({ queryKey: [key] })));
 }
 

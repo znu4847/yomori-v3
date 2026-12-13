@@ -12,6 +12,7 @@ import { TokenBreakdown } from "../../../parts/TokenBreakdown";
 import { modeText } from "../importList";
 import { noteName } from "../tabs";
 import { CallDialog } from "./CallDialog";
+import { ConfirmSection } from "./ConfirmSection";
 import { FlowPanel, PhoneFlow } from "./Flow";
 import type { FlowMemory } from "./Flow";
 import { FlowTable } from "./FlowTable";
@@ -344,6 +345,8 @@ function WorkflowBody({ runId }: { runId: number }) {
       <TokenLine workflow={run} />
     </div>
     {finished && !showTable && <Summary result={run.result} />}
+    {/* 확정할 것은 끝남과 멈춤(오류)에서만. 취소된 넣기에는 만든 것이 없다 */}
+    {(run.status === "done" || run.status === "error") && !showTable && <ConfirmSection runId={runId} />}
     {tasks.isError && !tasks.data && <QueryError error={tasks.error} retry={() => void tasks.refetch()} />}
     {layout === "phone"
       ? <>

@@ -106,6 +106,9 @@ describe("작업 고르기", () => {
     expect($(".wf-flow-calls")?.textContent).toBe("도구 호출 4회");
     expect($(".wf-flow .wf-badge")?.textContent).toBe("실시간");
     expect($(".wf-thinking")?.textContent).toContain("지금 생각하는 중");
+    // 도는 동안에는 확정할 것을 보이지도 묻지도 않는다
+    expect($(".wf-confirm")).toBeNull();
+    expect(server.requests.some((path) => path.includes("/to-confirm"))).toBe(false);
   });
 
   it("사람이 고른 작업은 새 기록이나 상태 변화가 와도 바뀌지 않는다", async () => {
@@ -440,6 +443,9 @@ describe("완료 로그", () => {
     expect($(".wf-ev-final")?.textContent).toContain("마지막 답");
     expect($(".wf-thinking")).toBeNull();
     expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
+    // 끝난 넣기에는 결과 요약 아래에 확정할 것이 있다(도는 동안에는 없다: "진행 중" 시험들)
+    expect($(".wf-summary + .wf-confirm h3")?.textContent).toBe("확정할 것");
+    expect(server.requests.some((path) => path.includes(`/imports/${FAKE_RUN}/to-confirm`))).toBe(true);
     expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드카드 에이전트gpt-5.6-luna19분 전 시작19분38만 토큰");
     // 방식은 서버의 이름표로 적고, 한 줄 설명은 머리 아래와 마우스를 올린 때에 있다
     expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다");

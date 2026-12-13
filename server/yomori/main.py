@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException
 
 from yomori.api.agent import router as agent_router
 from yomori.api.browse import router as browse_router
+from yomori.api.confirm import router as confirm_router
 from yomori.api.experiment import router as experiment_router
 from yomori.api.fixes import router as fixes_router
 from yomori.api.imports import router as imports_router
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None, *, run_queue: bool = True) -> F
     app.include_router(agent_router)
     app.include_router(browse_router)
     app.include_router(fixes_router)
+    app.include_router(confirm_router)
     app.include_router(tools_router)
     app.include_router(trace_router)
     app.include_router(usage_router)

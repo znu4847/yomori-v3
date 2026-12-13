@@ -1,0 +1,145 @@
+/* 워크플로 탭의 "확정할 것"(결과 요약 아래). 고칠 후보의 줄은 확인 목록의 것(review.css)을 쓴다 */
+.wf-confirm {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-panel);
+  background: #fff;
+}
+
+.wf-confirm h3 {
+  color: var(--admin-ink);
+  font-size: 15px;
+}
+
+.wf-confirm-group {
+  display: grid;
+  gap: 8px;
+}
+
+.wf-confirm-group h4 {
+  color: var(--admin-ink);
+  font-size: 14px;
+  font-weight: var(--admin-weight-medium);
+}
+
+.wf-confirm-count {
+  margin-left: 4px;
+  color: var(--admin-status-running-fg);
+}
+
+/* 예문은 60개도 된다. 묶음마다 높이를 묶고 그 안에서 굴린다 */
+.wf-confirm-group {
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wf-confirm-fixes,
+.wf-confirm-rows {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-confirm-fix .fix-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-confirm-target {
+  margin: 4px 0 2px;
+  color: var(--admin-secondary);
+  font-size: 13px;
+}
+
+.wf-confirm-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--admin-radius-control);
+  background: var(--admin-surface-muted);
+}
+
+.wf-confirm-row.confirmed {
+  opacity: 0.55;
+}
+
+.wf-confirm-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wf-confirm-text p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wf-confirm-head,
+.wf-confirm-sentence {
+  color: var(--admin-ink);
+}
+
+.wf-confirm-kind,
+.wf-confirm-reading,
+.wf-confirm-note {
+  color: var(--admin-secondary);
+  font-size: 13px;
+}
+
+.wf-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.wf-confirm-button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  background: #fff;
+  color: var(--admin-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wf-confirm-button.danger {
+  border-color: var(--admin-status-error-fg);
+  color: var(--admin-status-error-fg);
+}
+
+.wf-confirm-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wf-confirm-done {
+  flex-shrink: 0;
+  color: var(--admin-status-done-fg);
+  font-size: 13px;
+}
+
+.wf-confirm-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--admin-status-error-fg);
+  font-size: 13px;
+  text-align: right;
+}
+
+.wf-confirm-empty {
+  margin: 0;
+  color: var(--admin-inactive);
+  font-size: 13px;
+}
