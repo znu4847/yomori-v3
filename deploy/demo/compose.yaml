@@ -1,0 +1,39 @@
+# 공개 데모: Tailscale 노드 yomori-demo가 Funnel로 443을 내보내고, yomori는 그 컨테이너의 네트워크를 함께 써서
+# 그 안의 127.0.0.1:8710에만 연다. 호스트에는 포트를 열지 않는다. 띄우는 법은 README.md
+name: yomori-demo
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: yomori-demo
+    # TS_AUTHKEY=... 한 줄. 저장소 밖에 두고 사람이 만든다. 없으면 `docker compose up`이 통째로 멈춘다(정상).
+    # `docker compose build`는 이 파일 없이도 된다
+    env_file:
+      - ${HOME}/.config/yomori/demo-ts.env
+    environment:
+      TS_HOSTNAME: yomori-demo
+      TS_STATE_DIR: /var/lib/tailscale
+      # userspace 모드: /dev/net/tun과 NET_ADMIN 없이 돈다. Funnel과 serve의 127.0.0.1 프록시는 tailscaled가 하므로 된다
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_AUTH_ONCE: "true"
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./serve.json:/config/serve.json:ro
+    restart: unless-stopped
+
+  yomori:
+    build:
+      context: ../..
+      dockerfile: deploy/demo/Dockerfile
+    image: yomori-demo:latest
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    volumes:
+      # 데모 데이터(git 밖): yomori.sqlite3, jmdict.sqlite3, notes/. 읽기만 한다
+      - ${YOMORI_DEMO_DATA:-${HOME}/dev/yomori-v3-data/demo}:/data:ro
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:

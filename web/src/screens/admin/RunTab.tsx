@@ -5,6 +5,7 @@ import { ApiError } from "../../api/fetch";
 import { cancelImport, importListKey, useWorkflow, workflowKey } from "../../api/admin";
 import type { Workflow } from "../../api/admin";
 import { QueryError } from "../../parts/Feedback";
+import { useReadOnly } from "../../state/readOnly";
 import { WorkflowTab } from "./workflow/WorkflowTab";
 
 export function cancelMessage(error: unknown): string {
@@ -19,6 +20,7 @@ export function WaitingView({ position, canceled, pending, error, onCancel }: {
   error: string | null;
   onCancel: () => void;
 }) {
+  const readOnly = useReadOnly();
   if (canceled) {
     return <div className="admin-waiting">
       <p className="admin-waiting-title tone-canceled"><span className="admin-dot" aria-hidden="true" />취소</p>
@@ -29,8 +31,8 @@ export function WaitingView({ position, canceled, pending, error, onCancel }: {
     <p className="admin-waiting-title tone-waiting"><span className="admin-dot" aria-hidden="true" />
       {position ? `대기 ${position}번째` : "대기"}</p>
     <p className="admin-waiting-note">앞의 워크플로가 끝나면 시작한다.</p>
-    <button type="button" className="admin-button" disabled={pending} onClick={onCancel}>
-      {pending ? "취소하는 중" : "취소"}</button>
+    {!readOnly && <button type="button" className="admin-button" disabled={pending} onClick={onCancel}>
+      {pending ? "취소하는 중" : "취소"}</button>}
     {error && <p className="admin-error-text" role="alert">{error}</p>}
   </div>;
 }

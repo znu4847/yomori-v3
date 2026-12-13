@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { ApiError } from "../api/fetch";
 import { fixRows, fixTarget, useApplyFix, useConfirmFix } from "../api/fixes";
 import type { Fix, FixRow } from "../api/fixes";
+import { useReadOnly } from "../state/readOnly";
 import { JapaneseText } from "./JapaneseText";
 import "../styles/review.css";
 
@@ -31,6 +32,7 @@ export function FixLine({ row, onOpen, selected = false }: {
   selected?: boolean;
 }) {
   const { fix, reasons, suggestion } = row;
+  const readOnly = useReadOnly();
   const apply = useApplyFix();
   const confirm = useConfirmFix();
   const [value, setValue] = useState(suggestion);
@@ -53,7 +55,13 @@ export function FixLine({ row, onOpen, selected = false }: {
     <form className="fix-body" onSubmit={submit}>
       <div className="fix-values">
         <span className="fix-field">{fix.field}</span>
-        {fix.fixable
+        {fix.fixable && readOnly
+          // 공개 데모: 고칠 값을 적는 칸 대신 제안을 글로 보인다
+          ? <span className="fix-current" lang={japanese ? "ja" : undefined}>
+              {fix.current || <span className="muted">없음</span>}
+              <span className="fix-arrow" aria-hidden="true"> → </span>{suggestion || <span className="muted">없음</span>}
+            </span>
+          : fix.fixable
           ? <>
               <span className="fix-current" lang={japanese ? "ja" : undefined}>
                 {fix.current || <span className="muted">없음</span>}
@@ -72,12 +80,12 @@ export function FixLine({ row, onOpen, selected = false }: {
         {reasons.map((reason) => <li key={reason}><JapaneseText text={reason} /></li>)}
       </ul>
       {error && <p className="fix-error" role="alert">{messageOf(error)}</p>}
-      <div className="fix-actions">
+      {!readOnly && <div className="fix-actions">
         {fix.fixable && <button type="submit" className="review-confirm" aria-label={`${label}의 ${fix.field} 고침`}
           disabled={busy || !cleaned || cleaned === (fix.current ?? "")}><span>고침</span></button>}
         <button type="button" className="review-confirm" aria-label={`${label}의 ${fix.field} 맞음`} disabled={busy}
           onClick={() => { apply.reset(); confirm.mutate(fix.id); }}><span>맞음</span></button>
-      </div>
+      </div>}
     </form>
   </li>;
 }

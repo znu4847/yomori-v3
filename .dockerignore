@@ -1,0 +1,21 @@
+# deploy/demo/Dockerfile의 빌드 맥락(저장소 루트)에서 뺀다. 데이터, 비밀값, 빌드 산물은 이미지에 넣지 않는다
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db
+**/.env
+**/.env.*
+.git
+.claude
+data
+Study
+samples
+spikes
+docs
+tools
+server/tests

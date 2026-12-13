@@ -78,6 +78,9 @@ export class SphereEngine {
   private graphClock = 0;
   private disposers: (() => void)[] = [];
   private destroyed = false;
+  // 화면에서 그림판의 왼쪽 위. 보통 0이고, 공개 데모의 알림 줄이 있으면 그 높이만큼 내려온다
+  private left = 0;
+  private top = 0;
 
   constructor(
     private root: HTMLElement,
@@ -263,8 +266,12 @@ export class SphereEngine {
 
   private resize = () => {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.w = window.innerWidth;
-    this.h = window.innerHeight;
+    // 그림판의 크기다. 보통 창과 같고, 공개 데모에서는 알림 줄 아래를 채운다. 아직 놓이지 않았으면 창의 크기다
+    const box = this.cv.getBoundingClientRect();
+    this.left = box.left;
+    this.top = box.top;
+    this.w = box.width || window.innerWidth;
+    this.h = box.height || window.innerHeight;
     for (const canvas of [this.cv, this.glCanvas]) {
       canvas.width = Math.round(this.w * this.dpr);
       canvas.height = Math.round(this.h * this.dpr);
@@ -281,6 +288,12 @@ export class SphereEngine {
       this.disposers.push(() => target.removeEventListener(type, handler as EventListener, options));
     };
     on(window, "resize", this.resize);
+    // 창은 그대로인데 그림판이 줄 때(공개 데모의 알림 줄이 나중에 붙을 때)
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(() => this.resize());
+      observer.observe(this.cv);
+      this.disposers.push(() => observer.disconnect());
+    }
     on(this.cv, "pointerdown", this.pointerDown);
     on(this.cv, "pointermove", this.pointerMove);
     on(this.cv, "pointerup", this.pointerUp);
@@ -369,7 +382,7 @@ export class SphereEngine {
   private pointerUp = (e: PointerEvent) => {
     if (!this.pts.has(e.pointerId)) return;
     this.pts.delete(e.pointerId);
-    if (this.down && this.pts.size === 0 && performance.now() - this.down.t < 400) this.tap(e.clientX, e.clientY);
+    if (this.down && this.pts.size === 0 && performance.now() - this.down.t < 400) this.tap(e.clientX - this.left, e.clientY - this.top);
     if (this.pts.size === 0) {
       // 손을 뗀 빠르기로 관성을 준다
       const move = this.lastMove;

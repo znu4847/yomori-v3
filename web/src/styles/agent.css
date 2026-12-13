@@ -418,3 +418,10 @@
   color: var(--blue);
   font-size: var(--font-13);
 }
+
+/* 공개 데모: 판정 단추 대신 이미 한 판정 */
+.agent-verdict-read {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-14);
+}

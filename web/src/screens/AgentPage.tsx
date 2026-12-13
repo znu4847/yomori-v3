@@ -6,6 +6,7 @@ import { ApiError } from "../api/fetch";
 import { useExperimentRuns, useJudge, useRunSample, useUploadImport } from "../api/experiment";
 import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
 import { QueryError } from "../parts/Feedback";
+import { useReadOnly } from "../state/readOnly";
 import { viewUrl } from "../state/view";
 import {
   blockedBy, chosenRun, COLUMNS, compareCells, fileProblem, judgedCount, knownModels, MODE_NOTES, MODEL_NAMES,
@@ -20,8 +21,9 @@ function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : "하지 못했다";
 }
 
+// importer가 null이면(공개 데모) 가져오기 칸을 두지 않는다
 export function AgentLayout({ importer, compare, judge, back = "/" }: {
-  importer: ReactNode;
+  importer: ReactNode | null;
   compare: ReactNode;
   judge: ReactNode;
   back?: string;
@@ -32,7 +34,7 @@ export function AgentLayout({ importer, compare, judge, back = "/" }: {
       <span className="agent-name">에이전트 비교</span>
     </header>
     <main className="agent-body">
-      <section className="agent-section"><h2>가져오기</h2>{importer}</section>
+      {importer !== null && <section className="agent-section"><h2>가져오기</h2>{importer}</section>}
       <section className="agent-section"><h2>비교</h2>{compare}</section>
       <section className="agent-section"><h2>판정</h2>{judge}</section>
     </main>
@@ -117,7 +119,10 @@ function VerdictButtons({ target, id, verdict, pending, onJudge }: {
   pending: Pending;
   onJudge: (target: Target, id: number, verdict: Verdict) => void;
 }) {
+  const readOnly = useReadOnly();
   const busy = pending?.target === target && pending.id === id;
+  // 공개 데모: 판정은 하지 않고 이미 한 판정만 보인다
+  if (readOnly) return <p className="agent-verdict-read">{verdict ?? "판정 안 함"}</p>;
   return <div className="agent-verdicts">
     {VERDICTS.map((option) => <button key={option} type="button" disabled={busy} aria-pressed={verdict === option}
       className={"agent-verdict" + (verdict === option ? VERDICT_CLASS[option] : "")}
@@ -227,6 +232,7 @@ function JudgeSection({ runs }: { runs: ExperimentRun[] }) {
 export function AgentPage() {
   const runs = useExperimentRuns();
   const back = useRef(viewUrl(window.location.href, "sphere"));
+  const readOnly = useReadOnly();
 
   useEffect(() => {
     document.title = "에이전트 · yomori";
@@ -236,7 +242,7 @@ export function AgentPage() {
   const failed = runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null;
   const loading = !runs.data && !runs.error ? <p className="agent-empty" role="status">불러오는 중</p> : null;
   return <AgentLayout back={back.current}
-    importer={<ImportSection runs={list} />}
+    importer={readOnly ? null : <ImportSection runs={list} />}
     compare={failed ?? loading ?? <CompareTable runs={list} />}
     judge={failed ?? loading ?? <JudgeSection runs={list} />} />;
 }

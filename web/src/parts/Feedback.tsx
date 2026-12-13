@@ -1,4 +1,5 @@
 import { ApiError } from "../api/fetch";
+import { useReadOnly } from "../state/readOnly";
 import { JapaneseText } from "./JapaneseText";
 
 function messageOf(error: Error) {
@@ -25,13 +26,14 @@ export function ReviewBanner({ note, pending, error, confirm }: {
   error: Error | null;
   confirm: () => void;
 }) {
+  const readOnly = useReadOnly();
   return <div className="review-area">
     <div className="review-banner">
       <span className="review-dot" aria-hidden="true" />
       <span className="review-note">확인 필요{note && <> · <JapaneseText text={note} /></>}</span>
-      <button type="button" className="review-confirm" disabled={pending} onClick={confirm}>
+      {!readOnly && <button type="button" className="review-confirm" disabled={pending} onClick={confirm}>
         <span>맞음</span>
-      </button>
+      </button>}
     </div>
     {error && <p className="review-error" role="alert">{messageOf(error)}</p>}
   </div>;

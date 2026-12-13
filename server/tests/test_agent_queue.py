@@ -220,7 +220,7 @@ def test_token_limit_pauses_until_nine(session, client, clock, monkeypatch):
     session.commit()
     assert client.get("/api/status").json() == {
         "tokens_today": 0, "token_limit": 2000, "token_pause_at": 1000, "resets_at": "09:00",
-        "queue_length": 2, "paused": False,
+        "queue_length": 2, "paused": False, "read_only": False,
     }
     claim(client)
     client.post(f"/api/agent/tasks/{first.id}/fail", json={"reason": "모양", "tokens": 999, "retry": False})

@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { SphereFrame } from "./frame/SphereFrame";
 import { AppProvider } from "./state/app";
+import { ReadOnlyProvider } from "./state/readOnly";
 import { viewOf } from "./state/view";
 import "./styles/tokens.css";
 import "./styles/frame.css";
@@ -32,7 +33,9 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
     <AppProvider>
-      <Root />
+      <ReadOnlyProvider>
+        <Root />
+      </ReadOnlyProvider>
     </AppProvider>
   </QueryClientProvider>,
 );

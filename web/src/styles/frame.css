@@ -454,3 +454,37 @@ button:focus-visible, a:focus-visible {
     border-top: var(--stroke) solid var(--line);
   }
 }
+
+/* 공개 데모의 알림 줄. 틀(app-body)은 늘 화면을 채우고, 읽기 전용이면 알림 줄 아래를 채운다.
+   화면들은 position: fixed로 화면 전체를 쓰므로 app-body를 그 기준으로 삼는다(transform) */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.app-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.app-shell.read-only {
+  /* 알림 줄의 높이(4 + 20 + 4). 창의 높이(100dvh)로 자리를 재는 곳이 뺀다 */
+  --read-only-bar: 28px;
+}
+
+.app-shell.read-only .app-body {
+  transform: translate(0);
+  overflow: hidden;
+}
+
+.read-only-notice {
+  flex: none;
+  padding: var(--s4, 4px) var(--s12, 12px);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--font-14);
+  line-height: 20px;
+  text-align: center;
+}

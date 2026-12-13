@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -72,7 +72,7 @@ def task_fail(id: int, session: Annotated[Session, Depends(get_session)], body: 
 
 
 @router.get("/status")
-def status(session: Annotated[Session, Depends(get_session)]) -> dict[str, Any]:
+def status(request: Request, session: Annotated[Session, Depends(get_session)]) -> dict[str, Any]:
     settings = get_settings()
     now = utc_now()
     return {
@@ -82,4 +82,6 @@ def status(session: Annotated[Session, Depends(get_session)]) -> dict[str, Any]:
         "resets_at": RESET_AT.strftime("%H:%M"),
         "queue_length": queue.queue_length(session),
         "paused": queue.paused(session, settings, now),
+        # 공개 데모. 화면은 이것을 보고 쓰기 조작을 숨긴다
+        "read_only": getattr(request.app.state, "read_only", False),
     }

@@ -7,6 +7,7 @@ import type { ImportItem, NoteFormat } from "../../api/admin";
 import { ApiError } from "../../api/fetch";
 import { QueryError } from "../../parts/Feedback";
 import { useNarrow } from "../../state/narrow";
+import { useReadOnly } from "../../state/readOnly";
 import {
   cellText, COLUMN_NAMES, NARROW_COLUMNS, newestFirst, statusText, statusTone, WIDE_COLUMNS,
 } from "./importList";
@@ -221,6 +222,7 @@ export function ImportTab({ form, dispatch, onOpen }: {
   const narrow = useNarrow();
   const now = useNow();
   const sender = useNoteSender(form, dispatch, onOpen);
+  const readOnly = useReadOnly();
 
   // 파일을 고르면 확장자, 크기, UTF-8을 본다
   useEffect(() => {
@@ -239,7 +241,8 @@ export function ImportTab({ form, dispatch, onOpen }: {
     : <ImportTable items={items} narrow={narrow} now={now} onOpen={onOpen} />;
 
   return <div className="admin-import">
-    {form.open ? <>
+    {readOnly ? <div className="admin-heading"><h1>넣기 목록 {count}</h1></div>
+    : form.open ? <>
       <div className="admin-heading">
         <h1>새로 넣기</h1>
         <button type="button" className="admin-button" onClick={() => dispatch({ type: "toggle", open: false })}>접기</button>

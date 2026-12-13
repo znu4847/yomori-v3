@@ -18,7 +18,7 @@ from yomori.api.lab import router as lab_router
 from yomori.api.notes import router as notes_router
 from yomori.api.tools import router as tools_router
 from yomori.api.trace import router as trace_router
-from yomori.config import Settings
+from yomori.config import Settings, read_only_env
 from yomori.db import make_engine, make_session_factory
 from yomori.import_queue import QueueRunner
 
@@ -57,8 +57,19 @@ async def invalid_request(request: Request, error: RequestValidationError) -> JS
     return JSONResponse(status_code=400, content={"code": "invalid", "message": message})
 
 
+READ_METHODS = {"GET", "HEAD"}
+READ_ONLY = {"code": "read_only", "message": "공개 데모는 읽기만 할 수 있어요"}
+
+
 def create_app(settings: Settings | None = None, *, run_queue: bool = True) -> FastAPI:
-    """`run_queue`: v3 노트 넣기의 줄을 돌리는 스레드를 띄운다. 시험은 끄고 줄을 손으로 돌린다."""
+    """`run_queue`: v3 노트 넣기의 줄을 돌리는 스레드를 띄운다. 시험은 끄고 줄을 손으로 돌린다.
+
+    읽기 전용(`YOMORI_READ_ONLY=1`, 공개 데모)이면 /api 아래의 쓰기 요청을 모두 막고(작업꾼과 MCP 도구의 주소 포함),
+    줄도 돌리지 않는다. 줄은 뜰 때 멈춘 넣기를 오류로 적고 기다리는 넣기를 시작하므로 데이터베이스에 쓴다.
+    """
+    # get_settings()는 데이터 폴더를 만들므로 여기서는 부르지 않는다(모듈을 불러오기만 해도 app을 만든다)
+    read_only = settings.read_only if settings is not None else read_only_env()
+    run_queue = run_queue and not read_only
     sessions = make_session_factory()
 
     @asynccontextmanager
@@ -80,6 +91,14 @@ def create_app(settings: Settings | None = None, *, run_queue: bool = True) -> F
         title="yomori", lifespan=lifespan, openapi_url=None,
     )
     app.state.sessions = sessions
+    # GET /api/status가 이 값을 그대로 알린다(막는 것과 알리는 것이 어긋나지 않게)
+    app.state.read_only = read_only
+    if read_only:
+        @app.middleware("http")
+        async def refuse_writes(request: Request, call_next):
+            if request.method not in READ_METHODS and under_api(request):
+                return JSONResponse(status_code=403, content=READ_ONLY)
+            return await call_next(request)
     # 올리기(POST /api/imports/upload)를 넣기의 주소보다 먼저 둔다
     app.include_router(experiment_router)
     app.include_router(lab_router)

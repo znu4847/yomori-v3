@@ -22,6 +22,9 @@ class Settings:
     # v3 노트 넣기: 화면에서 넣는 노트(파일, 붙여넣은 글) 하나의 상한(UTF-8 바이트). 넘으면 판별기에 보내기 전에 거절한다.
     # 실제 노트는 큰 것이 14KB쯤이고 노트 폴더 전체가 200KB쯤이다. 그 둘을 넉넉히 넘는 256KB다
     note_max_bytes: int = 256 * 1024
+    # 공개 데모(명세 "v3 개요"의 "공개 데모"): 켜면 /api 아래의 GET·HEAD 아닌 요청을 403 `read_only`로 막고,
+    # 노트 넣기의 줄도 돌리지 않는다. 기본은 꺼짐이다
+    read_only: bool = False
 
     @property
     def database_path(self) -> Path:
@@ -61,6 +64,11 @@ def positive(text: str, name: str, default: int) -> int:
     return value
 
 
+def read_only_env() -> bool:
+    """`YOMORI_READ_ONLY`. "1"일 때만 켠다."""
+    return os.environ.get("YOMORI_READ_ONLY", "") == "1"
+
+
 def get_settings() -> Settings:
     data_dir = Path(os.environ.get("YOMORI_DATA_DIR", DEFAULT_DATA_DIR)).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -74,4 +82,5 @@ def get_settings() -> Settings:
         provisional_readings=os.environ.get("YOMORI_PROVISIONAL_READINGS", "1") != "0",
         format_threshold=threshold_value(os.environ.get("YOMORI_FORMAT_THRESHOLD", "")),
         note_max_bytes=positive(os.environ.get("YOMORI_NOTE_MAX_BYTES", ""), "YOMORI_NOTE_MAX_BYTES", 256 * 1024),
+        read_only=read_only_env(),
     )
