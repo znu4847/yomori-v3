@@ -51,7 +51,7 @@ export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   model: string | null;
   probabilities: Probabilities | null;
   format_decided_by?: FormatDecidedBy | null;
-  // 서버의 선(YOMORI_FORMAT_THRESHOLD). 없으면 늘 사람에게 묻는다
+  // 형식을 정할 때의 선(YOMORI_FORMAT_THRESHOLD). 선이 없었거나 이 기록을 두기 전의 넣기는 null
   format_threshold?: number | null;
   excluded?: Excluded | null;
   // 후속 작업 없이 끝낸 까닭(모든 항목이 표기에 한자가 없을 때)

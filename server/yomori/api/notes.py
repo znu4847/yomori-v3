@@ -63,7 +63,7 @@ def enqueue(
         raise Refused(422, "no_items", f"{note_format.LABELS[format]}로 읽은 항목이 없다. 형식이 맞는지 본다")
     run = import_queue.register(
         session, text=text, note=note, source=source, format=format, mode=mode, words=reading.words,
-        probabilities=probabilities, decided_by=decided_by,
+        probabilities=probabilities, decided_by=decided_by, threshold=get_settings().format_threshold,
     )
     runner = getattr(request.app.state, "import_queue", None)
     if runner is not None:

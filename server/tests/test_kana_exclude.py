@@ -127,6 +127,25 @@ def test_all_excluded_note_is_made_and_ends_at_once_without_blocking_the_line(
     assert import_queue.start_next(session).id == second
 
 
+def test_all_excluded_keeps_format_errors_apart(session, client, judged, notes, decided):
+    judged.answer = probs(vocab=0.99)
+    run_id = client.post("/api/imports/note", data={"text": KANA_ONLY + "한 줄뿐\n"}).json()["id"]
+    run = import_queue.start_next(session)
+    assert run.id == run_id and run.report["ended"] == import_queue.ALL_EXCLUDED
+    assert [row["text"] for row in run.report["unreadable"]] == ["한 줄뿐"]
+    assert [row["surface"] for row in run.report["excluded"]] == ["とっくに", "うっかり"]
+
+
+def test_threshold_is_the_one_used_when_deciding(session, client, judged, notes, monkeypatch):
+    monkeypatch.setenv("YOMORI_FORMAT_THRESHOLD", "0.8")
+    judged.answer = probs(vocab=0.85)
+    run_id = put_file(client, "다섯.md", FIVE).json()["id"]
+    # 뒤에 선을 바꿔도 그때의 선을 보인다
+    monkeypatch.setenv("YOMORI_FORMAT_THRESHOLD", "0.9")
+    body = client.get(f"/api/imports/{run_id}/workflow").json()
+    assert body["format_decided_by"] == "auto" and body["format_threshold"] == 0.8
+
+
 def test_a_kanji_card_never_ends_as_all_excluded(session, client, judged, notes, decided):
     judged.answer = probs(kanji_card=0.99)
     card = "## 明 밝을 명\n0001\n### 훈독\nあかり あかり 불빛\n### 음\nめい\n"

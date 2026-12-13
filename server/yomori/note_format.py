@@ -7,13 +7,13 @@
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from yomori.importer.parse import (
-    CARD, EXPRESSIONS, UPLOADS, VOCABULARY, Excluded, Notes, exclude_kana_words, read_card_file, read_expressions,
+    CARD, EXPRESSIONS, UPLOADS, VOCABULARY, Excluded, Fixed, Notes, Unreadable, exclude_kana_words, read_card_file, read_expressions,
     read_vocabulary,
 )
 
@@ -156,6 +156,9 @@ class Reading:
     # 표기에 한자가 없어 뺀 단어와 표현
     excluded: list[Excluded]
     cards: int = 0
+    # 읽지 못한 부분(형식 오류)과 저절로 고친 것. 넣기의 실행 기록과 같은 모양이다
+    rejected: list[Unreadable] = field(default_factory=list)
+    fixed: list[Fixed] = field(default_factory=list)
 
     @property
     def kept(self) -> int:
@@ -185,5 +188,8 @@ def read_as(format: str, name: str, text: str) -> Reading:
         notes.expressions.append(read_expressions(file, text, notes))
         words = items = len(notes.expressions[0].words)
     excluded = exclude_kana_words(notes)
-    return Reading(items, words, len(notes.unreadable), excluded, cards=len(notes.cards))
+    return Reading(
+        items, words, len(notes.unreadable), excluded, cards=len(notes.cards),
+        rejected=notes.unreadable, fixed=notes.fixed,
+    )
 

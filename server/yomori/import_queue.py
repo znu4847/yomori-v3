@@ -93,12 +93,13 @@ def save_draft(text: str, note: str, source: str, mode: str, probabilities: dict
 
 def register(
     session: Session, *, text: str, note: str, source: str, format: str, mode: str, words: int,
-    probabilities: dict[str, float] | None, decided_by: str | None = None,
+    probabilities: dict[str, float] | None, decided_by: str | None = None, threshold: float | None = None,
 ) -> Run:
     run = Run(
         mode=mode, source=source, note=note, format=format, note_text=text, note_words=words,
         # 시작한 때는 비워 둔다. None을 주면 열의 기본값(지금)이 들어가므로 SQL의 NULL로 준다
-        probabilities=probabilities, format_decided_by=decided_by, queue="queued", queued_at=utc_now(),
+        probabilities=probabilities, format_decided_by=decided_by, format_threshold=threshold,
+        queue="queued", queued_at=utc_now(),
         started_at=null(),
     )
     session.add(run)
@@ -250,7 +251,8 @@ def end_all_excluded(session: Session, run: Run) -> bool:
     reading = read_as(run.format, note_file(run).rsplit("/", 1)[1], run.note_text)
     if not reading.all_excluded:
         return False
-    report = ImportReport(excluded=reading.excluded)
+    # 형식 오류와 저절로 고친 것도 넣기처럼 남긴다. 뺀 항목과는 따로다
+    report = ImportReport(unreadable=reading.rejected, fixed=reading.fixed, excluded=reading.excluded)
     run.report = {**asdict(report), "ended": ALL_EXCLUDED}
     run.finished_at = utc_now()
     session.commit()
@@ -481,7 +483,7 @@ def workflow(session: Session, run: Run) -> dict[str, Any]:
     report = run.report or {}
     return {
         **head, "model": model_of(session, run), "probabilities": run.probabilities,
-        "format_decided_by": run.format_decided_by, "format_threshold": get_settings().format_threshold,
+        "format_decided_by": run.format_decided_by, "format_threshold": run.format_threshold,
         "excluded": excluded(run), "ended": report.get("ended") if not report.get("error") else None,
         "steps": rows, "result": result(session, run) if state == "done" else None,
     }
