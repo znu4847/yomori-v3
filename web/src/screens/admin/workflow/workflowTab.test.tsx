@@ -1,0 +1,361 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FAKE_RUN, FakeServer, SNOW_FINAL, SNOW_TASK } from "./fake";
+import type { FakeScene } from "./fake";
+import { forgetWorkflowMemory, WorkflowTab } from "./WorkflowTab";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// jsdom은 배치를 하지 않는다. 스크롤하는 칸의 높이를 정해 두고 scrollTop을 적어 둔다.
+const scrollState = new WeakMap<Element, number>();
+Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 1000 });
+Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 400 });
+Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+  configurable: true,
+  get(this: Element) { return scrollState.get(this) ?? 0; },
+  set(this: Element, value: number) { scrollState.set(this, Math.max(0, Math.min(600, value))); },
+});
+
+let server: FakeServer;
+let root: Root | null = null;
+let host: HTMLDivElement;
+let client: QueryClient;
+
+function media(layout: "desktop" | "tablet" | "phone") {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width") ? layout === "phone" : layout === "desktop",
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+async function tick(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+async function settle() {
+  for (let i = 0; i < 20; i += 1) await tick(1);
+}
+
+async function mount(scene: FakeScene | FakeServer = "running", fresh = true) {
+  server = typeof scene === "string" ? new FakeServer(scene) : scene;
+  vi.stubGlobal("fetch", server.fetch);
+  if (fresh) client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(<QueryClientProvider client={client}><WorkflowTab runId={FAKE_RUN} /></QueryClientProvider>));
+  await settle();
+}
+
+async function unmount() {
+  if (root) await act(async () => root!.unmount());
+  root = null;
+  host?.remove();
+}
+
+const $ = <T extends Element = HTMLElement>(selector: string) => host.querySelector<T & HTMLElement>(selector);
+const $$ = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)];
+const selected = () => $(".wf-task.is-selected, .wf-strip-card.is-selected")?.dataset.task;
+const flowSeqs = () => $$(".wf-flow .wf-ev").map((row) => Number(row.dataset.seq));
+const afters = () => server.requests.filter((path) => path.includes(`/tasks/${SNOW_TASK}/events`))
+  .map((path) => Number(new URL(path, "http://x").searchParams.get("after")));
+
+async function click(element: Element | null) {
+  expect(element).not.toBeNull();
+  await act(async () => (element as HTMLElement).click());
+  await settle();
+}
+
+function button(text: string | RegExp) {
+  return $$("button").find((element) => (typeof text === "string" ? element.textContent === text : text.test(element.textContent ?? ""))) ?? null;
+}
+
+async function poll() {
+  await tick(3100);
+  await settle();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  forgetWorkflowMemory();
+  vi.unstubAllGlobals();
+  media("desktop");
+});
+
+afterEach(async () => {
+  await unmount();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("작업 고르기", () => {
+  it("처음에는 도는 작업을 고르고 그 기록을 보인다", async () => {
+    await mount();
+    expect(selected()).toBe(String(SNOW_TASK));
+    expect($(".wf-count")?.textContent).toBe("3/7");
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect($(".wf-flow-calls")?.textContent).toBe("도구 호출 4회");
+    expect($(".wf-flow .wf-badge")?.textContent).toBe("실시간");
+    expect($(".wf-thinking")?.textContent).toContain("지금 생각하는 중");
+  });
+
+  it("사람이 고른 작업은 새 기록이나 상태 변화가 와도 바뀌지 않는다", async () => {
+    await mount();
+    await click($('[data-task="32"]'));
+    expect(selected()).toBe("32");
+    server.push(SNOW_TASK, { type: "result", at: null, tokens: null, call_id: "c4", text: "예문을 넣었다" });
+    server.setTask(SNOW_TASK, "done");
+    server.setTask(36, "running");
+    await poll();
+    expect(selected()).toBe("32");
+    expect($(".wf-flow-head .wf-kanji")?.textContent).toBe("冷");
+  });
+
+  it("고르지 않았으면 다음에 도는 작업으로 따라간다", async () => {
+    await mount();
+    server.setTask(SNOW_TASK, "done");
+    server.setTask(36, "running");
+    await poll();
+    expect(selected()).toBe("36");
+  });
+});
+
+describe("기록 이어 받기", () => {
+  it("after로 새 것만 받아 한 건씩 붙이고, 끊겨도 빠짐·겹침 없이 같은 자리부터 다시 묻는다", async () => {
+    await mount();
+    expect(afters()).toEqual([0]);
+    server.push(SNOW_TASK, { type: "result", at: null, tokens: null, call_id: "c4", text: "예문을 넣었다" });
+    await tick(2100);
+    await settle();
+    expect(afters()).toEqual([0, 9]);
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    // 끊김: 쥔 기록을 그대로 두고 다음 간격에 같은 자리(10)부터 다시 묻는다
+    server.eventFailures = 1;
+    server.push(SNOW_TASK, { type: "speech", at: null, tokens: null, text: "다음 단어를 본다." });
+    await tick(2100);
+    await settle();
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    await tick(2100);
+    await settle();
+    expect(afters().slice(-2)).toEqual([10, 10]);
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it("탭을 바꿔 내려갔다 다시 와도 고른 작업과 확대가 남는다", async () => {
+    await mount();
+    await click($('[data-task="33"]'));
+    await click(button("흐름 확대"));
+    await unmount();
+    await mount(server, false);
+    expect($(".wf-table")).not.toBeNull();
+    expect($(".wf-table-head .wf-kanji")?.textContent).toBe("蔵");
+  });
+
+  it("새로고침하면 처음부터 다시 받아 같은 기록을 한 번씩만 보인다", async () => {
+    await mount();
+    await unmount();
+    forgetWorkflowMemory();
+    const reloaded = server;
+    reloaded.requests = [];
+    await mount(reloaded, true);
+    expect(afters()).toEqual([0]);
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it("거절 하나로 작업을 실패로 보이지 않고 거절 뒤의 다음 호출까지 잇는다", async () => {
+    await mount();
+    const types = $$(".wf-flow .wf-ev").map((row) => row.className.replace("wf-ev wf-ev-", ""));
+    expect(types.slice(-3)).toEqual(["call", "refused", "call"]);
+    expect($(".wf-ev-refused")?.textContent).toContain("읽기가 맞지 않는다");
+    expect($('[data-task="35"] .wf-badge')?.textContent).toBe("도는 중");
+    expect($(".wf-head .wf-badge")?.textContent).toBe("검사 중 3/7");
+  });
+});
+
+describe("흐름 확대", () => {
+  it("응답 상태 넷과 표의 줄", async () => {
+    await mount();
+    await click(button("흐름 확대"));
+    expect($(".wf-tasks")).toBeNull();
+    const states = $$(".wf-trow-call .wf-badge").map((badge) => badge.textContent);
+    expect(states).toEqual(["결과 수신", "결과 수신", "서버 거절", "응답 대기"]);
+    expect($(".wf-state-refused .wf-out")?.textContent).toBe("「昨夜の積雪で道が…」 읽기가 맞지 않는다");
+    expect($(".wf-state-waiting .wf-out")?.textContent).toBe("도구 응답을 기다리는 중");
+    expect($$(".wf-num").map((element) => element.textContent)).toEqual(["01", "02", "03", "04", "05", "06"]);
+    expect($(".wf-trow-call .wf-arg")?.textContent).toBe("task_id35");
+    expect($(".wf-band-live")?.textContent).toContain("도구 호출 4회");
+    await unmount();
+    forgetWorkflowMemory();
+    await mount("done");
+    await click($(`[data-task="${SNOW_TASK}"]`));
+    await click(button("흐름 확대"));
+    expect($$(".wf-trow-call .wf-badge").map((badge) => badge.textContent).at(-1)).toBe("기록 없음");
+    expect($(".wf-state-missing .wf-out")?.textContent).toBe("개별 응답 기록 없음");
+  });
+
+  it("펼침 단추는 확대로 치지 않고, 흐름 칸을 누르면 확대한다. 돌아오면 작업과 읽던 자리가 그대로", async () => {
+    await mount();
+    await click($('[data-task="35"]'));
+    const fold = $<HTMLButtonElement>(".wf-ev-prompt .wf-fold");
+    await click(fold);
+    expect($(".wf-table")).toBeNull();
+    expect($(".wf-ev-prompt .wf-ev-text")?.textContent).toBe("카드 한 장을 처음부터 끝까지 맡는다.\nread_card로 카드를 읽고 …");
+    const scroll = $(".wf-flow-scroll")!;
+    scroll.scrollTop = 120;
+    await act(async () => scroll.dispatchEvent(new Event("scroll")));
+    await click($(".wf-ev-speech"));
+    expect($(".wf-table")).not.toBeNull();
+    await click(button("작업 목록 보기"));
+    expect($(".wf-table")).toBeNull();
+    expect(selected()).toBe("35");
+    expect($(".wf-flow-scroll")!.scrollTop).toBe(120);
+    expect($(".wf-ev-prompt .wf-fold")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("태블릿에는 확대가 없고 호출 줄이 상세 창을 연다", async () => {
+    media("tablet");
+    await mount();
+    expect(button("흐름 확대")).toBeNull();
+    expect($(".wf-hints")).not.toBeNull();
+    await click($('.wf-ev-open[data-call-seq="5"]'));
+    expect($('[role="dialog"] h2')?.textContent).toContain("propose_fix");
+  });
+});
+
+describe("호출 상세 창", () => {
+  it("열고 Esc로 닫으면 초점이 그 줄로 돌아간다. 상태마다 다른 안내", async () => {
+    await mount();
+    await click(button("흐름 확대"));
+    await click($('.wf-trow-button[data-call-seq="7"]'));
+    const dialog = $('[role="dialog"]')!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.textContent).toContain("#15 0364~0370.md");
+    expect(dialog.textContent).toContain("card_agent · 雪");
+    expect(dialog.querySelector(".wf-box-error")?.textContent).toBe("서버 거절 사유「昨夜の積雪で道が…」 읽기가 맞지 않는다");
+    expect(dialog.querySelector(".wf-raw")?.textContent).toBe('check_examples {"word": "積雪", "examples": ["昨夜の積雪で道が…", "積雪が一メートルを超えた"]}');
+    expect(dialog.querySelector(".wf-dialog-next")?.textContent).toBe("이후 같은 단어로 add_example 호출이 이어졌습니다.");
+    expect(document.activeElement?.textContent).toBe("닫기");
+    // 기록을 받아 다시 그려도 초점이 그대로다
+    await poll();
+    expect(document.activeElement?.textContent).toBe("닫기");
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    await settle();
+    expect($('[role="dialog"]')).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.callSeq).toBe("7");
+
+    await click($('.wf-trow-button[data-call-seq="9"]'));
+    expect($(".wf-box-running")?.textContent).toBe("출력도구 응답을 기다리는 중");
+    // 기다리던 응답이 오면 창도 결과 수신으로 바뀐다
+    server.push(SNOW_TASK, { type: "result", at: "2026-12-13T10:20:30", tokens: 120, call_id: "c4", text: "예문 #7을 넣었다" });
+    await tick(2100);
+    await settle();
+    expect($('[role="dialog"] .wf-badge')?.textContent).toBe("결과 수신");
+    expect($(".wf-box-done")?.textContent).toBe("출력예문 #7을 넣었다");
+    await click(button("닫기"));
+    expect((document.activeElement as HTMLElement).dataset.callSeq).toBe("9");
+  });
+
+  it("작업이 끝났는데 결과가 없으면 기록 없음과 마지막 답", async () => {
+    await mount("done");
+    await click($(`[data-task="${SNOW_TASK}"]`));
+    await click(button("흐름 확대"));
+    await click($('.wf-trow-button[data-call-seq="9"]'));
+    expect($('[role="dialog"]')?.textContent).toContain("개별 응답 기록 없음");
+    expect($(".wf-dialog-final")?.textContent).toContain(SNOW_FINAL.text!);
+  });
+});
+
+describe("읽던 자리 지키기", () => {
+  it("맨 아래에 붙어 있으면 따라 내려가고, 위로 올려 읽으면 자리를 두고 새 기록 수만 알린다", async () => {
+    await mount();
+    const scroll = $(".wf-flow-scroll")!;
+    expect(scroll.scrollTop).toBe(600);
+    server.push(SNOW_TASK, { type: "result", at: null, tokens: null, call_id: "c4", text: "예문을 넣었다" });
+    await tick(2100);
+    await settle();
+    expect(scroll.scrollTop).toBe(600);
+    expect($(".wf-unseen")).toBeNull();
+
+    scroll.scrollTop = 100;
+    await act(async () => scroll.dispatchEvent(new Event("scroll")));
+    server.push(SNOW_TASK, { type: "speech", at: null, tokens: null, text: "다음 단어를 본다." });
+    await tick(2100);
+    await settle();
+    expect(scroll.scrollTop).toBe(100);
+    expect($(".wf-unseen")?.textContent).toBe("새 기록 1개 ↓");
+    await click($(".wf-unseen"));
+    expect(scroll.scrollTop).toBe(600);
+    expect($(".wf-unseen")).toBeNull();
+  });
+
+  it("지시문이나 결과를 펼친 중이면 맨 아래여도 따라가지 않는다", async () => {
+    await mount();
+    await click($(".wf-ev-result .wf-fold"));
+    const scroll = $(".wf-flow-scroll")!;
+    scroll.scrollTop = 600;
+    await act(async () => scroll.dispatchEvent(new Event("scroll")));
+    scroll.scrollTop = 580;
+    server.push(SNOW_TASK, { type: "speech", at: null, tokens: null, text: "다음 단어를 본다." });
+    await tick(2100);
+    await settle();
+    expect(scroll.scrollTop).toBe(580);
+    expect($(".wf-unseen")?.textContent).toBe("새 기록 1개 ↓");
+  });
+});
+
+describe("완료 로그", () => {
+  it("같은 기록에 마지막 답, 결과 요약은 워크플로 전체의 수이고 모르면 –", async () => {
+    await mount("done");
+    await click($(`[data-task="${SNOW_TASK}"]`));
+    expect($(".wf-head .wf-badge")?.textContent).toBe("끝남");
+    expect($(".wf-count")?.textContent).toBe("7/7");
+    expect($(".wf-flow .wf-badge")?.textContent).toBe("완료 로그");
+    expect($(".wf-ev-final")?.textContent).toContain("마지막 답");
+    expect($(".wf-thinking")).toBeNull();
+    expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
+    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드방식 Bgpt-5.6-luna시작 –19분38만 토큰");
+    // 데스크톱은 요약이 단계 줄의 자리에 들고, 확대하면 단계 줄이 돌아온다
+    expect($(".wf-steps")).toBeNull();
+    await click(button("흐름 확대"));
+    expect($(".wf-steps")).not.toBeNull();
+    expect($(".wf-band-final")?.textContent).toContain(SNOW_FINAL.text!);
+  });
+
+  it("끝난 작업은 기록을 더 묻지 않는다", async () => {
+    await mount("done");
+    await click($(`[data-task="${SNOW_TASK}"]`));
+    const before = afters().length;
+    await tick(10000);
+    await settle();
+    expect(afters().length).toBe(before);
+  });
+});
+
+describe("좁은 화면", () => {
+  it("한자 단추로 작업을 고르고, 최근 기록 셋 위에 이전 기록을 접는다", async () => {
+    media("phone");
+    await mount();
+    expect($(".wf-tasks")).toBeNull();
+    expect(button("흐름 확대")).toBeNull();
+    expect(selected()).toBe(String(SNOW_TASK));
+    expect($(".wf-strip-now")?.textContent).toBe("雪 도는 중도구 4회– 토큰–분");
+    expect(flowSeqs()).toEqual([7, 8, 9]);
+    await click(button("이전 기록 6개 보기 ›"));
+    expect(flowSeqs()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    await click(button("이전 기록 접기"));
+    expect(flowSeqs()).toEqual([7, 8, 9]);
+    await click($('.wf-strip-card[data-task="32"]'));
+    expect(selected()).toBe("32");
+    expect($(".wf-strip-now")?.textContent).toContain("冷 끝남");
+    await click($('.wf-strip-card[data-task="35"]'));
+    await click($('.wf-ev-open[data-call-seq="9"]'));
+    expect($('[role="dialog"]')?.textContent).toContain("응답 대기");
+  });
+});
