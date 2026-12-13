@@ -198,95 +198,160 @@
   font-weight: var(--admin-weight-medium);
 }
 
-/* ---- 단계 ---- */
-.wf-steps {
+/* ---- 단계(v2, A): 진행 표시. 누르는 탭이 아니다(번호와 잇는 선) ---- */
+.wf-progress {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px 24px;
+}
+
+.wf-steps {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .wf-step {
+  position: relative;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
+  cursor: default;
+  user-select: none;
 }
 
-.wf-step-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--admin-ink);
-  font-size: 15px;
-  white-space: nowrap;
+/* 앞 단계에서 이 단계로 잇는 선. 끝났거나 지금인 단계로 오는 선은 채운다 */
+.wf-step::before {
+  content: "";
+  position: absolute;
+  top: 11px;
+  right: calc(50% + 16px);
+  left: calc(-50% + 16px);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--admin-divider);
 }
+
+.wf-step:first-child::before { display: none; }
+.wf-step-done::before,
+.wf-step-current::before { background: var(--admin-status-done-fg); }
 
 .wf-step-icon {
-  flex: none;
   display: inline-grid;
   place-items: center;
   width: 24px;
   height: 24px;
+  border: 2px solid var(--admin-divider);
   border-radius: 50%;
-  background: var(--admin-surface-muted);
+  background: #fff;
   color: var(--admin-secondary);
   font-size: 12px;
   font-weight: var(--admin-weight-bold);
+  box-sizing: border-box;
 }
 
-.wf-step-done .wf-step-head { color: var(--admin-status-done-fg); font-weight: var(--admin-weight-bold); }
-.wf-step-done .wf-step-icon { background: var(--admin-status-done-bg); color: var(--admin-status-done-fg); }
-.wf-step-current .wf-step-head { color: var(--admin-status-running-fg); font-weight: var(--admin-weight-bold); }
-.wf-step-current .wf-step-icon { background: var(--wf-blue); color: #fff; }
-.wf-step-none .wf-step-head { color: var(--admin-inactive); }
-.wf-step-none .wf-step-icon { color: var(--admin-inactive); }
-
-.wf-step-none {
-  opacity: 0.85;
+.wf-step-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  color: var(--admin-text);
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
 }
 
-.wf-step-none .wf-step-none {
+.wf-step-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-step-count {
+  color: var(--admin-status-running-fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-step-done .wf-step-icon { border-color: var(--admin-status-done-fg); background: var(--admin-status-done-fg); color: #fff; }
+.wf-step-done .wf-step-text { color: var(--admin-status-done-fg); }
+.wf-step-current .wf-step-icon { border-color: var(--wf-blue); background: var(--wf-blue); color: #fff; }
+.wf-step-current .wf-step-text { color: var(--admin-status-running-fg); font-weight: var(--admin-weight-bold); }
+.wf-step-none .wf-step-icon { border-style: dashed; color: var(--admin-inactive); }
+.wf-step-none .wf-step-text { color: var(--admin-inactive); }
+.wf-step-none .wf-step-none { font-size: 12px; }
+.wf-step-stopped .wf-step-icon { border-color: var(--admin-status-error-fg); background: var(--admin-status-error-fg); color: #fff; }
+.wf-step-stopped .wf-step-text { color: var(--admin-status-error-fg); }
+
+.wf-steps.is-compact .wf-step-icon { width: 20px; height: 20px; font-size: 11px; }
+.wf-steps.is-compact .wf-step::before { top: 9px; right: calc(50% + 13px); left: calc(-50% + 13px); }
+.wf-steps.is-compact .wf-step-text { font-size: 12px; }
+
+/* ---- 에이전트가 한 일(B, C)과 토큰 ---- */
+.wf-work,
+.wf-tokens {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.wf-work h3,
+.wf-tokens h3 {
+  flex: none;
+  margin: 0;
+  color: var(--admin-secondary);
+  font-size: 13px;
+  font-weight: var(--admin-weight-bold);
+}
+
+.wf-work-list,
+.wf-tokens-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0;
+}
+
+.wf-work-list > div,
+.wf-tokens-list > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wf-work-list dt,
+.wf-tokens-list dt {
+  color: var(--admin-secondary);
   font-size: 12px;
 }
 
-.wf-step-bar {
-  display: block;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--admin-divider);
-  overflow: hidden;
+.wf-work-list dd,
+.wf-tokens-list dd {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  color: var(--admin-ink);
+  font-size: 16px;
+  font-weight: var(--admin-weight-bold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.wf-step-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--wf-blue);
-}
+.wf-tokens-list .is-total dd { color: var(--admin-status-running-fg); }
 
-.wf-step-current .wf-step-bar { background: #dce7fb; }
-.wf-step-done .wf-step-bar > span { background: var(--admin-status-done-fg); }
-.wf-step-none .wf-step-bar { background: var(--admin-surface-muted); }
-.wf-step-stopped .wf-step-head { color: var(--admin-status-error-fg); }
-.wf-step-stopped .wf-step-icon { background: var(--admin-status-error-fg); color: #fff; }
-
-.wf-steps.is-compact {
-  gap: 4px;
-}
-
-.wf-steps.is-compact .wf-step {
-  gap: 6px;
-}
-
-.wf-steps.is-compact .wf-step-head {
-  justify-content: center;
+.wf-tokens-sub {
+  color: var(--admin-secondary);
   font-size: 12px;
   font-weight: var(--admin-weight-medium);
-}
-
-.wf-steps.is-compact .wf-step-bar {
-  height: 3px;
 }
 
 /* ---- 결과 요약 ---- */
@@ -1487,4 +1552,126 @@
   border: var(--stroke) solid var(--admin-border);
   border-radius: var(--admin-radius-panel);
   background: var(--admin-surface-muted);
+}
+
+/* ---- 도구: 보기/쓰기 표와 한 줄 설명 ---- */
+.wf-toolhead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wf-toolhead-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wf-use {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--admin-radius-tag);
+  font-size: 11px;
+  font-weight: var(--admin-weight-bold);
+}
+
+.wf-use-read { border: 1px solid var(--admin-border); background: #fff; color: var(--admin-text); }
+.wf-use-write { background: var(--admin-status-waiting-bg); color: var(--admin-status-waiting-fg); }
+
+.wf-tool-about {
+  overflow: hidden;
+  color: var(--admin-secondary);
+  font-size: 12px;
+  font-weight: var(--admin-weight-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-call-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wf-call-line .wf-args {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 모델 응답의 묶음 ---- */
+.wf-resp,
+.wf-tgroup {
+  position: relative;
+}
+
+.wf .wf-resp-head {
+  margin: 0;
+  padding: 8px 22px 4px 38px;
+  color: var(--admin-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-resp-head strong { color: var(--admin-ink); }
+
+.wf-resp + .wf-resp,
+.wf-resp + .wf-ev,
+.wf-ev + .wf-resp { border-top: 1px solid var(--admin-divider); }
+
+.wf-ev.is-grouped { grid-template-columns: 64px minmax(0, 1fr) 32px; }
+
+.wf-fold-calls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  align-self: stretch;
+  min-height: 44px;
+  margin-block: -6px;
+  cursor: pointer;
+}
+
+.wf-ev.wf-ev-fold { grid-template-columns: 64px minmax(0, 1fr); }
+.wf-fold-calls .wf-toolhead { flex: 1 1 auto; }
+.wf-flow-phone .wf-ev-fold > .wf-tag { align-self: flex-start; }
+.wf-ev-fold > .wf-fold-list { grid-column: 1 / -1; margin-left: -16px; }
+
+.wf-fold-count {
+  color: var(--admin-ink);
+  font-size: 13px;
+  font-weight: var(--admin-weight-medium);
+  white-space: nowrap;
+}
+
+.wf-fold-mark {
+  flex: none;
+  color: var(--admin-secondary);
+  font-size: 18px;
+  transition: transform 0.12s;
+}
+
+.wf-fold-mark.is-open { transform: rotate(90deg); }
+
+.wf .wf-tgroup .wf-resp-head { padding: 10px 20px 6px; }
+.wf-tgroup > .wf-trows > li { border-top: 1px solid var(--admin-divider); }
+.wf-trow.is-nested .wf-trow-button { padding-left: 44px; background: var(--admin-surface-muted); }
+
+@media (max-width: 599.98px) {
+  .wf-progress { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .wf-work, .wf-tokens { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .wf-work-list, .wf-tokens-list { gap: 6px 16px; }
+  .wf-work-list > div, .wf-tokens-list > div { min-width: calc(33% - 12px); }
+  .wf .wf-resp-head { padding: 8px 12px 4px 30px; }
+  .wf-tool-about { white-space: normal; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-fold-mark { transition: none; }
 }

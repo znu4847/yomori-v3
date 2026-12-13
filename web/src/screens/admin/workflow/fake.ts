@@ -3,8 +3,16 @@
 // add_example 積雪)다. 앱은 이것을 싣지 않는다.
 import { EVENT_PAGE } from "../../../api/admin";
 import type {
-  EventPage, TaskEvent, TaskList, TaskStatus, Workflow, WorkflowStep, WorkflowTask,
+  EventPage, TaskEvent, TaskList, TaskStatus, ToolInfo, Workflow, WorkflowStep, WorkflowTask,
 } from "../../../api/admin";
+
+// 서버의 도구 표(`GET /api/tools`) 가운데 시안의 기록에 나오는 것. check_examples는 표에 없는 도구(이름만 보인다)다
+export const FAKE_TOOLS: ToolInfo[] = [
+  { name: "read_card", use: "보기", about: "맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다" },
+  { name: "check_example", use: "보기", about: "쓴 예문에 그 단어가 그 읽기로 들었는지 검사한다. 넣지는 않는다" },
+  { name: "propose_fix", use: "쓰기", about: "읽기, 뜻, 표기가 틀려 보이면 고칠 후보로 올린다. 값은 바꾸지 않고 사람이 확인에서 판정한다" },
+  { name: "add_example", use: "쓰기", about: "예문(문장, 읽기, 한국어 뜻)을 넣는다" },
+];
 
 export const FAKE_RUN = 15;
 export const SNOW_TASK = 35;
@@ -78,6 +86,9 @@ export class FakeServer {
       started_at: new Date(now - 19 * 60 * 1000).toISOString(),
       elapsed_s: 19 * 60, tokens: 380000, error: null, steps: steps(done),
       result: done ? { fixes: 1, words_added: null, examples: 18, relations: null } : null,
+      work: done
+        ? { words_checked: 42, fixes: 1, reading_types: 3, relations: 0, examples: 18, calls: 61, refused: 1, responses: 20 }
+        : { words_checked: 18, fixes: 1, reading_types: 1, relations: 0, examples: 9, calls: 30, refused: 1, responses: 11 },
     };
     this.tasks = CARDS.map((target, index) => {
       const id = 32 + index;
@@ -112,6 +123,7 @@ export class FakeServer {
 
   respond(path: string): unknown {
     const url = new URL(path, "http://fake");
+    if (url.pathname === "/api/tools") return { items: structuredClone(FAKE_TOOLS) };
     const run = url.pathname.match(/^\/api\/imports\/(\d+)\/(workflow|tasks)$/);
     if (run && Number(run[1]) === this.workflow.id) {
       return run[2] === "workflow" ? structuredClone(this.workflow) : { items: structuredClone(this.tasks) } satisfies TaskList;

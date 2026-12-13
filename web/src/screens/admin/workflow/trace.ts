@@ -61,13 +61,6 @@ export function workflowBadge(workflow: Workflow): { tone: Tone; text: string } 
   return { tone, text: statusText({ ...workflow, step: currentStep(workflow.steps) }) };
 }
 
-// 단계 막대의 채움(0~1). 모르면 0
-export function stepFill(step: WorkflowStep) {
-  if (step.state === "done") return 1;
-  if (step.state !== "current" || !step.done || !step.total) return 0;
-  return Math.min(1, step.done / step.total);
-}
-
 // ---- 작업 목록 ----
 
 export const TASK_STATUS: Record<TaskStatus, { tone: Tone; text: string }> = {
@@ -140,31 +133,11 @@ export function callView(call: TaskEvent, events: TaskEvent[], task: TraceTask):
   return viewOf(call, replyMap(events).get(call.seq) ?? null, task);
 }
 
-// 확대 표의 한 줄. 결과와 거절은 그 호출의 줄에 들어간다. 잇지 못한 결과와 거절은 따로 한 줄이다.
-export type TableRow =
-  | { kind: "call"; number: number; view: CallView }
-  | { kind: "span"; number: number; event: TaskEvent };
-
 // 작업의 마지막 답: 마지막 시도의 것. 다시 시도하는 중이면 앞 시도의 답을 쓰지 않는다(그 답은 기록의 한 줄로 남는다).
 export function finalOf(trace: TaskTrace): TaskEvent | null {
   const finals = trace.events.filter((event) => event.type === "final"
     && (trace.task.attempt === null || event.attempt === trace.task.attempt));
   return finals[finals.length - 1] ?? null;
-}
-
-export function tableRows(trace: TaskTrace): { rows: TableRow[]; final: TaskEvent | null } {
-  const replies = replyMap(trace.events);
-  const linked = new Set([...replies.values()].map((event) => event.seq));
-  const rows: TableRow[] = [];
-  const final = finalOf(trace);
-  for (const event of trace.events) {
-    if (event === final) continue;
-    if (linked.has(event.seq)) continue;
-    const number = rows.length + 1;
-    if (event.type === "call") rows.push({ kind: "call", number, view: viewOf(event, replies.get(event.seq) ?? null, trace.task) });
-    else rows.push({ kind: "span", number, event });
-  }
-  return { rows, final };
 }
 
 export function callCount(events: TaskEvent[]) {
@@ -252,3 +225,96 @@ export const EVENT_TAG: Record<TaskEvent["type"], string> = {
   final: "마지막 답",
   error: "오류",
 };
+
+// ---- 모델 응답별 묶음 ----
+// 명세 "워크플로 탭": 에이전트 흐름은 모델 응답별로 묶는다. 응답의 경계는 서버가 Hermes의 메시지로 가른 `response`다
+// (서버 `trace.response_numbers`). 가를 수 없는 줄(지시문, 서버만의 호출, 예전 기록)은 묶지 않고 한 줄씩 보인다.
+// 토큰은 도구 호출이 아니라 모델 응답 한 번의 것이라 묶음 머리에만 적는다(작업꾼은 그 응답의 첫 줄에만 둔다).
+
+// 묶음 안의 한 칸. 호출은 그 답과 함께, 한 응답에서 같은 도구를 여러 번 불렀으면 한 칸(fold)으로 접는다
+export type ResponsePart =
+  | { kind: "event"; event: TaskEvent }
+  | { kind: "call"; view: CallView }
+  | { kind: "fold"; tool: string; views: CallView[] };
+
+export type FlowItem =
+  // 묶지 않은 한 줄(지금까지처럼 받은 차례대로). 호출이면 그 답(view), 호출에 이은 답이면 linked
+  // (흐름은 답을 따로 한 줄로, 확대 표는 호출의 줄에 넣는다)
+  | { kind: "event"; event: TaskEvent; view?: CallView; linked?: boolean }
+  | { kind: "response"; number: number; attempt: number; at: string | null; tokens: number | null; calls: number;
+    first: number; parts: ResponsePart[] };
+
+export function flowItems(events: TaskEvent[], task: TraceTask): FlowItem[] {
+  const replies = replyMap(events);
+  const linked = new Set([...replies.values()].map((event) => event.seq));
+  const items: FlowItem[] = [];
+  const groups = new Map<number, Extract<FlowItem, { kind: "response" }>>();
+  const folds = new Map<string, Extract<ResponsePart, { kind: "fold" }>>();
+  const toolKey = (event: TaskEvent) => `${event.response}\u0000${event.tool ?? ""}`;
+  const toolCalls = new Map<string, number>();
+  for (const event of events) {
+    if (event.type === "call" && event.tool && event.response != null) {
+      toolCalls.set(toolKey(event), (toolCalls.get(toolKey(event)) ?? 0) + 1);
+    }
+  }
+  for (const event of events) {
+    const number = event.response ?? null;
+    if (number === null) {
+      if (event.type === "call") items.push({ kind: "event", event, view: viewOf(event, replies.get(event.seq) ?? null, task) });
+      else items.push({ kind: "event", event, linked: linked.has(event.seq) });
+      continue;
+    }
+    let group = groups.get(number);
+    if (!group) {
+      group = { kind: "response", number, attempt: event.attempt, at: event.at, tokens: null, calls: 0, first: event.seq, parts: [] };
+      groups.set(number, group);
+      items.push(group);
+    }
+    if (event.tokens !== null && group.tokens === null) group.tokens = event.tokens;
+    if (event.type === "call") {
+      group.calls += 1;
+      const view = viewOf(event, replies.get(event.seq) ?? null, task);
+      const fold = folds.get(toolKey(event));
+      if (fold) fold.views.push(view);
+      else if (event.tool && (toolCalls.get(toolKey(event)) ?? 0) > 1) {
+        const part = { kind: "fold" as const, tool: event.tool, views: [view] };
+        folds.set(toolKey(event), part);
+        group.parts.push(part);
+      } else group.parts.push({ kind: "call", view });
+      continue;
+    }
+    if (linked.has(event.seq)) continue;
+    group.parts.push({ kind: "event", event });
+  }
+  return items;
+}
+
+// 확대 표의 항목. 마지막 답은 표 아래 띠에 따로 두고, 호출에 이은 답은 그 호출의 줄에 들어가 따로 한 줄이 아니다.
+// 잇지 못한 답은 한 줄로 남는다.
+export function tableItems(trace: TaskTrace): { items: FlowItem[]; final: TaskEvent | null } {
+  const final = finalOf(trace);
+  const items = flowItems(trace.events.filter((event) => event !== final), trace.task)
+    .filter((item) => !(item.kind === "event" && item.linked));
+  return { items, final };
+}
+
+// 접은 호출의 요약: "9개 통과", "8개 통과 · 1개 거절". 통과는 서버가 받아 결과를 돌려준 것이다(거절이 아니다)
+const FOLD_STATE: Record<CallState, string> = { received: "통과", refused: "거절", waiting: "응답 대기", missing: "기록 없음" };
+
+export function foldSummary(views: CallView[]) {
+  const order: CallState[] = ["received", "refused", "waiting", "missing"];
+  return order.map((state) => [state, views.filter((view) => view.state === state).length] as const)
+    .filter(([, n]) => n > 0).map(([state, n]) => `${n}개 ${FOLD_STATE[state]}`).join(" · ");
+}
+
+// 묶음 머리: "응답 3 · 12:01:02 · 도구 9개 · 5,215 토큰". 응답마다의 입력·출력·캐시는 기록에 없어 총만 적는다.
+// 응답의 차례는 작업 안에서 이어지므로 다시 시도한 작업은 몇 번째 시도의 응답인지 앞에 적는다
+export function responseHead(group: Extract<FlowItem, { kind: "response" }>) {
+  const name = group.attempt > 1 ? `시도 ${group.attempt} · 응답 ${group.number}` : `응답 ${group.number}`;
+  return [name, clock(group.at), `도구 ${group.calls}개`, tokensLabel(group.tokens)];
+}
+
+// 도구의 갈래 표: 보기, 쓰기. 표에 없는 도구(다른 방식이 더한 도구)는 없다
+export function toolUse(use: string | null | undefined): "read" | "write" | null {
+  return use === "보기" ? "read" : use === "쓰기" ? "write" : null;
+}

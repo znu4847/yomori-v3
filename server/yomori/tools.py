@@ -67,6 +67,10 @@ class Tool:
     arguments: dict[str, type | tuple[type, ...]]
     # 이 종류의 작업에서만 부를 수 있다. None이면 아무 작업에서나 부른다.
     kinds: frozenset[str] | None = None
+    # 사람이 읽을 갈래(보기, 쓰기)와 한 줄 설명. 명세 "v3 에이전트 지시문"의 "에이전트의 도구"를 글자 그대로 옮긴다.
+    # 관리 화면의 에이전트 흐름이 `GET /api/tools`로 받아 도구 이름 곁에 적는다. 없으면 화면은 이름만 보인다.
+    use: str | None = None
+    about: str | None = None
 
 
 @dataclass
@@ -79,11 +83,19 @@ class Context:
 TOOLS: dict[str, Tool] = {}
 
 
-def tool(arguments: dict[str, type | tuple[type, ...]], kinds: set[str] | None = None):
+def tool(
+    arguments: dict[str, type | tuple[type, ...]], kinds: set[str] | None = None, *,
+    use: str | None = None, about: str | None = None,
+):
     def register(function: Callable[..., Any]) -> Callable[..., Any]:
-        TOOLS[function.__name__] = Tool(function, arguments, frozenset(kinds) if kinds else None)
+        TOOLS[function.__name__] = Tool(function, arguments, frozenset(kinds) if kinds else None, use, about)
         return function
     return register
+
+
+def catalog() -> list[dict[str, str | None]]:
+    """도구마다 이름, 갈래(보기, 쓰기), 한 줄 설명. 관리 화면의 에이전트 흐름이 읽는다."""
+    return [{"name": name, "use": entry.use, "about": entry.about} for name, entry in TOOLS.items()]
 
 
 def record_call(
@@ -202,7 +214,10 @@ def get_word(session: Session, word_id: int) -> Word:
     return word
 
 
-@tool({"surface": str})
+@tool(
+    {"surface": str},
+    use="보기", about="사전에서 단어의 읽기, 품사, 뜻을 찾고 단어장에 같은 표기가 있는지 본다",
+)
 def lookup_word(context: Context, surface: str) -> dict[str, Any]:
     """사전(JMdict)의 읽기, 품사, 영어 뜻과, 단어장에 같은 표기가 있으면 그 단어."""
     surface = surface.strip()
@@ -222,7 +237,10 @@ def lookup_word(context: Context, surface: str) -> dict[str, Any]:
     return {"dictionary": dictionary, "words": words}
 
 
-@tool({"char": str})
+@tool(
+    {"char": str},
+    use="보기", about="한자의 음훈, 한국어 음, 단어장의 카드를 본다",
+)
 def lookup_kanji(context: Context, char: str) -> dict[str, Any]:
     """한자 사전(KANJIDIC2)의 음과 훈, 한국어 음, 단어장의 카드(뜻과 음훈).
 
@@ -252,7 +270,10 @@ def lookup_kanji(context: Context, char: str) -> dict[str, Any]:
     }
 
 
-@tool({"word_id": int})
+@tool(
+    {"word_id": int},
+    use="보기", about="단어장에서 관련어 후보(같은 한자, 겹치는 뜻, 같은 카테고리)를 찾는다",
+)
 def find_related(context: Context, word_id: int) -> list[dict[str, Any]]:
     """관련 단어의 후보. 넣기의 `relate`가 모으는 후보와 같은 모양이다(뜻, 카테고리, 한자가 겹치는 단어).
 
@@ -307,7 +328,10 @@ def judge_example(word: Word, sentence: str, reading: str) -> tuple[bool, list[s
     return False, list(dict.fromkeys(reasons)), None
 
 
-@tool({"word_id": int, "sentence": str, "reading": str})
+@tool(
+    {"word_id": int, "sentence": str, "reading": str},
+    use="보기", about="쓴 예문에 그 단어가 그 읽기로 들었는지 검사한다. 넣지는 않는다",
+)
 def check_example(context: Context, word_id: int, sentence: str, reading: str) -> dict[str, Any]:
     """문장에 그 단어가 있고 읽기가 문장과, 그 자리가 그 단어의 읽기와 맞는가."""
     word = get_word(context.session, word_id)
@@ -347,7 +371,10 @@ def card_word(context: Context, word_id: int) -> Word:
     return word
 
 
-@tool({}, CARD_AGENT)
+@tool(
+    {}, CARD_AGENT,
+    use="보기", about="맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다",
+)
 def read_card(context: Context) -> dict[str, Any]:
     """이 작업의 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어.
 
@@ -371,7 +398,10 @@ def read_card(context: Context) -> dict[str, Any]:
     return {"kanji": kanji.char, "meaning": kanji.meaning, "words": words}
 
 
-@tool({"word_id": int, "field": str, "suggestion": (str, type(None)), "reason": str}, CARD_AGENT)
+@tool(
+    {"word_id": int, "field": str, "suggestion": (str, type(None)), "reason": str}, CARD_AGENT,
+    use="쓰기", about="읽기, 뜻, 표기가 틀려 보이면 고칠 후보로 올린다. 값은 바꾸지 않고 사람이 확인에서 판정한다",
+)
 def propose_fix(context: Context, word_id: int, field: str, suggestion: str | None, reason: str) -> dict[str, Any]:
     """고칠 후보를 올린다. 값은 바꾸지 않는다. 넣기의 검사와 같은 중복 규칙(`review.suspect`)이다."""
     if field not in FIX_FIELDS:
@@ -386,7 +416,10 @@ def propose_fix(context: Context, word_id: int, field: str, suggestion: str | No
     return {"fix_id": fix.id}
 
 
-@tool({"word_id": int, "kanji": str, "type": str}, CARD_AGENT)
+@tool(
+    {"word_id": int, "kanji": str, "type": str}, CARD_AGENT,
+    use="쓰기", about="단어 속 한자를 음독, 훈독, 특 가운데 무엇으로 읽는지 정한다",
+)
 def set_reading_type(context: Context, word_id: int, kanji: str, type: str) -> dict[str, Any]:
     """코드가 정하지 못한(`모름`) 한자 연결의 읽기 종류를 정한다. 이미 정해진 것은 받지 않는다."""
     if type not in SET_TYPES:
@@ -407,7 +440,10 @@ def set_reading_type(context: Context, word_id: int, kanji: str, type: str) -> d
     return {"updated": len(open_links)}
 
 
-@tool({"word_a": int, "word_b": int, "kind": str, "note": str}, CARD_AGENT)
+@tool(
+    {"word_a": int, "word_b": int, "kind": str, "note": str}, CARD_AGENT,
+    use="쓰기", about="카드의 단어와 단어장의 단어를 동의, 유의, 반의로 잇는다",
+)
 def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: str) -> dict[str, Any]:
     """관련 단어를 잇는다. `word_a`는 이 카드의 단어, `word_b`는 단어장의 아무 단어다."""
     if kind not in RELATION_KINDS:
@@ -425,7 +461,10 @@ def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: st
     return {"relation_id": relation.id}
 
 
-@tool({"word_id": int, "sentence": str, "reading": str, "korean": str, "unsure": bool}, CARD_AGENT)
+@tool(
+    {"word_id": int, "sentence": str, "reading": str, "korean": str, "unsure": bool}, CARD_AGENT,
+    use="쓰기", about="예문(문장, 읽기, 한국어 뜻)을 넣는다",
+)
 def add_example(
     context: Context, word_id: int, sentence: str, reading: str, korean: str, unsure: bool,
 ) -> dict[str, Any]:

@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { Workflow, WorkflowResult, WorkflowStep } from "../../../api/admin";
+import type { AgentWork, Workflow, WorkflowResult, WorkflowStep } from "../../../api/admin";
 import {
   isActive, isTaskFinished, tasksKey, traceMissing, useTaskTrace, useWorkflow, useWorkflowTasks,
 } from "../../../api/admin";
@@ -14,12 +14,13 @@ import { CallDialog } from "./CallDialog";
 import { FlowPanel, PhoneFlow } from "./Flow";
 import type { FlowMemory } from "./Flow";
 import { FlowTable } from "./FlowTable";
+import type { TableMemory } from "./FlowTable";
 import { ExcludedLine, FormatChip } from "./FormatHead";
 import { Badge, newScrollMemory, useLayout, useNow } from "./parts";
-import type { Layout, ScrollMemory } from "./parts";
+import type { Layout } from "./parts";
 import { TaskList, TaskStrip } from "./TaskList";
 import {
-  ago, autoTask, callView, count, DASH, duration, finalOf, formatName, fraction, modeName, stepFill, tokenText, workflowBadge,
+  ago, autoTask, callView, count, DASH, duration, finalOf, formatName, fraction, modeName, tokenText, workflowBadge,
 } from "./trace";
 import "../../../styles/admin-tokens.css";
 import "../../../styles/admin-workflow.css";
@@ -30,7 +31,7 @@ type RunMemory = {
   auto: number | null;
   expanded: boolean;
   flows: Map<number, FlowMemory>;
-  tables: Map<number, ScrollMemory>;
+  tables: Map<number, TableMemory>;
 };
 const runs = new Map<number, RunMemory>();
 
@@ -51,7 +52,7 @@ export function forgetWorkflowMemory() {
 function flowMemory(memory: RunMemory, taskId: number) {
   let flow = memory.flows.get(taskId);
   if (!flow) {
-    flow = { scroll: newScrollMemory(), open: new Set(), showAll: false };
+    flow = { scroll: newScrollMemory(), open: new Set(), folds: new Set(), showAll: false };
     memory.flows.set(taskId, flow);
   }
   return flow;
@@ -60,7 +61,7 @@ function flowMemory(memory: RunMemory, taskId: number) {
 function tableMemory(memory: RunMemory, taskId: number) {
   let table = memory.tables.get(taskId);
   if (!table) {
-    table = newScrollMemory();
+    table = { scroll: newScrollMemory(), folds: new Set() };
     memory.tables.set(taskId, table);
   }
   return table;
@@ -145,23 +146,67 @@ function StepIcon({ step, index }: { step: WorkflowStep; index: number }) {
 
 const STEP_STATE: Record<WorkflowStep["state"], string> = { done: "끝남", current: "지금 단계", todo: "남음", none: "없음" };
 
+// 작업이 단계별로 나뉜 방식(v2, A)의 단계 줄. 누르는 것이 아니라 진행 표시다: 번호(끝난 단계는 ✓)와 잇는 선.
 // 오류로 멈춘 워크플로의 지금 단계는 멈춘 단계로 보인다(서버는 오류에도 그 단계를 current로 준다)
 function Steps({ steps, compact, stopped }: { steps: WorkflowStep[]; compact: boolean; stopped: boolean }) {
   return <ol className={`wf-steps${compact ? " is-compact" : ""}`} aria-label="단계">
     {steps.map((step, index) => <li key={step.key}
       className={`wf-step wf-step-${step.state}${stopped && step.state === "current" ? " wf-step-stopped" : ""}`}
       aria-current={step.state === "current" ? "step" : undefined}>
-      <span className="wf-step-head">
-        {!compact && <StepIcon step={step} index={index} />}
+      <StepIcon step={step} index={index} />
+      <span className="wf-step-text">
         <span className="wf-step-label">{step.label}</span>
-        {!compact && step.state === "current" && step.done !== null && step.total !== null
+        {step.state === "current" && step.done !== null && step.total !== null
           && <span className="wf-step-count">{fraction(step.done, step.total)}</span>}
         {!compact && step.state === "none" && <span className="wf-step-none">없음</span>}
-        <span className="wf-visually-hidden">{stopped && step.state === "current" ? "멈춘 단계" : STEP_STATE[step.state]}</span>
       </span>
-      <span className="wf-step-bar" aria-hidden="true"><span style={{ width: `${stepFill(step) * 100}%` }} /></span>
+      <span className="wf-visually-hidden">{stopped && step.state === "current" ? "멈춘 단계" : STEP_STATE[step.state]}</span>
     </li>)}
   </ol>;
+}
+
+// 단계가 나뉘는 방식. B, C는 에이전트가 도구와 순서를 스스로 정해 단계가 나뉘지 않는다
+export function hasSteps(mode: string | null) {
+  return mode === null || mode === "v2" || mode === "A";
+}
+
+// 방식 B, C의 "에이전트가 한 일". 서버가 실제 기록에서 센 수이고, 모르면 –
+function WorkSummary({ work }: { work: AgentWork | null | undefined }) {
+  const items: [string, string][] = [
+    ["확인한 단어", count(work?.words_checked, "개")],
+    ["고칠 후보", count(work?.fixes, "개")],
+    ["읽기 종류", count(work?.reading_types, "개")],
+    ["관련어", count(work?.relations, "개")],
+    ["예문", count(work?.examples, "개")],
+    ["도구 호출", work ? `${count(work.calls, "회")} (거절 ${count(work.refused)})` : DASH],
+    ["모델 응답", count(work?.responses, "회")],
+  ];
+  return <section className="wf-work" aria-label="에이전트가 한 일">
+    <h3>에이전트가 한 일</h3>
+    <dl className="wf-work-list">
+      {items.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>
+  </section>;
+}
+
+// 토큰: 총 / 입력 / 출력 / 캐시. 캐시는 읽기와 쓰기를 합친 수를 크게, 그 아래에 나눠 작게(단가가 다르다).
+// 입력은 캐시를 뺀 것이다. 종류별 기록이 없는(예전 넣기, 어림이 섞인) 넣기는 총만 보이고 나머지는 –
+function TokenLine({ workflow }: { workflow: Workflow }) {
+  const usage = workflow.usage ?? null;
+  const kinds = usage && !usage.estimated ? usage : null;
+  // 총은 머리의 토큰과 같은 값이다(아직 모르면 –)
+  const total = workflow.tokens;
+  return <section className="wf-tokens" aria-label="토큰">
+    <h3>토큰</h3>
+    <dl className="wf-tokens-list">
+      <div className="is-total"><dt>총</dt><dd>{count(total)}</dd></div>
+      <div><dt>입력</dt><dd>{count(kinds?.input)}</dd></div>
+      <div><dt>출력</dt><dd>{count(kinds?.output)}</dd></div>
+      <div><dt>캐시</dt><dd>{count(kinds ? kinds.cache_read + kinds.cache_write : null)}
+        <span className="wf-tokens-sub">읽기 {count(kinds?.cache_read)} <span aria-hidden="true">·</span> 쓰기 {count(kinds?.cache_write)}</span>
+      </dd></div>
+    </dl>
+  </section>;
 }
 
 // 결과 요약. 워크플로 전체의 수이고 모르면 –. 고칠 후보는 확인 목록이 넣기로 거를 수 없어 아직 잇지 않는다.
@@ -278,7 +323,12 @@ function WorkflowBody({ runId }: { runId: number }) {
     <Head workflow={run} layout={layout} />
     <ExcludedLine workflow={run} />
     {run.status === "error" && <p className="wf-error" role="alert">오류 · {run.error ?? DASH}</p>}
-    {showSteps && <Steps steps={run.steps} compact={layout === "phone"} stopped={run.status === "error"} />}
+    <div className="wf-progress">
+      {showSteps && (hasSteps(run.mode)
+        ? <Steps steps={run.steps} compact={layout === "phone"} stopped={run.status === "error"} />
+        : <WorkSummary work={run.work} />)}
+      <TokenLine workflow={run} />
+    </div>
     {finished && !showTable && <Summary result={run.result} />}
     {tasks.isError && !tasks.data && <QueryError error={tasks.error} retry={() => void tasks.refetch()} />}
     {layout === "phone"

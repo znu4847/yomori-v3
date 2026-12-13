@@ -61,6 +61,21 @@ export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   ended?: string | null;
   steps: WorkflowStep[];
   result: WorkflowResult | null;
+  // 에이전트가 한 일(서버 `import_queue.agent_work`). 단계가 나뉘지 않는 방식(B, C)이 단계 줄 대신 보인다.
+  // 도는 중에도 오른다. 이것을 주기 전의 서버면 없다
+  work?: AgentWork | null;
+};
+
+// words_checked는 끝난 작업의 마지막 답이 적은 수를 더한 것이고, 그런 답이 아직 없으면 null
+export type AgentWork = {
+  words_checked: number | null;
+  fixes: number;
+  reading_types: number;
+  relations: number;
+  examples: number;
+  calls: number;
+  refused: number;
+  responses: number;
 };
 
 export type Queued = { id: number; status: ImportStatus; position: number | null; format: NoteFormat };
@@ -160,6 +175,9 @@ export type TaskEvent = {
   // 보통 객체다. Hermes가 넘긴 인자가 JSON이 아니면 그 글이고, 객체가 아닌 JSON(목록, 수)일 수도 있다.
   arguments?: Record<string, unknown> | unknown[] | string | number | boolean | null;
   message?: string | null;
+  // 이 줄이 든 모델 응답의 차례(작업 안에서 1부터). 서버가 Hermes의 메시지로 가른다. 가를 수 없는 줄(지시문,
+  // 서버만의 호출, 예전 기록)과 이것을 주기 전의 서버면 null이거나 없다
+  response?: number | null;
 };
 // waiting: 작업이 도는 중이고 작업꾼이 최근(20초 안)에 알렸다. attempt: 마지막 시도의 번호(없으면 null)
 export type EventPage = {
@@ -258,5 +276,17 @@ export function useTaskTrace(taskId: number | null, running = false) {
     // 다른 작업을 보다 돌아와도 쥔 기록에서 이어 받는다.
     staleTime: 0,
     gcTime: 30 * 60 * 1000,
+  });
+}
+
+// 에이전트의 도구마다 갈래(보기, 쓰기)와 한 줄 설명(`GET /api/tools`, 서버 `yomori/tools.py`). 표에 없는 도구는 이름만 보인다.
+export type ToolInfo = { name: string; use: string | null; about: string | null };
+
+export function useToolCatalog() {
+  return useQuery({
+    queryKey: ["tools"],
+    queryFn: ({ signal }) => fetchApi<{ items: ToolInfo[] }>("/tools", { signal }),
+    select: (body) => new Map(body.items.map((item) => [item.name, item])),
+    staleTime: Infinity,
   });
 }
