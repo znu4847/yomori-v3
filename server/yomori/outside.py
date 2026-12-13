@@ -24,6 +24,14 @@ from yomori.models import Word, WordOutside
 PER_WORD = 3
 
 
+def plain(surface: str) -> bool:
+    """단어 하나의 표기로 남길 수 있는가. 띄어쓰기나 경로를 나누는 글자(/, \\)가 없고 점으로 시작하지 않는다.
+    "단어장에 넣기"가 표기로 노트 이름을 짓기 때문이다(`yomori.api.outside`)."""
+    return bool(surface) and not surface.startswith(".") and not any(
+        char.isspace() or char in "/\\" for char in surface
+    )
+
+
 def same_word(session: Session, surface: str, reading: str) -> Word | None:
     """단어장에서 표기가 같고 읽기가 (히라가나로 바꿔) 같은 단어. 여럿이면 나중에 들어온 것."""
     reading = hiragana(reading)
@@ -38,7 +46,7 @@ def keep(
 ) -> str:
     """후보 밖에서 떠오른 단어 하나. 단어장에 있으면 관련어로 잇고 `linked`, 없으면 남기고 `kept`,
     그 단어 자신이거나 이미 남긴 것이면 `same`이다. 이미 남긴 것의 종류는 바꾸지 않는다(처음 판단을 둔다).
-    단어장에 없고 넣을 수도 없는 것(읽기가 가나가 아니다, 표기에 띄어쓰기가 있다)은 남기지 않고 `invalid`다."""
+    단어장에 없고 넣을 수도 없는 것(읽기가 가나가 아니다, 표기가 `plain`이 아니다)은 남기지 않고 `invalid`다."""
     from yomori.agent.relate import link
 
     if kind not in values.WORD_RELATION_KIND or source not in values.OUTSIDE_SOURCE:  # 에이전트의 판단만 받는다
@@ -54,7 +62,7 @@ def keep(
             return "same"
         link(session, word.id, other.id, kind, None, judged=False)
         return "linked"
-    if not kana_only(reading) or any(char.isspace() for char in surface):
+    if not kana_only(reading) or not plain(surface):
         return "invalid"
     exists = session.scalar(select(WordOutside).where(
         WordOutside.word_id == word.id, WordOutside.surface == surface, WordOutside.reading == reading,
@@ -103,7 +111,7 @@ def from_dictionary(session: Session, connection: Connection, words: Iterable[Wo
     for word in words:
         for kind, surface, reading in references(connection, word.surface, word.reading):
             reading = hiragana(reading)
-            if same_word(session, surface, reading) is not None:
+            if not plain(surface) or not kana_only(reading) or same_word(session, surface, reading) is not None:
                 continue
             if session.scalar(select(WordOutside.id).where(
                 WordOutside.word_id == word.id, WordOutside.surface == surface, WordOutside.reading == reading,

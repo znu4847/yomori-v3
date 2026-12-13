@@ -628,13 +628,22 @@ def merge_words(session: Session, source: Word, target: Word) -> None:
             link.word = target
 
     # 단어장에 없는 비슷한 말·반대말. 남는 단어에 이미 있거나 남는 단어 자신을 가리키는 줄은 버린다
-    held = {(row.surface, row.reading) for row in session.scalars(select(WordOutside).where(WordOutside.word_id == target.id))}
+    # 같은 단어의 줄이 둘이면 에이전트가 판단한 줄을 사전이 가리키기만 한 줄보다 앞에 둔다
+    held = {(row.surface, row.reading): row for row in session.scalars(
+        select(WordOutside).where(WordOutside.word_id == target.id)
+    )}
     for row in list(session.scalars(select(WordOutside).where(WordOutside.word_id == source.id))):
-        if (row.surface, row.reading) in held or (row.surface, row.reading) == (target.surface, hiragana(target.reading)):
+        key = (row.surface, row.reading)
+        kept = held.get(key)
+        if key == (target.surface, hiragana(target.reading)):
+            session.delete(row)
+        elif kept is not None:
+            if kept.source == "사전" and row.source == "에이전트":
+                kept.kind, kept.source, kept.run_id = row.kind, row.source, row.run_id
             session.delete(row)
         else:
             row.word_id = target.id
-            held.add((row.surface, row.reading))
+            held[key] = row
 
     for intake in session.scalars(select(Intake).where(Intake.word_id == source.id)):
         intake.word = target

@@ -16,7 +16,7 @@ from yomori.importer.relate import find_candidates, load_vocabulary
 from yomori.importer.run import run_import
 from yomori.jmdict.load import load, ref_rows
 from yomori.jmdict.lookup import open_dictionary
-from yomori.jmdict.refs import references
+from yomori.jmdict.refs import links, references
 from yomori.kanjidic.load import load as load_kanji
 from yomori.main import create_app
 from yomori.models import Task, Word, WordOutside
@@ -46,6 +46,8 @@ WORDS = [
     # 읽기에만 쓰이는 뜻의 참조는 다른 읽기에는 붙지 않는다
     entry("7", ["上手"], "うわて", "upper part", related=[["上座"]], applies_to_kana=["うわて"]),
     entry("8", ["上座"], "かみざ", "seat of honour"),
+    # 읽기가 다른 같은 표기. 읽기 없는 참조(入口의 門)는 사전의 첫 읽기(もん)만 가리킨다
+    entry("10", ["門"], "かど", "gate of a house"),
 ]
 
 
@@ -92,11 +94,15 @@ def test_references_resolve_readings_and_respect_restrictions(refs_dictionary):
         assert references(connection, "上手", "じょうず") == [("반의", "下手", "へた")]
         assert references(connection, "上手", "うわて") == [("참조", "上座", "かみざ")]
         assert references(connection, "없는말", "ない") == []
+        # 단어장의 단어끼리의 짝(후보)도 같은 읽기를 본다. 門(かど)은 入口의 참조가 아니다
+        found = links(connection, [(1, "入口", "いりぐち"), (2, "門", "もん"), (3, "門", "かど"), (4, "出口", "でぐち")])
+        assert {word: sorted(others) for word, others in found.items()} == {1: [2, 4], 2: [1], 4: [1]}
     # 참조가 없는 옛 사본에서는 아무것도 내지 않는다
     with sqlite3.connect(refs_dictionary) as connection:
         connection.execute("DROP TABLE dict_ref")
     with open_dictionary() as connection:
         assert references(connection, "入口", "いりぐち") == []
+        assert links(connection, [(1, "入口", "いりぐち"), (4, "出口", "でぐち")]) == {}
 
 
 def test_new_words_keep_dictionary_rows_and_offer_wordbook_ones_as_candidates(session, notes, refs_dictionary):

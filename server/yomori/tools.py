@@ -609,8 +609,8 @@ def add_other(context: Context, word_id: int, surface: str, reading: str, kind: 
         raise Refused("surface와 reading이 있어야 한다")
     if not kana_only(reading):
         raise Refused("reading은 가나로만 쓴다")
-    if any(char.isspace() for char in surface):
-        raise Refused("surface에 띄어쓰기를 넣지 않는다")
+    if not outside.plain(surface):
+        raise Refused("surface는 단어 하나의 표기다(띄어쓰기, /, \\를 넣지 않는다)")
     done = sum(1 for arguments in context.session.scalars(select(ToolCall.arguments).where(
         ToolCall.task_id == context.task.id, ToolCall.tool == "add_other", ToolCall.ok.is_(True),
     )) if isinstance(arguments, dict) and arguments.get("word_id") == word.id)

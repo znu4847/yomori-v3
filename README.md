@@ -140,6 +140,8 @@ tools/install-dictionaries ~/yomori-v3-data/main
 
 `tools/install-dictionaries <데이터 폴더>`는 `server/.venv`의 파이썬으로 JMdict, KANJIDIC2, 한자 관계(구성 요소가 같은 한자, 형태가 비슷한 한자), 소리가 비슷한 한자를 차례로 받아(`yomori.*.download`) 넣는다(`yomori.*.load`). 받은 원본은 `<데이터 폴더>/jmdict/`, 사전은 `<데이터 폴더>/jmdict.sqlite3`이다. 마지막에 `勘案`을 찾아 보아 사전이 들었는지 확인한다. 인터넷에 닿아야 한다.
 
+사전에는 JMdict의 참조와 반의어(`dict_ref`)도 든다. 이것이 없는 옛 사전은 받은 원본으로 다시 만들고(`server/`에서 `YOMORI_DATA_DIR=<데이터 폴더> .venv/bin/python -m yomori.jmdict.load`, 십여 초), 이미 있는 단어에 사전의 참조와 반의어를 한 번 남긴다(`python -m yomori.outside`, 몇 번 돌려도 같다). 서버와 작업꾼은 그동안 멈춰 둔다.
+
 화면을 빌드한다.
 
 ```bash

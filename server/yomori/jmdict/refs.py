@@ -86,9 +86,16 @@ def links(connection: Connection, words: Iterable[tuple[int, str, str]]) -> dict
         ):
             for word_id in by_key.get((surface, hiragana(reading)), ()):
                 entries[entry].append((word_id, surface, reading, is_kanji))
+    # 읽기가 없는 참조는 `references`와 같이 그 표기의 첫 읽기로 본다(줄과 후보가 같은 단어를 가리키게)
+    readings: dict[str, str | None] = {}
     for chunk in batched(list(entries), CHUNK):
         for ref in connection.execute(select(*REF).where(DictRef.entry_id.in_(chunk))):
-            targets = by_key.get((ref.text, hiragana(ref.reading)), set()) if ref.reading else by_surface.get(ref.text, set())
+            if ref.text not in by_surface:
+                continue
+            if not ref.reading and ref.text not in readings:
+                readings[ref.text] = target_reading(connection, ref)
+            reading = ref.reading or readings[ref.text]
+            targets = by_key.get((ref.text, hiragana(reading)), set()) if reading else set()
             for word_id, surface, reading, is_kanji in entries[ref.entry_id]:
                 if not applies(ref, surface, reading, is_kanji):
                     continue

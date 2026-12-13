@@ -54,6 +54,9 @@ def test_relate_keeps_others_that_are_not_in_the_wordbook(session, client):
     # 넣을 수 없는 줄(읽기가 가나가 아니다, 표기에 띄어쓰기가 있다)도 남기지 않는다
     odd = relate_task(session, [(exit_, [])])
     send(client, odd, answer(1, [], [("退出", "taishutsu", "반의"), ("退 出", "たいしゅつ", "반의"), ("退場", "たいじょう(退場)", "반의")]))
+    # 표기로 노트 이름을 지으므로 경로를 나누는 글자가 든 표기도 남기지 않는다
+    path = relate_task(session, [(exit_, [])])
+    send(client, path, answer(1, [], [("退出/退場", "たいしゅつ", "반의"), ("../../退出", "たいしゅつ", "반의"), ("退出\\退場", "たいしゅつ", "반의")]))
     assert relations(session) == []
     assert kept(session) == [("入口", "玄関", "げんかん", "유의", "에이전트")]
     assert session.scalar(select(WordOutside.run_id)) == task.run_id
@@ -143,12 +146,18 @@ def test_merging_words_keeps_their_rows(session):
         WordOutside(word_id=exit_.id, surface="退出", reading="たいしゅつ", kind="반의", source="에이전트"),
         WordOutside(word_id=entrance.id, surface="退出", reading="たいしゅつ", kind="동의", source="에이전트"),
         WordOutside(word_id=exit_.id, surface="入口", reading="いりぐち", kind="동의", source="에이전트"),
+        WordOutside(word_id=exit_.id, surface="門", reading="もん", kind="유의", source="에이전트"),
+        WordOutside(word_id=entrance.id, surface="門", reading="もん", kind="참조", source="사전"),
     ])
     session.commit()
     merge_words(session, exit_, entrance)
     session.commit()
-    # 옮기되, 남는 단어에 이미 있는 것(退出)과 남는 단어 자신(入口)은 버린다
-    assert kept(session) == [("入口", "玄関", "げんかん", "유의", "에이전트"), ("入口", "退出", "たいしゅつ", "동의", "에이전트")]
+    # 옮기되, 남는 단어에 이미 있는 것(退出)과 남는 단어 자신(入口)은 버린다.
+    # 같은 단어가 사전의 줄로만 있으면(門) 에이전트의 판단으로 바꾼다
+    assert kept(session) == [
+        ("入口", "玄関", "げんかん", "유의", "에이전트"), ("入口", "退出", "たいしゅつ", "동의", "에이전트"),
+        ("入口", "門", "もん", "유의", "에이전트"),
+    ]
 
 
 def test_import_button_refuses_kana_words_and_links_words_already_in(session, client):
@@ -219,6 +228,7 @@ def test_word_agent_leaves_other_words_with_add_other(session, vocab, client):
     ):
         assert refused["ok"] is False and said in refused["message"]
     assert other("出発", "出 立", "しゅったつ")["ok"] is False
+    assert other("出発", "../出立", "しゅったつ")["ok"] is False
     assert other("出発", "発車", "はっしゃ")["ok"]
     # 이은 것(明日)과 남긴 것을 합쳐 단어마다 작업 하나에 셋까지 받는다
     limited = other("出発", "門出", "かどで")
@@ -238,14 +248,16 @@ def test_migration_backfills_others_from_finished_relate_tasks(database):
             "finished_at) VALUES ('relate', :input, :target, :output, :status, '넣기', NULL, 'v2', 0, "
             "'2026-12-14 00:00:00', '2026-12-14 01:00:00')")
     with engine.begin() as connection:
-        # 入場은 그 작업의 후보였고, 門은 그 뒤에 단어장에 들어왔다(그때는 버려졌다)
-        for word_id, surface, reading in ((1, "入口", "いりぐち"), (2, "出口", "でぐち"), (3, "入場", "にゅうじょう"),
-                                          (4, "門", "もん")):
+        # 入場은 그 작업의 후보였고, 門은 그 작업이 끝난 뒤에 단어장에 들어왔다(그때는 버려졌다).
+        # 通路는 그때 이미 있었다(그때 이어졌고, 지금 짝이 없으면 학습자가 지운 것이다)
+        for word_id, surface, reading, at in (
+            (1, "入口", "いりぐち", "00"), (2, "出口", "でぐち", "00"), (3, "入場", "にゅうじょう", "00"),
+            (4, "門", "もん", "02"), (5, "出入口", "でいりぐち", "00"), (6, "通路", "つうろ", "00"),
+        ):
             connection.execute(text(
                 "INSERT INTO word (id, surface, reading, source, agent_done, edited, needs_review, created_at, "
-                "updated_at) VALUES (:id, :surface, :reading, '책', 0, 0, 0, '2026-12-14 00:00:00', "
-                "'2026-12-14 00:00:00')"
-            ), {"id": word_id, "surface": surface, "reading": reading})
+                "updated_at) VALUES (:id, :surface, :reading, '책', 0, 0, 0, :at, :at)"
+            ), {"id": word_id, "surface": surface, "reading": reading, "at": f"2026-12-14 {at}:00:00"})
         output = {"words": [
             {"ref": 1, "relations": [], "others": [
                 {"surface": "玄関", "reading": "ゲンカン", "kind": "유의"},  # 남긴다(히라가나로)
@@ -258,9 +270,13 @@ def test_migration_backfills_others_from_finished_relate_tasks(database):
                 {"surface": "退場", "reading": "taijou", "kind": "반의"},
             ]},
             {"ref": 3, "relations": [], "others": "모양이 틀렸다"},
+            {"ref": 4, "relations": [], "others": [
+                {"surface": "通路", "reading": "つうろ", "kind": "유의"},
+                {"surface": "退出/退場", "reading": "たいしゅつ", "kind": "반의"},  # 경로를 나누는 글자가 있다
+            ]},
         ]}
-        given = {"words": [{"candidates": [{"id": 3}]}, {"candidates": []}, {"candidates": []}]}
-        values = {"target": json.dumps({"word": [1, 2, 99]}), "output": json.dumps(output, ensure_ascii=False),
+        given = {"words": [{"candidates": [{"id": 3}]}, {"candidates": []}, {"candidates": []}, {"candidates": []}]}
+        values = {"target": json.dumps({"word": [1, 2, 99, 5]}), "output": json.dumps(output, ensure_ascii=False),
                   "input": json.dumps(given)}
         connection.execute(text(task), {**values, "status": "끝남"})
         # 끝나지 않은 작업의 출력은 보지 않는다
@@ -274,7 +290,7 @@ def test_migration_backfills_others_from_finished_relate_tasks(database):
         (1, "玄関", "げんかん", "유의", "에이전트"), (1, "退出", "たいしゅつ", "반의", "에이전트"),
     ]
     assert rows[0][5].startswith("2026-12-14 01:00:00")
-    # 뒤에 들어온 門은 관련어로 잇는다(出口의 줄). 후보였던 入場은 잇지 않는다. 같은 짝은 한 번이다
+    # 뒤에 들어온 門은 관련어로 잇는다(出口의 줄). 후보였던 入場과 그때 이미 있던 通路는 잇지 않는다
     with engine.connect() as connection:
         assert connection.execute(text(
             "SELECT word_a_id, word_b_id, kind, created_by FROM word_relation ORDER BY id")).all() == [(2, 4, "유의", "에이전트")]
