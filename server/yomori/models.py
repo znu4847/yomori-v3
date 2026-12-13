@@ -265,6 +265,9 @@ class Run(Base):
     # 줄: 상태와 줄에 선 때. 노트 폴더의 넣기는 줄을 거치지 않아 둘 다 비어 있다
     queue: Mapped[str | None] = mapped_column(choice("queue", values.RUN_QUEUE))
     queued_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 줄의 넣기가 노트를 두기 전, 그 자리(노트 폴더에서 본 이름)마다의 글. 없던 자리는 null이다.
+    # 넣다가 실패하거나 서버가 멈추면 이것으로 되돌린다. 넣기를 마치면 비운다
+    note_before: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     def __str__(self) -> str:
         return f"실행 {self.id} ({self.started_at or '대기'})"

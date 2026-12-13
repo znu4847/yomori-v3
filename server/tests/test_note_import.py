@@ -56,9 +56,13 @@ def client(session, notes, judged):
 
 @pytest.fixture(autouse=True)
 def no_drafts():
+    from yomori.api import notes as notes_api
+
     import_queue.drafts.clear()
+    notes_api.answered.clear()
     yield
     import_queue.drafts.clear()
+    notes_api.answered.clear()
 
 
 def put_file(client, name, body, mode=None):
@@ -584,6 +588,8 @@ def test_same_name_in_another_format_replaces_the_old_one(session, client, judge
 def test_recover_takes_out_the_note_of_an_interrupted_run(session, notes):
     stuck = Run(source="file", note="0001.md", format="kanji_card", note_text=CARD, queue="started", queued_at=utc_now())
     changed = Run(source="file", note="0002.md", format="kanji_card", note_text=CARD_2, queue="started", queued_at=utc_now())
+    stuck.note_before = {".uploads/카드/0001.md": None, ".uploads/어휘/0001.md": None}
+    changed.note_before = {".uploads/카드/0002.md": None}
     session.add_all([stuck, changed])
     session.commit()
     write(notes, ".uploads/카드/0001.md", CARD)
