@@ -158,7 +158,14 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false,
       dispatch({ type: "sample", file, text });
       setPicking(false);
       // 고른 단추가 목록과 함께 사라지므로 글이 들어간 상자로 초점을 옮긴다
-      requestAnimationFrame(() => pasteBox.current?.focus());
+      // 글의 처음이 보이게 커서를 맨 앞에 둔다
+      requestAnimationFrame(() => {
+        const box = pasteBox.current;
+        if (!box) return;
+        box.focus({ preventScroll: true });
+        box.setSelectionRange(0, 0);
+        box.scrollTop = 0;
+      });
     }} />}
     {form.path === "paste" && form.sample && <p className="admin-hint">샘플 {form.sample.replace(/\.md$/, "")}</p>}
     {form.path === "paste"
