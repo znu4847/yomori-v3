@@ -15,23 +15,37 @@ Tailscale Funnel로 관문(`python -m yomori.gateway`) 하나를 인터넷에 �
 
 ## 관문 띄우기
 
-관문은 호스트에서 사용자 서비스로 돈다(sudo 없이). 저장소 사본(작업 트리가 아닌 고정된 곳)의 `server/`에서:
+관문은 호스트에서 사용자 서비스로 돈다(sudo 없이). 설정은 저장소 밖의 환경 파일 하나(`~/.config/yomori/public-gateway.env`, systemd의 EnvironmentFile 꼴, 권한 600)에 둔다.
+
+```
+YOMORI_GW_ROOT=<데이터>/public
+YOMORI_GW_SOCKET=<데이터>/public/run/gateway.sock
+YOMORI_GW_PUBLIC_URL=https://yomori-demo.<tailnet>.ts.net
+YOMORI_GW_EXAMPLE_DIR=<데이터>/demo                 # 단어장 예시
+YOMORI_GW_DICTIONARY=<데이터>/demo/jmdict.sqlite3
+YOMORI_GW_WEB_DIR=<사본>/web/dist
+YOMORI_GW_GOOGLE_ENV=/nonexistent/google-oauth.env  # Google 로그인은 하지 않는다(v4)
+YOMORI_GW_CONFIG=/nonexistent/gateway.env
+YOMORI_GW_SHARED_DATABASES=<개인용 단어장>:<실험실 단어장들>  # 하루 몫을 함께 센다
+YOMORI_GW_START=1                                   # 처음부터 시작(0이면 "준비 중")
+YOMORI_GW_MCP_REGISTER=1
+YOMORI_GW_SEED=<시드 단어장>/yomori.sqlite3
+YOMORI_GW_PRACTICE_NOTES=<연습 노트 폴더>
+YOMORI_GW_PRACTICE_GUIDE=<안내 문서>
+YOMORI_GW_PRACTICE_FIRST=<먼저 넣을 노트 이름>
+```
+
+가격 단가표는 `~/.config/yomori/prices.json`(`docs/login.md`의 "맨 위 띠"). 저장소 사본(작업 트리가 아닌 고정된 곳)의 `server/`에서:
 
 ```bash
 mkdir -p -m 700 ~/dev/yomori-v3-data/public/run
 systemd-run --user --unit=yomori-public-gateway --collect --property=Restart=on-failure \
-  --working-directory="$PWD" \
-  --setenv=YOMORI_GW_ROOT="$HOME/dev/yomori-v3-data/public" \
-  --setenv=YOMORI_GW_SOCKET="$HOME/dev/yomori-v3-data/public/run/gateway.sock" \
-  --setenv=YOMORI_GW_PUBLIC_URL=https://yomori-demo.<tailnet>.ts.net \
-  --setenv=YOMORI_GW_EXAMPLE_DIR="$HOME/dev/yomori-v3-data/demo" \
-  --setenv=YOMORI_GW_DICTIONARY="$HOME/dev/yomori-v3-data/demo/jmdict.sqlite3" \
-  --setenv=YOMORI_GW_WEB_DIR="$PWD/../web/dist" \
+  --working-directory="$PWD" --property=EnvironmentFile=$HOME/.config/yomori/public-gateway.env \
   .venv/bin/python -m yomori.gateway
 systemctl --user status yomori-public-gateway
 ```
 
-내리기는 `systemctl --user stop yomori-public-gateway`. 기록은 `journalctl --user -u yomori-public-gateway`와 `~/dev/yomori-v3-data/public/example.log`.
+설정을 바꾸면 `systemctl --user stop yomori-public-gateway` 뒤 위 명령으로 다시 띄운다(일시 유닛이라 내리면 없어진다). 기록은 `journalctl --user -u yomori-public-gateway`와 `~/dev/yomori-v3-data/public/example.log`.
 
 ## 되돌리기(읽기 전용 컨테이너로)
 
