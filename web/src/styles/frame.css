@@ -434,6 +434,139 @@ button:focus-visible, a:focus-visible {
   color: var(--red);
 }
 
+/* 공개 실습의 갈래 고르기(데모 / 내 단어장)와 그 안내 창 */
+.space-switch {
+  display: grid;
+  gap: var(--s2);
+}
+
+.space-error {
+  margin: var(--s8) var(--s12) 0;
+  font-size: var(--font-13);
+  color: var(--red);
+}
+
+.space-overlay {
+  z-index: 30;
+}
+
+.space-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--space-dialog-width), calc(100vw - 2 * var(--s16)));
+  max-height: calc(100dvh - 2 * var(--s32));
+  background: var(--paper);
+  border-radius: var(--s16);
+}
+
+.space-dialog h2 {
+  padding: var(--s20) var(--s20) 0;
+  font-size: var(--font-17);
+}
+
+.space-dialog-body {
+  display: grid;
+  gap: var(--s12);
+  padding: var(--s12) var(--s20);
+  overflow: auto;
+  font-size: var(--font-14);
+  line-height: 1.6;
+}
+
+.space-dialog-body p {
+  margin: 0;
+}
+
+.space-notice {
+  padding: var(--s10) var(--s12);
+  border-radius: var(--s8);
+  background: var(--gray);
+}
+
+.space-muted {
+  font-size: var(--font-13);
+  color: var(--muted);
+}
+
+.space-guide {
+  padding: var(--s4) var(--s14);
+  border: var(--stroke) solid var(--line);
+  border-radius: var(--s10);
+  font-size: var(--font-13);
+}
+
+.space-guide h2,
+.space-guide h3,
+.space-guide h4 {
+  margin: var(--s10) 0 var(--s4);
+  padding: 0;
+  font-size: var(--font-14);
+}
+
+.space-guide ul {
+  margin: var(--s4) 0;
+  padding-left: var(--s20);
+}
+
+.space-guide a {
+  color: var(--blue);
+}
+
+.space-notes {
+  display: grid;
+  gap: var(--s8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.space-notes details {
+  margin-top: var(--s4);
+  font-size: var(--font-13);
+  color: var(--muted);
+}
+
+.space-notes pre {
+  margin: var(--s4) 0 0;
+  padding: var(--s8);
+  border-radius: var(--s6);
+  background: var(--gray);
+  font-family: var(--font-ja);
+  font-size: var(--font-13);
+  white-space: pre-wrap;
+}
+
+.space-first {
+  margin-left: var(--s8);
+  font-size: var(--font-13);
+}
+
+.space-dialog button {
+  min-height: var(--touch-target);
+  border: var(--stroke) solid var(--strong-line);
+  border-radius: var(--s8);
+  padding: 0 var(--s16);
+}
+
+.space-dialog button:disabled {
+  opacity: var(--disabled-menu-opacity);
+}
+
+.space-dialog .space-primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.space-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s8);
+  padding: var(--s12) var(--s20) var(--s20);
+  border-top: var(--stroke) solid var(--light-line);
+}
+
 @media (orientation: portrait) {
   
 

@@ -86,7 +86,8 @@ class Store:
                 "SELECT id FROM user WHERE provider = ? AND subject = ?", (provider, subject),
             ).fetchone()
             if row is None:
-                count = self.connection.execute("SELECT COUNT(*) FROM user").fetchone()[0]
+                # 자리는 로그인 방식마다 센다(id 코드 사용자가 Google 사용자의 자리를 채우지 않는다)
+                count = self.connection.execute("SELECT COUNT(*) FROM user WHERE provider = ?", (provider,)).fetchone()[0]
                 if count >= max_users and not admin:
                     raise Full()
                 cursor = self.connection.execute(
@@ -96,6 +97,20 @@ class Store:
                 return User(cursor.lastrowid, provider, subject, admin)
             self.connection.execute("UPDATE user SET last_seen = ?, admin = ? WHERE id = ?", (now, int(admin), row[0]))
             return User(row[0], provider, subject, admin)
+
+    def find(self, provider: str, subject: str) -> User | None:
+        """있는 사용자만 찾는다(만들지 않는다)."""
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT id, admin FROM user WHERE provider = ? AND subject = ?", (provider, subject),
+            ).fetchone()
+            if row is None:
+                return None
+            # 마지막으로 온 때(한 시간에 한 번만 적는다). 오래 오지 않은 id를 나중에 정리할 때 쓴다
+            now = time.time()
+            self.connection.execute("UPDATE user SET last_seen = ? WHERE id = ? AND last_seen < ?",
+                                    (now, row[0], now - 3600))
+        return User(row[0], provider, subject, bool(row[1]))
 
     def users(self) -> list[User]:
         with self.lock:

@@ -39,6 +39,10 @@ def main() -> None:
         raise SystemExit(f"YOMORI_GW_SHARED_DATABASES의 파일이 없다: {', '.join(missing)}")
     if not settings.dictionary.is_file():
         raise SystemExit(f"사전이 없다: {settings.dictionary}")
+    if settings.mcp_register and len(settings.ports) > settings.max_registrations:
+        raise SystemExit(f"포트 자리({len(settings.ports)})가 MCP 등록 상한({settings.max_registrations})보다 많다")
+    if settings.example_dir is not None and not (settings.example_dir / "yomori.sqlite3").is_file():
+        raise SystemExit(f"단어장 예시 폴더에 단어장이 없다: {settings.example_dir}")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     # 요청마다 인스턴스 주소를 찍지 않는다
     logging.getLogger("httpx").setLevel(logging.WARNING)

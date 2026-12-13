@@ -1,10 +1,64 @@
-# 공개 데모 (읽기 전용)
+# 공개 실습
 
-Tailscale Funnel로 읽기 전용 yomori 하나를 인터넷에 내보낸다. 명세 "v3 개요"의 "공개 데모".
+Tailscale Funnel로 관문(`python -m yomori.gateway`) 하나를 인터넷에 내보낸다. 명세 "v3 개요"의 "공개 데모"와 "공개 실습". 관문의 구조와 규칙은 `docs/login.md`.
+
+```
+인터넷 → Funnel(443) → tailscale 컨테이너의 tailscaled → 127.0.0.1:8710 → relay 컨테이너
+       → 붙여 받은 유닉스 소켓 → 호스트의 관문 → 127.0.0.1의 단어장 서버(예시 8809, 사용자 8811~)
+```
 
 - `tailscale`: 공식 `tailscale/tailscale` 이미지. 노드 이름은 `yomori-demo`이고, Funnel로 443을 내보내 `http://127.0.0.1:8710`으로 넘긴다(`serve.json`)
-- `yomori`: 서버와 빌드한 화면(`web/dist`)만 담은 이미지. `network_mode: service:tailscale`로 tailscale 컨테이너의 네트워크를 함께 쓰고, 그 안의 `127.0.0.1:8710`에만 연다. `YOMORI_READ_ONLY=1`이라 `/api`의 쓰기 요청은 모두 403 `read_only`이고, 넣기의 줄도 돌지 않는다. 작업꾼과 Hermes는 없다. 루트가 아닌 사용자(uid 10001)로 돈다
+- `relay`: `relay.py` 하나를 도는 `python:3.13-slim`. `network_mode: service:tailscale`로 tailscale 컨테이너의 네트워크를 함께 쓰고, 그 안의 `127.0.0.1:8710`에서 받은 바이트를 소켓 폴더(`YOMORI_PUBLIC_RUN`, 기본 `~/dev/yomori-v3-data/public/run`)의 `gateway.sock`으로 그대로 옮긴다. 읽기 전용 파일 시스템, 권한 없음, 관문과 같은 uid
+- Funnel로 닿는 것은 관문 하나다. 관문은 사용자 인스턴스와 예시 서버에만 넘기고 8790 같은 호스트의 다른 서비스로 가는 길이 없다. tailscale 컨테이너는 userspace 모드라 그 안의 `127.0.0.1`은 호스트의 `127.0.0.1`이 아니다
 - 호스트에는 포트를 열지 않는다(`ports:` 없음). 호스트의 Tailscale과 다른 서비스는 건드리지 않는다
+- 관문이 꺼져 있으면 relay가 502를 돌려준다
+
+## 관문 띄우기
+
+관문은 호스트에서 사용자 서비스로 돈다(sudo 없이). 설정은 저장소 밖의 환경 파일 하나(`~/.config/yomori/public-gateway.env`, systemd의 EnvironmentFile 꼴, 권한 600)에 둔다.
+
+```
+YOMORI_GW_ROOT=<데이터>/public
+YOMORI_GW_SOCKET=<데이터>/public/run/gateway.sock
+YOMORI_GW_PUBLIC_URL=https://yomori-demo.<tailnet>.ts.net
+YOMORI_GW_EXAMPLE_DIR=<데이터>/demo                 # 데모(읽기 전용)
+YOMORI_GW_DICTIONARY=<데이터>/demo/jmdict.sqlite3
+YOMORI_GW_WEB_DIR=<사본>/web/dist
+YOMORI_GW_GOOGLE_ENV=/nonexistent/google-oauth.env  # Google 로그인은 하지 않는다(v4)
+YOMORI_GW_CONFIG=/nonexistent/gateway.env
+YOMORI_GW_SHARED_DATABASES=<개인용 단어장>:<실험실 단어장들>  # 하루 몫을 함께 센다
+YOMORI_GW_START=1                                   # 내 단어장(0이면 메뉴에 "준비 중")
+YOMORI_GW_MCP_REGISTER=1
+YOMORI_GW_SEED=<시드 단어장>/yomori.sqlite3
+YOMORI_GW_PRACTICE_NOTES=<연습 노트 폴더>
+YOMORI_GW_PRACTICE_GUIDE=<안내 문서>
+YOMORI_GW_PRACTICE_FIRST=<먼저 넣을 노트 이름>
+```
+
+가격 단가표는 `~/.config/yomori/prices.json`(`docs/login.md`의 "맨 위 띠"). 저장소 사본(작업 트리가 아닌 고정된 곳)의 `server/`에서:
+
+```bash
+mkdir -p -m 700 ~/dev/yomori-v3-data/public/run
+systemd-run --user --unit=yomori-public-gateway --collect --property=Restart=on-failure \
+  --working-directory="$PWD" --property=EnvironmentFile=$HOME/.config/yomori/public-gateway.env \
+  .venv/bin/python -m yomori.gateway
+systemctl --user status yomori-public-gateway
+```
+
+설정을 바꾸면 `systemctl --user stop yomori-public-gateway` 뒤 위 명령으로 다시 띄운다(일시 유닛이라 내리면 없어진다). 기록은 `journalctl --user -u yomori-public-gateway`와 `~/dev/yomori-v3-data/public/example.log`.
+
+## 되돌리기(읽기 전용 컨테이너로)
+
+이 변경 전에는 `yomori` 서비스(이 폴더의 `Dockerfile`로 만든 읽기 전용 서버)가 8710에 열려 있었다. 그 이미지는 `yomori-demo:readonly-6ecd040`으로도 남겨 두었다. 되돌릴 때는 변경 전 커밋의 이 폴더에서 같은 프로젝트 이름으로 올린다. tailscale 노드(볼륨 `yomori-demo_tailscale-state`)는 그대로 이어진다.
+
+```bash
+git -C <저장소> worktree add /tmp/yomori-demo-6ecd040 6ecd040
+cd /tmp/yomori-demo-6ecd040/deploy/demo
+docker compose up -d --build --remove-orphans
+systemctl --user stop yomori-public-gateway
+```
+
+`--remove-orphans`가 `relay`를 내린다. 다 되돌린 뒤 `git -C <저장소> worktree remove /tmp/yomori-demo-6ecd040`.
 
 ## 커널 모드가 아니라 userspace 모드
 
@@ -12,7 +66,7 @@ Tailscale Funnel로 읽기 전용 yomori 하나를 인터넷에 내보낸다. �
 
 ## 데이터
 
-저장소 밖의 데모 폴더를 `/data`에 읽기 전용(`:ro`)으로 붙인다. 기본은 `~/dev/yomori-v3-data/demo`이고 `YOMORI_DEMO_DATA`로 바꾼다.
+"데모"는 저장소 밖의 데모 폴더(기본 `~/dev/yomori-v3-data/demo`)를 관문이 `YOMORI_READ_ONLY=1` 서버로 `127.0.0.1:8809`에 띄워 보인다(`YOMORI_GW_EXAMPLE_DIR`). 관문도 그 서버로는 GET·HEAD만 넘긴다. 예전 컨테이너는 같은 폴더를 `/data`에 `:ro`로 붙였다(`YOMORI_DEMO_DATA`).
 
 ```
 <데모 폴더>/
@@ -60,7 +114,7 @@ docker compose down
 
 노드의 상태는 볼륨 `yomori-demo_tailscale-state`에 남는다. 다시 띄워도 같은 노드다(`TS_AUTH_ONCE`). 노드를 없애려면 `docker compose down -v` 뒤에 관리 화면에서 기기를 지운다.
 
-## 키 없이 이미지만 시험하기
+## 예전 읽기 전용 이미지만 시험하기(키 없이)
 
 ```bash
 docker compose build

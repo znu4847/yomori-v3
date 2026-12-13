@@ -41,10 +41,11 @@ class GatewaySettings:
     idle_seconds: int = 900
     # 전체에서 한꺼번에 도는 작업꾼의 수. 1이면 모든 사용자가 한 줄에 선다
     max_workers: int = 1
-    # 사용자 하나가 쓸 수 있는 토큰(넣기 전부의 합). 닿으면 새 노트를 받지 않고 작업꾼도 붙이지 않는다
-    user_token_budget: int = 300_000
-    # 모든 사용자의 토큰 합의 상한(누적). 닿으면 모두 멈춘다
-    total_token_cap: int = 30_000_000
+    # 사용자 하나가 쓸 수 있는 토큰(넣기 전부의 합). 0이면 두지 않는다. 공개 실습은 사람마다 두지 않고 사용자 전체의
+    # 하루 몫(`users_daily_tokens`) 하나로 센다(명세 "v3 개요" 공개 실습, 2026-12-14). 한 사람이 몫을 다 쓸 수 있다
+    user_token_budget: int = 0
+    # 모든 사용자의 토큰 합의 상한(누적, 안전장치). 0이면 두지 않는다
+    total_token_cap: int = 0
     # 하루 몫(명세 "v3 워크플로"의 "토큰"). OpenAI 데이터 공유 프로그램의 무료 몫(terra, luna 합쳐 하루 10M)을
     # 이 관문 밖(개인용 8790, 실험실)과 함께 쓴다. 날은 UTC 0시(한국 9시)에 바뀐다
     daily_tokens: int = 10_000_000
@@ -60,12 +61,42 @@ class GatewaySettings:
     # 이메일은 Google의 확인된 이메일과 견주기만 하고 저장하지 않는다. `admin_subs`는 `google:<sub>`, `dev:<이름>`
     admin_emails: frozenset[str] = field(default_factory=frozenset, repr=False)
     admin_subs: frozenset[str] = field(default_factory=frozenset, repr=False)
+    # 공개 실습(명세 "v3 개요"의 "공개 실습"): 앱의 메뉴에서 "데모"와 "내 단어장"을 고른다.
+    # 단어장 예시: 이 폴더(yomori.sqlite3, jmdict.sqlite3)를 읽기 전용 서버로 127.0.0.1:`example_port`에 띄워 보인다
+    example_dir: Path | None = None
+    example_port: int = 8809
+    # 내 단어장: 켜면 처음 고를 때 id 코드를 발급해 시드 단어장을 준다(로그인 대신). 코드는 쿠키에만 `id_days`일 둔다(화면에 보이지 않는다)
+    start_enabled: bool = False
+    id_days: int = 180
+    # 남용 막기: 한 IP가 한 시간에 만드는 id, 모두가 한 시간에 만드는 id
+    ids_per_ip_hour: int = 3
+    # id 코드 사용자의 자리(로그인 사용자의 `max_users`와 따로 센다). 차면 새 id를 만들지 않는다
+    max_code_users: int = 100
+    ids_per_hour: int = 30
+    # 고를 수 있는 연습 노트(저장소 밖의 폴더, 설정으로만 준다): 이 폴더의 .md 노트, 함께 보일 안내 문서,
+    # 먼저 넣어 보라고 앞에 둘 노트(파일 이름에서 .md를 뺀 것), 넣을 형식
+    practice_notes: Path | None = None
+    practice_guide: Path | None = None
+    practice_first: str = ""
+    practice_format: str = "vocab"
+    # 연습 노트를 넣는 방식. 방식 B는 지금 한자 카드 전용이라(어휘를 B로 넣으면 관련어와 예문이 만들어지지 않는다) v2다
+    practice_mode: str = "v2"
+    # 새 사용자의 단어장을 빈 것 대신 이 시드 단어장(yomori.sqlite3)의 사본으로 시작한다(저장소 밖, 설정으로만)
+    seed_database: Path | None = None
+    # 모델별 정가 단가표(JSON, 100만 토큰당 달러: {"모델": {"input": .., "cached_input": .., "cache_write": .., "output": ..}}).
+    # cached_input, cache_write는 없으면 input 값. 파일이 없거나 모르는 모델이면 가격은 "—"
+    prices_file: Path | None = None
+    # 켜면 작업꾼을 붙일 때 공용 `yomori` 프로필에 그 포트의 MCP 등록을 더하고, 인스턴스가 내려가면 지운다.
+    # 등록은 포트 자리마다 하나라서 등록 수는 `ports`의 수(최대 `max_registrations`)를 넘지 않는다
+    mcp_register: bool = False
+    max_registrations: int = 10
     # 인스턴스에 주는 노트 하나의 상한(바이트, `YOMORI_NOTE_MAX_BYTES`). 카드 몇 장 분량이다
     note_max_bytes: int = 8 * 1024
     # 관문이 받는 요청 본문의 상한(바이트)
     max_body_bytes: int = 256 * 1024
-    # 실습에서 고를 수 있는 넣기 방식. v2는 Hermes의 기본 프로필로 부르므로 뺀다(`docs/login.md`)
-    allowed_modes: tuple[str, ...] = ("A", "B")
+    # 실습에서 고를 수 있는 넣기 방식(명세 "v3 개요" 공개 실습, 2026-12-14 znu): 단계별 · 도구 없음(v2), 단계별 · 사전 찾기(A),
+    # 에이전트(agent, 서버가 형식을 정한 뒤 B나 C로 바꿔 적는다). B와 C를 직접 보내는 것은 받지 않는다(`docs/login.md`)
+    allowed_modes: tuple[str, ...] = ("v2", "A", "agent")
     writes_per_minute: int = 30
     notes_per_day: int = 5
     # 새 사용자를 이만큼까지만 받는다(실습 인원)
@@ -79,6 +110,11 @@ class GatewaySettings:
     @property
     def public(self) -> bool:
         return bool(self.public_url)
+
+    @property
+    def landing(self) -> bool:
+        """공개 실습의 첫 화면(두 갈래)을 보이는가."""
+        return self.example_dir is not None or self.start_enabled
 
     @property
     def dev_login_enabled(self) -> bool:
@@ -136,6 +172,10 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         value = env.get(name, "").strip()
         return int(value) if value else default
 
+    def path_or_none(name: str) -> Path | None:
+        value = env.get(name, "").strip()
+        return Path(value).expanduser().resolve() if value else None
+
     web = env.get("YOMORI_GW_WEB_DIR", "").strip()
     socket = env.get("YOMORI_GW_SOCKET", "").strip()
     ports = env.get("YOMORI_GW_PORTS", "").strip()
@@ -152,21 +192,35 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         ports=ports_value(ports) if ports else tuple(range(8811, 8821)),
         hermes_bin=env.get("YOMORI_HERMES_BIN", "~/.local/bin/hermes"),
         idle_seconds=number("YOMORI_GW_IDLE_SECONDS", 900),
+        example_dir=Path(env["YOMORI_GW_EXAMPLE_DIR"]).expanduser().resolve() if env.get("YOMORI_GW_EXAMPLE_DIR") else None,
+        example_port=number("YOMORI_GW_EXAMPLE_PORT", 8809),
+        start_enabled=env.get("YOMORI_GW_START", "") == "1",
         max_workers=number("YOMORI_GW_MAX_WORKERS", 1),
-        user_token_budget=number("YOMORI_GW_USER_TOKENS", 300_000),
-        total_token_cap=number("YOMORI_GW_TOTAL_TOKENS", 30_000_000),
+        user_token_budget=number("YOMORI_GW_USER_TOKENS", 0),
+        total_token_cap=number("YOMORI_GW_TOTAL_TOKENS", 0),
         note_max_bytes=number("YOMORI_GW_NOTE_MAX_BYTES", 8 * 1024),
         daily_tokens=number("YOMORI_GW_DAILY_TOKENS", 10_000_000),
-        users_daily_tokens=number("YOMORI_GW_USERS_DAILY_TOKENS", 6_000_000),
+        users_daily_tokens=number("YOMORI_GW_USERS_DAILY", number("YOMORI_GW_USERS_DAILY_TOKENS", 6_000_000)),
         daily_reserve=number("YOMORI_GW_DAILY_RESERVE", 300_000),
         shared_databases=tuple(Path(path).expanduser() for path in env.get("YOMORI_GW_SHARED_DATABASES", "").split(":")
                                if path.strip()),
         allowed_models=models,
         admin_emails=frozenset(word.lower() for word in words(env.get("YOMORI_ADMIN_EMAILS", ""))),
         admin_subs=frozenset(words(env.get("YOMORI_ADMIN_SUBS", ""))),
-        allowed_modes=tuple(m.strip() for m in env.get("YOMORI_GW_MODES", "A,B").split(",") if m.strip()),
+        allowed_modes=tuple(m.strip() for m in env.get("YOMORI_GW_MODES", "v2,A,agent").split(",") if m.strip()),
         fence_seconds=number("YOMORI_GW_FENCE_SECONDS", 900),
         writes_per_minute=number("YOMORI_GW_WRITES_PER_MINUTE", 30),
         notes_per_day=number("YOMORI_GW_NOTES_PER_DAY", 5),
         max_users=number("YOMORI_GW_MAX_USERS", 30),
+        ids_per_ip_hour=number("YOMORI_GW_IDS_PER_IP_HOUR", 3),
+        max_code_users=number("YOMORI_GW_MAX_CODE_USERS", 100),
+        ids_per_hour=number("YOMORI_GW_IDS_PER_HOUR", 30),
+        mcp_register=env.get("YOMORI_GW_MCP_REGISTER", "") == "1",
+        practice_notes=path_or_none("YOMORI_GW_PRACTICE_NOTES"),
+        practice_guide=path_or_none("YOMORI_GW_PRACTICE_GUIDE"),
+        practice_first=env.get("YOMORI_GW_PRACTICE_FIRST", "").strip(),
+        practice_format=env.get("YOMORI_GW_PRACTICE_FORMAT", "vocab").strip() or "vocab",
+        practice_mode=env.get("YOMORI_GW_PRACTICE_MODE", "v2").strip() or "v2",
+        seed_database=path_or_none("YOMORI_GW_SEED"),
+        prices_file=Path(env.get("YOMORI_GW_PRICES", "~/.config/yomori/prices.json")).expanduser(),
     )

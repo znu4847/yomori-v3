@@ -158,6 +158,7 @@ hermes -p yomori config set tools.tool_search.enabled off
 ```
 
 - `--clone`은 지금의 프로필에서 설정과 키를 베껴 온다. API 키와 공급자는 평소 Hermes에 넣던 대로 넣는다. 작업꾼은 `--provider openai-api`와 모델 `gpt-5.6-luna`(메모와 한자 음훈은 `gpt-5.6-terra`)로 부른다. 다른 공급자나 모델을 쓰려면 작업꾼에 `YOMORI_HERMES_PROVIDER`, `YOMORI_HERMES_MODEL`(가벼운 작업과 카드 에이전트), `YOMORI_HERMES_HEAVY_MODEL`(메모와 한자 음훈)을 준다. 비우면 위의 값이다
+- 작업꾼은 Hermes를 부를 때 응답 스트림의 유휴 기준 `HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS`를 120초로 준다. Hermes의 기본값(작은 요청은 12초)은 모델이 추론하는 동안 조용한 정상 응답을 끊고 다시 보낸다. 값은 작업꾼의 `YOMORI_HERMES_STREAM_IDLE`로 바꾼다. 작업꾼의 환경에 `HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS`가 이미 있으면 그것을 따른다. Hermes의 설정 파일은 바꾸지 않는다
 - `tools.tool_search.enabled`는 이 프로필에서만 끈다. 켜 두면 Hermes가 MCP 도구를 tool_search 다리를 거쳐 찾아 부르는데, 예문 작업 하나에 토큰이 약 190k 들었다. 끄고 도구를 바로 실으니 약 25.8k였다
 
 MCP 서버를 방식마다 등록한다. 이름은 A가 `yomori-a`, B가 `yomori-b`이고, `YOMORI_SERVER`에 그 방식을 넣을 v3 서버의 주소를 준다. 묻는 것에 답하도록 `printf 'Y\n' |`를 앞에 붙인다.
