@@ -23,6 +23,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from yomori import values
 from yomori.gateway import policy
 from yomori.gateway.config import GatewaySettings
 from yomori.gateway.example import Example
@@ -720,8 +721,12 @@ def create_gateway(
             return error(429, "budget", "이 계정의 실습 토큰을 다 썼습니다")
         if reason == "total_cap":
             return error(429, "budget", "실습 전체의 토큰 상한에 닿았습니다. 다음 회차를 기다려 주십시오")
+        # "단어장에 넣기"는 본문이 없고 방식이 정해져 있다(워크플로 + 에이전트). 노트 하나로 센다
+        outside_import = policy.is_outside_import(request.method, full)
         if policy.is_note(request.method, full):
             mode = (await request.form()).get("mode") or "v2"
+        elif outside_import:
+            mode = values.OUTSIDE_IMPORT_MODE
         else:
             try:
                 parsed = json.loads(body or b"null")
@@ -731,7 +736,7 @@ def create_gateway(
         if mode is not None and mode not in settings.allowed_modes:
             allowed = ", ".join(settings.allowed_modes)
             return error(403, "mode_not_allowed", f"실습에서 고를 수 있는 방식은 {allowed}입니다")
-        if policy.is_note(request.method, full) and not limits.note(user_id, date.today()):
+        if (policy.is_note(request.method, full) or outside_import) and not limits.note(user_id, date.today()):
             return error(429, "too_many_notes", f"노트는 하루 {settings.notes_per_day}개까지 넣을 수 있습니다")
         return None
 

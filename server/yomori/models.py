@@ -235,6 +235,27 @@ class WordRelation(EditedFields, Base):
         return f"{self.word_a} · {self.word_b} ({self.kind})"
 
 
+class WordOutside(Base):
+    """단어장에 없는 비슷한 말·반대말(명세 "화면/v3 단어 상세"). 관련어를 찾을 때 떠올랐지만 단어장에 없어 잇지 못한 단어다.
+    같은 표기와 읽기의 단어가 단어장에 들어오면 관련어로 잇고 이 줄은 지운다(`yomori.outside.settle`)."""
+    __tablename__ = "word_outside"
+    __table_args__ = (UniqueConstraint("word_id", "surface", "reading"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    word_id: Mapped[int] = mapped_column(ForeignKey("word.id", ondelete="CASCADE"), index=True)
+    surface: Mapped[str] = mapped_column(Text)
+    reading: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(choice("kind", values.OUTSIDE_KIND))
+    source: Mapped[str] = mapped_column(choice("source", values.OUTSIDE_SOURCE))
+    # 이 줄을 남긴 넣기. 그 넣기를 지워도 줄은 남는다
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    # "단어장에 넣기"로 시작한 넣기. 그 넣기가 줄에 서 있거나 도는 동안 화면은 "넣는 중"이다
+    import_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+
+    word: Mapped[Word] = relationship(foreign_keys=[word_id])
+
+
 class Run(Base):
     __tablename__ = "run"
 

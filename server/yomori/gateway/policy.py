@@ -10,6 +10,9 @@ import re
 
 READ_METHODS = frozenset({"GET", "HEAD"})
 
+# 단어 상세의 "단어장에 넣기". 넣기를 새로 시작하므로 STARTS에도 든다
+OUTSIDE_IMPORT = r"/api/words/\d{1,12}/outside/\d{1,12}/import"
+
 WRITES = [re.compile(pattern) for pattern in (
     r"/api/imports/note",
     r"/api/imports/note/[A-Za-z0-9_-]{1,100}/format",
@@ -21,6 +24,8 @@ WRITES = [re.compile(pattern) for pattern in (
     # 넣기에서 확정하기(명세 "v3 노트 넣기"): 관련어와 예문의 맞음
     r"/api/relations/\d{1,12}/confirm",
     r"/api/examples/\d{1,12}/confirm",
+    # 단어 상세의 "단어장에 넣기"(명세 "화면/v3 단어 상세"): 단어장에 없는 말 하나를 노트 한 줄로 넣는다
+    OUTSIDE_IMPORT,
 )]
 
 # 넣기에서 확정하기의 지우기. 내 단어장에서만 넘는다(데모는 읽기 말고는 모두 막는다)
@@ -30,7 +35,8 @@ DELETES = [re.compile(pattern) for pattern in (
 )]
 
 # 넣기를 새로 시작하는(토큰을 쓰게 하는) 주소. 예산과 하루 수를 본다
-STARTS = [re.compile(r"/api/imports/note"), re.compile(r"/api/imports/note/[A-Za-z0-9_-]{1,100}/format")]
+STARTS = [re.compile(r"/api/imports/note"), re.compile(r"/api/imports/note/[A-Za-z0-9_-]{1,100}/format"),
+          re.compile(OUTSIDE_IMPORT)]
 NOTE = re.compile(r"/api/imports/note")
 
 READ_DENIED = ("/api/lab", "/api/tools", "/api/agent/tasks/claim")
@@ -72,3 +78,8 @@ def starts_import(method: str, path: str) -> bool:
 
 def is_note(method: str, path: str) -> bool:
     return method == "POST" and NOTE.fullmatch(path) is not None
+
+
+def is_outside_import(method: str, path: str) -> bool:
+    """단어 상세의 "단어장에 넣기". 노트 한 줄을 정해진 방식(A, 워크플로 + 에이전트)으로 넣는 넣기의 시작이다."""
+    return method == "POST" and re.fullmatch(OUTSIDE_IMPORT, path) is not None

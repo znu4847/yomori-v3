@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { useConfirmWord, useWordDetail } from "../api/hooks";
-import type { ComponentKanji, Processing, SimilarItem, WordCell, WordDetail as WordData } from "../api/types";
+import { useConfirmWord, useImportOutside, useWordDetail } from "../api/hooks";
+import type { ComponentKanji, OutsideWord, Processing, SimilarItem, WordCell, WordDetail as WordData } from "../api/types";
 import { isExpressionSource } from "../api/types";
 import { Glosses } from "../parts/DetailParts";
 import { ExampleSection } from "../parts/Example";
@@ -14,6 +14,7 @@ import { STEP_COUNT, StepDots } from "../parts/StepDots";
 import { WordList, isKanaOnly, kanjiItem, wordItem } from "../parts/WordList";
 import type { DetailProps } from "../registry";
 import { useNav } from "../state/app";
+import { useReadOnly } from "../state/readOnly";
 import { viaText } from "../state/trail";
 import type { Via } from "../state/trail";
 
@@ -91,6 +92,35 @@ function SimilarSection({ items, onWord }: { items: SimilarItem[]; onWord: (word
         <span className="similar-note">단어장에 없습니다</span>
       </li>)}
     </ul>}
+  </section>;
+}
+
+// 단어장에 없는 비슷한 말·반대말(명세 "화면/v3 단어 상세"). 줄마다 표기, 읽기, 종류와 낸 곳을 보이고, 오른쪽의
+// "단어장에 넣기"가 그 단어 하나를 노트 한 줄로 넣는다. 넣는 중이면 "넣는 중"이다. 넣기가 끝나 단어장에 들어오면 서버가
+// 관련어로 이어 줄이 사라진다. 공개 데모(읽기 전용)와 넣기가 받지 않는 표기(한자가 없는 표기)에는 단추가 없다.
+function OutsideSection({ title, rows, wordId }: { title: string; rows: OutsideWord[]; wordId: number }) {
+  const readOnly = useReadOnly();
+  const importing = useImportOutside(wordId);
+  return <section className="detail-section outside-words">
+    <h2 className="section-title">{title}</h2>
+    <ul>
+      {rows.map((row) => {
+        const pending = row.importing || (importing.isPending && importing.variables === row.id);
+        const failed = importing.isError && importing.variables === row.id;
+        return <li key={row.id}>
+          <span className="outside-word">
+            <span className="outside-surface" lang="ja">{row.surface}</span>
+            {row.reading !== row.surface && <span className="outside-reading" lang="ja">{row.reading}</span>}
+            <span className="small-tag">{row.kind}</span>
+            <span className="outside-source">{row.source}</span>
+          </span>
+          {!readOnly && row.can_import && (pending
+            ? <span className="outside-pending" role="status">넣는 중</span>
+            : <button type="button" className="text-button" onClick={() => importing.mutate(row.id)}>단어장에 넣기</button>)}
+          {failed && <span className="outside-error" role="alert">넣지 못했습니다</span>}
+        </li>;
+      })}
+    </ul>
   </section>;
 }
 
@@ -186,11 +216,15 @@ export function WordDetail({ item, nodeId }: DetailProps) {
         <WordList entries={relations.유의} limit={RELATED_LIMIT} onWord={relatedPicker("word_similar")} />
       </div>}
     </section>}
+    {data.outside.similar.length > 0 &&
+      <OutsideSection title="단어장에 없는 비슷한 말" rows={data.outside.similar} wordId={id} />}
 
     {relations.반의.length > 0 && <section className="detail-section">
       <h2 className="section-title">뜻이 반대인 단어</h2>
       <WordList entries={relations.반의.map(({ word }) => ({ word }))}
         limit={RELATED_LIMIT} onWord={relatedPicker("word_opposite")} />
     </section>}
+    {data.outside.opposite.length > 0 &&
+      <OutsideSection title="단어장에 없는 반대말" rows={data.outside.opposite} wordId={id} />}
   </article>;
 }

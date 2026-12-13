@@ -93,4 +93,19 @@ export type WordDetail = {
   other_readings: { id: number; reading: string; glosses: string[] }[];
   same_reading: WordCell[];
   relations: Record<"동의" | "유의" | "반의", RelatedWord[]>;
+  // 단어장에 없는 비슷한 말(동의, 유의)과 반대말(반의). 명세 "화면/v3 단어 상세"
+  outside: { similar: OutsideWord[]; opposite: OutsideWord[] };
+};
+
+// 관련어를 찾은 에이전트나 사전이 낸, 단어장에 없는 말. 사전에 한국어 뜻이 없어 뜻은 없다.
+// 종류의 참조는 사전의 참조(xref)다. 비슷한 말이라는 뜻은 아니어서 그대로 보인다
+// importing은 "단어장에 넣기"로 시작한 넣기가 대기나 진행 중인 것이고, can_import는 넣기가 받는 표기(한자가 있는 표기)인 것이다
+export type OutsideWord = {
+  id: number;
+  surface: string;
+  reading: string;
+  kind: "동의" | "유의" | "반의" | "참조";
+  source: "에이전트" | "사전";
+  importing: boolean;
+  can_import: boolean;
 };

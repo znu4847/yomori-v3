@@ -300,7 +300,7 @@ def test_vocab_note_in_b_queues_kanji_agents_and_word_batches(session, vocab):
     ]
     assert [task.input for task in batches] == [{"task_id": task.id, "note": "시험"} for task in batches]
     assert all(task.mode == "C" for task in [*agents, *batches])
-    assert {task.prompt_version for task in agents} == {"K-1"} and {task.prompt_version for task in batches} == {"W-1"}
+    assert {task.prompt_version for task in agents} == {"K-1"} and {task.prompt_version for task in batches} == {"W-2"}
     assert vocab.report["tasks"]["kanji_agent"] == 11 and vocab.report["tasks"]["word_agent"] == 2
     # 묶음의 단어는 에이전트가 끝낼 때까지 처리 중이고, 넣기는 끝나지 않았다
     assert not any(word.agent_done for word in session.scalars(select(Word))) and vocab.finished_at is None

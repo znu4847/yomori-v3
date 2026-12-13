@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 from sqlalchemy import URL, create_engine, insert
 
 from yomori.config import get_settings
-from yomori.jmdict.models import DictForm, DictMeta, DictSense, DictionaryBase
+from yomori.jmdict.models import DictForm, DictMeta, DictRef, DictSense, DictionaryBase
 from yomori.kanjidic.load import latest_source as latest_kanji_source, write_kanji
 from yomori.kanjirel.load import has_sources as has_relation_sources, write_relations
 from yomori.kanjisound.load import has_source as has_sound_source, write_sounds
@@ -60,6 +60,25 @@ def sense_rows(word: dict):
         }
 
 
+# 원본의 참조(related)와 반의어(antonym)를 이 이름으로 둔다
+REF_KINDS = {"related": "참조", "antonym": "반의"}
+
+
+def ref_rows(word: dict):
+    """뜻이 가리키는 다른 단어. 원본의 한 줄은 [표기], [표기, 읽기], [표기, 뜻 번호], [표기, 읽기, 뜻 번호]다.
+    읽기 뒤에 `・1`처럼 뜻 번호가 붙어 오는 것도 있어 떼어 낸다. 뜻 번호는 두지 않는다."""
+    for sense in word["sense"]:
+        for key, kind in REF_KINDS.items():
+            for ref in sense.get(key, []):
+                text = ref[0]
+                reading = next((part for part in ref[1:] if isinstance(part, str)), None)
+                yield {
+                    "entry_id": word["id"], "kind": kind, "text": text,
+                    "reading": reading.split("・")[0] if reading else None,
+                    "applies_to_kanji": sense["appliesToKanji"], "applies_to_kana": sense["appliesToKana"],
+                }
+
+
 def load(source: str | Path | None = None) -> tuple[int, str]:
     settings = get_settings()
     path = latest_source(settings.dictionary_source_dir) if source is None else Path(source)
@@ -72,12 +91,13 @@ def load(source: str | Path | None = None) -> tuple[int, str]:
 
     form_insert = insert(DictForm.__table__)
     sense_insert = insert(DictSense.__table__)
+    ref_insert = insert(DictRef.__table__)
     try:
         engine = create_engine(URL.create("sqlite", database=str(temporary_path)))
         try:
             with engine.begin() as connection:
                 DictionaryBase.metadata.create_all(
-                    connection, tables=[DictForm.__table__, DictSense.__table__, DictMeta.__table__],
+                    connection, tables=[DictForm.__table__, DictSense.__table__, DictRef.__table__, DictMeta.__table__],
                 )
                 connection.execute(insert(DictMeta.__table__), {
                     "id": 1,
@@ -88,10 +108,13 @@ def load(source: str | Path | None = None) -> tuple[int, str]:
                 for batch in batched(words, 2000):
                     forms = [row for word in batch for row in form_rows(word)]
                     senses = [row for word in batch for row in sense_rows(word)]
+                    refs = [row for word in batch for row in ref_rows(word)]
                     if forms:
                         connection.execute(form_insert, forms)
                     if senses:
                         connection.execute(sense_insert, senses)
+                    if refs:
+                        connection.execute(ref_insert, refs)
                 # 파일을 통째로 새로 만드므로 한자 사전도 원본이 있으면 함께 다시 넣는다.
                 kanji_source = latest_kanji_source(settings.dictionary_source_dir)
                 if kanji_source is not None:

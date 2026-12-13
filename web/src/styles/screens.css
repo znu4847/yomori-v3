@@ -337,6 +337,59 @@
   margin-top: var(--s10);
 }
 
+/* 단어장에 없는 비슷한 말·반대말. 줄의 오른쪽에 "단어장에 넣기" */
+.outside-words ul {
+  display: grid;
+  gap: var(--s4);
+  padding: 0;
+  list-style: none;
+}
+
+.outside-words li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4) var(--s12);
+  min-height: var(--touch-target);
+  border-bottom: var(--stroke) solid var(--line);
+}
+
+.outside-word {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s4) var(--s8);
+  min-width: 0;
+}
+
+.outside-surface {
+  font-size: var(--font-20);
+  overflow-wrap: anywhere;
+}
+
+.outside-reading {
+  color: var(--secondary);
+  font-size: var(--font-15);
+}
+
+.outside-source, .outside-pending {
+  color: var(--muted);
+  font-size: var(--font-12);
+  white-space: nowrap;
+}
+
+.outside-pending {
+  padding: 0 var(--s8);
+  font-size: var(--font-14);
+}
+
+.outside-error {
+  flex-basis: 100%;
+  color: var(--red);
+  font-size: var(--font-13);
+}
+
 .kanji-summary-heading {
   display: flex;
   align-items: center;

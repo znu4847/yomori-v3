@@ -18,6 +18,7 @@ from yomori.api.imports import router as imports_router
 from yomori.api.lab import router as lab_router
 from yomori.api.modes import router as modes_router
 from yomori.api.notes import router as notes_router
+from yomori.api.outside import router as outside_router
 from yomori.api.tools import router as tools_router
 from yomori.api.trace import router as trace_router
 from yomori.api.usage import router as usage_router
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None, *, run_queue: bool = True) -> F
     app.include_router(imports_router)
     app.include_router(agent_router)
     app.include_router(browse_router)
+    app.include_router(outside_router)
     app.include_router(fixes_router)
     app.include_router(confirm_router)
     app.include_router(tools_router)

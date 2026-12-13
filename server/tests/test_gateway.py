@@ -1400,3 +1400,19 @@ def test_leftover_dev_session_does_not_hide_the_id_code(tmp_path):
         start(client)
         client.cookies.set(COOKIE, dev["cookie"].split("=", 1)[1])
         assert client.get("/auth/me").json()["provider"] == "code"
+
+
+def test_outside_import_is_mode_a_and_counts_as_a_note(tmp_path):
+    # 단어 상세의 "단어장에 넣기"는 본문이 없고 방식이 워크플로 + 에이전트(A)로 정해져 있다. 관문은 그 방식을 보고, 노트 하나로 센다
+    path = "/api/words/1/outside/1/import"
+    settings = settings_for(tmp_path, allowed_modes=("v2", "agent"))
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        refused = client.post(path, headers=login(client, "alice"))
+        assert refused.status_code == 403 and refused.json()["code"] == "mode_not_allowed"
+    (tmp_path / "limit").mkdir()
+    settings = settings_for(tmp_path / "limit", notes_per_day=1)
+    with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
+        alice = login(client, "alice")
+        put_card(client, alice)
+        second = client.post(path, headers=alice)
+        assert second.status_code == 429 and second.json()["code"] == "too_many_notes"

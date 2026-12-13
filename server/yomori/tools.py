@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 # queue가 kinds를 먼저 불러야 example을 부를 수 있다(kinds와 example이 서로 부른다).
 from yomori.agent.queue import settle  # isort: skip
-from yomori import review
+from yomori import outside, review
 from yomori.agent import kanji_agent_prompt, word_agent_prompt
 from yomori.agent.example import (
     conjugates, has_hangul, has_kana, is_hiragana, resolve, surface_stem, surfaces_of,
@@ -28,12 +28,14 @@ from yomori.db import utc_now
 from yomori.importer.example import EXAMPLES_PER_WORD, examples_of, standing, word_hash
 from yomori.importer.expressions import is_expression
 from yomori.importer.kanji_readings import candidates as reading_candidates
-from yomori.importer.readings import is_kanji
+from yomori.importer.readings import is_kanji, kana_only
 from yomori.importer.relate import find_candidates, load_vocabulary
 from yomori.jmdict.lookup import lookup_with_connection, open_dictionary
 from yomori.jmdict.pos import pos_names
 from yomori.kanjidic.lookup import has_kanji_dictionary, lookup_kanji as lookup_kanji_entries
-from yomori.models import Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordRelation
+from yomori.models import (
+    Example, Kanji, KanjiReading, Task, ToolCall, Word, WordGloss, WordKanji, WordRelation,
+)
 from yomori.trace import current_attempt
 
 # 작업 하나에 도구를 부를 수 있는 위. 넘으면 그 작업은 실패로 끝난다.
@@ -315,10 +317,10 @@ def kanji_words(context: Context, char: str) -> dict[str, Any]:
 
 @tool(
     {"word_id": int},
-    use="보기", about="단어장에서 관련어 후보(같은 한자, 겹치는 뜻, 같은 카테고리)를 찾습니다",
+    use="보기", about="단어장에서 관련어 후보(사전의 참조어와 반의어, 같은 한자, 겹치는 뜻, 같은 카테고리)를 찾습니다",
 )
 def find_related(context: Context, word_id: int) -> list[dict[str, Any]]:
-    """관련 단어의 후보. 넣기의 `relate`가 모으는 후보와 같은 모양이다(뜻, 카테고리, 한자가 겹치는 단어).
+    """관련 단어의 후보. 넣기의 `relate`가 모으는 후보와 같은 모양이다(사전이 잇는 단어, 뜻, 카테고리, 한자가 겹치는 단어).
 
     이미 이어진 짝만 뺀다. 넣기의 후보와 달리 다른 `relate` 작업이 보고 있는 짝은 빼지 않는다.
     에이전트가 더 알아보려고 부르는 것이어서, 대기 중인 작업이 있다고 후보를 숨기면 아무것도 보지 못한다.
@@ -589,6 +591,35 @@ def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: st
     context.session.add(relation)
     context.session.flush()
     return {"relation_id": relation.id}
+
+
+@tool(
+    {"word_id": int, "surface": str, "reading": str, "kind": str}, WORD_WRITERS,
+    use="쓰기", about="find_related의 후보에 없는 동의어, 유의어, 반의어를 맡은 단어에 남깁니다",
+)
+def add_other(context: Context, word_id: int, surface: str, reading: str, kind: str) -> dict[str, Any]:
+    """후보에 없지만 떠오른 관련어 하나(단계별 관련어 작업의 `others`와 같다). 단어장에 같은 표기와 읽기의 단어가 있으면
+    관련어로 잇고(`linked`), 없으면 "단어장에 없는 말"로 그 단어에 남긴다(`kept`). 이은 것과 남긴 것을 합쳐 단어마다
+    작업 하나에 셋까지 받는다(단계별 관련어 작업이 others를 앞의 셋만 보는 것과 같다)."""
+    word = card_word(context, word_id)
+    if kind not in RELATION_KINDS:
+        raise Refused(f"kind는 {', '.join(RELATION_KINDS)} 가운데 하나다")
+    surface, reading = surface.strip(), "".join(reading.split())
+    if not surface or not reading:
+        raise Refused("surface와 reading이 있어야 한다")
+    if not kana_only(reading):
+        raise Refused("reading은 가나로만 쓴다")
+    if not outside.plain(surface):
+        raise Refused("surface는 단어 하나의 표기다(띄어쓰기, /, \\를 넣지 않는다)")
+    done = sum(1 for arguments in context.session.scalars(select(ToolCall.arguments).where(
+        ToolCall.task_id == context.task.id, ToolCall.tool == "add_other", ToolCall.ok.is_(True),
+    )) if isinstance(arguments, dict) and arguments.get("word_id") == word.id)
+    if done >= outside.PER_WORD:
+        raise Refused(f"이 단어에는 이미 {outside.PER_WORD}개를 남겼다(단어마다 셋까지)")
+    action = outside.keep(context.session, word, surface, reading, kind, source="에이전트", run_id=context.task.run_id)
+    if action == "same":
+        raise Refused("그 단어 자신이거나 이미 남긴 단어다")
+    return {"action": action}
 
 
 @tool(

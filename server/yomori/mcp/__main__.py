@@ -39,7 +39,7 @@ def build_server() -> MCPServer:
 
     @server.tool()
     def find_related(task_id: int, word_id: int) -> str:
-        """관련 단어(동의어, 유의어, 반의어)의 후보. 뜻, 카테고리, 한자가 겹치는 단어장의 단어와 뽑힌 까닭(why)."""
+        """관련 단어(동의어, 유의어, 반의어)의 후보. 사전(JMdict)이 참조어나 반의어로 적은 단어, 뜻, 카테고리, 한자가 겹치는 단어장의 단어와 뽑힌 까닭(why: 사전, 뜻, 카테고리, 한자)."""
         return answer("find_related", {"task_id": task_id, "word_id": word_id})
 
     @server.tool()
@@ -95,6 +95,11 @@ def build_server() -> MCPServer:
     def add_relation(task_id: int, word_a: int, word_b: int, kind: str, note: str) -> str:
         """관련 단어를 잇는다. word_a는 이 작업의 단어, word_b는 단어장의 아무 단어(find_related의 id). kind는 동의, 유의, 반의. note는 둘의 차이를 한국어로 짧게. 이미 이어진 짝은 받지 않는다. 카드당 에이전트와 단어 에이전트만."""
         return answer("add_relation", {"task_id": task_id, "word_a": word_a, "word_b": word_b, "kind": kind, "note": note})
+
+    @server.tool()
+    def add_other(task_id: int, word_id: int, surface: str, reading: str, kind: str) -> str:
+        """find_related의 후보에 없지만 그 단어의 동의어, 유의어, 반의어로 먼저 떠오르는 단어를 남긴다. reading은 가나만, kind는 동의, 유의, 반의. 단어장에 같은 표기와 읽기의 단어가 있으면 잇고(action linked), 없으면 그 단어에 "단어장에 없는 말"로 남긴다(kept). 단어마다 셋까지. 카드당 에이전트와 단어 에이전트만."""
+        return answer("add_other", {"task_id": task_id, "word_id": word_id, "surface": surface, "reading": reading, "kind": kind})
 
     @server.tool()
     def add_example(task_id: int, word_id: int, sentence: str, reading: str, korean: str, unsure: bool) -> str:

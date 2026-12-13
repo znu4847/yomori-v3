@@ -69,7 +69,7 @@ yomori-v3은 yomori-v2의 코드를 이어 쓴다. v2의 에이전트는 판단�
 도구는 MCP 서버 하나(`python -m yomori.mcp`)가 준다. 도구는 서버의 `/api/tools/*`를 부를 뿐이고 데이터베이스를 직접 건드리지 않는다.
 
 - 읽기 도구: `lookup_word`(사전의 읽기, 품사, 뜻), `lookup_kanji`(한자의 음과 훈), `kanji_words`(단어장에서 그 한자가 쓰인 단어), `find_related`(관련어 후보와 단어장의 뜻), `check_example`(예문 검사)
-- 단어를 보는 에이전트의 도구(에이전트 주도 · 카드(B)의 `card_agent`, 에이전트 주도 · 단어(C)의 `word_agent`): `read_card`, `read_words`, `propose_fix`(고칠 후보), `propose_example_fix`(표현의 예문에 고칠 후보), `set_reading_type`(음독·훈독), `add_relation`(관련어), `add_example`(예문). 카드의 에이전트는 그 카드의 단어에만, 단어 에이전트는 자기 묶음의 단어에만 올린다
+- 단어를 보는 에이전트의 도구(에이전트 주도 · 카드(B)의 `card_agent`, 에이전트 주도 · 단어(C)의 `word_agent`): `read_card`, `read_words`, `propose_fix`(고칠 후보), `propose_example_fix`(표현의 예문에 고칠 후보), `set_reading_type`(음독·훈독), `add_relation`(관련어), `add_other`(후보에 없는 관련어, 단어장에 없으면 그 단어에 남긴다), `add_example`(예문). 카드의 에이전트는 그 카드의 단어에만, 단어 에이전트는 자기 묶음의 단어에만 올린다
 - 한자 에이전트의 도구(에이전트 주도 · 단어(C)의 `kanji_agent`): `set_kanji_meaning`(한국어 훈과 음), `set_kanji_readings`(음과 훈). 자기 한자의 빈칸만 채운다. 뜻이 이미 있으면 서버가 그대로 두고 고칠 후보로 올리고, 내가 고친 값은 건드리지 않는다. 음훈은 카드가 없는 한자에만, 한자 사전의 후보에 있는 것만 받는다. 상용한자의 음훈은 상용한자표에서 코드가 채운다
 - 서버는 도구마다 그것을 쓰는 종류의 작업에서 부른 것만 받고(다른 작업이면 403), 작업마다 도구 호출 수에 위를 둔다(`kanji_agent` 12번, `word_agent`는 단어마다 15번에 10번을 더한 수, `card_agent` 150번, 그 밖은 60번)
 
@@ -139,6 +139,8 @@ tools/install-dictionaries ~/yomori-v3-data/main
 ```
 
 `tools/install-dictionaries <데이터 폴더>`는 `server/.venv`의 파이썬으로 JMdict, KANJIDIC2, 한자 관계(구성 요소가 같은 한자, 형태가 비슷한 한자), 소리가 비슷한 한자를 차례로 받아(`yomori.*.download`) 넣는다(`yomori.*.load`). 받은 원본은 `<데이터 폴더>/jmdict/`, 사전은 `<데이터 폴더>/jmdict.sqlite3`이다. 마지막에 `勘案`을 찾아 보아 사전이 들었는지 확인한다. 인터넷에 닿아야 한다.
+
+사전에는 JMdict의 참조와 반의어(`dict_ref`)도 든다. 이것이 없는 옛 사전은 받은 원본으로 다시 만들고(`server/`에서 `YOMORI_DATA_DIR=<데이터 폴더> .venv/bin/python -m yomori.jmdict.load`, 십여 초), 이미 있는 단어에 사전의 참조와 반의어를 한 번 남긴다(`python -m yomori.outside`, 몇 번 돌려도 같다). 서버와 작업꾼은 그동안 멈춰 둔다.
 
 화면을 빌드한다.
 

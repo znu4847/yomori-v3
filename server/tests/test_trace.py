@@ -594,7 +594,7 @@ def test_tool_catalog_gives_each_tool_its_use_and_line(client):
     assert items["read_card"] == {"name": "read_card", "use": "보기", "about": "맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 봅니다"}
     assert items["add_example"]["use"] == "쓰기"
     assert {name for name, item in items.items() if item["use"] == "쓰기"} == {
-        "propose_fix", "set_reading_type", "add_relation", "add_example",
+        "propose_fix", "set_reading_type", "add_relation", "add_other", "add_example",
         "propose_example_fix", "set_kanji_meaning", "set_kanji_readings"}
     assert {name for name, item in items.items() if item["use"] == "보기"} == {
         "lookup_word", "lookup_kanji", "kanji_words", "find_related", "check_example", "read_card", "read_words"}
