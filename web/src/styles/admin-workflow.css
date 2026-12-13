@@ -1452,6 +1452,13 @@
   color: var(--admin-ink);
 }
 
+/* 그 넣기가 간 길 한 줄: 형식을 누가 정했나 → 맡은 에이전트 */
+.wf .wf-route {
+  margin-top: -8px;
+  color: var(--admin-ink);
+  font-weight: var(--admin-weight-medium);
+}
+
 .wf .wf-excluded {
   display: flex;
   flex-wrap: wrap;

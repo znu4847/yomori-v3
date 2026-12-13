@@ -9,9 +9,10 @@ from yomori.agent import card_agent_prompt, example_prompt, kanji_agent_prompt, 
 # 도구를 쓰는 호출은 이 Hermes 프로필로 부른다. MCP 서버는 이 프로필에만 등록되어 있다.
 PROFILE = "yomori"
 # 방식마다의 MCP 서버. Hermes는 서버 `yomori-a`의 도구를 도구 모음 `mcp-yomori-a`로 싣는다.
-MCP_SERVERS = {"A": "yomori-a", "B": "yomori-b"}
+# C의 에이전트는 B의 도구 모음을 쓴다.
+MCP_SERVERS = {"A": "yomori-a", "B": "yomori-b", "C": "yomori-b"}
 PROMPT_VERSIONS = {"v2": "v2", "A": "A-1"}
-# 방식 B의 에이전트. 쓰기 도구로 결과를 직접 올리는 종류이고, 종류마다 지시문의 판이 따로 있다.
+# 방식 B와 C의 에이전트. 쓰기 도구로 결과를 직접 올리는 종류이고, 종류마다 지시문의 판이 따로 있다.
 AGENT_VERSIONS = {
     "card_agent": card_agent_prompt.VERSION, "kanji_agent": kanji_agent_prompt.VERSION,
     "word_agent": word_agent_prompt.VERSION,
@@ -108,7 +109,7 @@ def mode_toolset(mode: str) -> str:
 
 
 def prompt_version(kind: str, mode: str) -> str:
-    """작업에 적는 지시문의 판. B의 에이전트(`card_agent`, `kanji_agent`, `word_agent`)는 그 지시문의 판이고,
+    """작업에 적는 지시문의 판. B와 C의 에이전트(`card_agent`, `kanji_agent`, `word_agent`)는 그 지시문의 판이고,
     도구를 쓰지 않는 종류는 방식이 무엇이든 v2의 글로 돈다."""
     if kind in AGENT_VERSIONS:
         return AGENT_VERSIONS[kind]

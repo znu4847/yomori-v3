@@ -1,7 +1,7 @@
 """v3: 에이전트가 MCP로 부르는 도구의 본체. 주소는 `yomori/api/tools.py`, MCP 층은 `yomori/mcp/`에 있다.
 
 도구는 모두 작업 하나(`task_id`) 안에서 불린다. 진행 중인 작업이 아니면 아무것도 쓰지 않고 409다.
-부를 때마다 `tool_call`에 한 줄을 남기고, 한 작업의 호출이 `call_limit`번(60. B의 `card_agent`는 150, `kanji_agent`는 12,
+부를 때마다 `tool_call`에 한 줄을 남기고, 한 작업의 호출이 `call_limit`번(60. `card_agent`는 150, `kanji_agent`는 12,
 `word_agent`는 단어마다 15에 10을 더한 수)을 넘으면 그 작업을 실패로 닫는다.
 거절(인자가 틀렸다, 그런 단어가 없다)은 예외가 아니라 `ok: false`와 이유로 돌려준다. 에이전트가 읽고 고칠 수 있게다.
 
@@ -56,7 +56,7 @@ def call_limit(task: Task) -> int:
 def too_many_calls(task: Task) -> str:
     return f"도구 호출이 {call_limit(task)}번을 넘었다"
 # 도구를 부를 수 있는 작업의 방식. v2의 작업은 도구를 쓰지 않는다.
-AGENT_TOOL_MODES = ("A", "B")
+AGENT_TOOL_MODES = ("A", "B", "C")
 # 사전의 영어 뜻은 항목마다 이만큼까지 싣는다
 ENGLISH_SENSES = 6
 
@@ -156,7 +156,7 @@ def run_tool(session: Session, settings: Settings, name: str, body: Any) -> Tool
         status = task.status
         session.rollback()
         return failure(409, "task_not_active", f"진행 중인 작업이 아니다. 지금 상태는 {status}")
-    # 도구는 v3 방식(A, B)의 작업에서만 부른다. 다른 작업의 번호를 잘못 대면 그 작업에 쓰지 않는다.
+    # 도구는 v3 방식(A, B, C)의 작업에서만 부른다. 다른 작업의 번호를 잘못 대면 그 작업에 쓰지 않는다.
     if task.mode not in AGENT_TOOL_MODES:
         session.rollback()
         return failure(409, "task_not_active", f"도구를 부를 수 있는 작업이 아니다. 방식이 {task.mode}다")

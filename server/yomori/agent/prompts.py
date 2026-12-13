@@ -151,7 +151,7 @@ EXAMPLES: dict[str, Any] = {
     },
 }
 
-# 웹 검색을 쓰는 종류만 `web`을 싣는다. v3 방식 B의 에이전트(`card_agent`, `kanji_agent`, `word_agent`)는
+# 웹 검색을 쓰는 종류만 `web`을 싣는다. v3 방식 B와 C의 에이전트(`card_agent`, `kanji_agent`, `word_agent`)는
 # MCP 서버 `yomori-b`의 도구를 싣는다. 나머지는 가장 작은 `todo`다.
 TOOLSETS = {"verify_word": "web", **dict.fromkeys(tool_prompts.AGENT_VERSIONS, card_agent_prompt.TOOLSET)}
 

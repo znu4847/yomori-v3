@@ -65,13 +65,13 @@ def details(session: Session, run: Run | None) -> dict[str, Any] | JSONResponse:
 def start_import(
     session: Annotated[Session, Depends(get_session)], body: Annotated[Any, Body()] = None,
 ) -> dict[str, Any] | JSONResponse:
-    # v3: 본문 {"mode": "v2"|"A"|"B"}. 본문이나 mode가 없으면 v2다.
+    # v3: 본문 {"mode": "v2"|"A"|"B"|"C"}. 본문이나 mode가 없으면 v2다.
     # v3 실험실: model, provider, memo도 받는다(`tools/experiment lab new`). 검사는 올리기와 같다.
     from yomori.experiment import UploadError, lab_fields
 
     mode = body.get("mode", "v2") if isinstance(body, dict) else "v2"
     if body is not None and not isinstance(body, dict) or mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
+        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
     try:
         lab = lab_fields(body or {})
     except UploadError as exc:

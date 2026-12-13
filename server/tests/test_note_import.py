@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from helpers import BACKEND_OPTIONS, end_kanji_agents
+from helpers import BACKEND_OPTIONS
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from yomori import import_queue, note_format
 from yomori.api.imports import import_lock
@@ -172,7 +172,7 @@ def test_unknown_or_old_draft_is_404_and_bad_format_is_400(session, client, judg
     judged.answer = None
     draft = put_file(client, "0001.md", CARD).json()["draft"]
     assert choose(client, draft, "grammar").json()["code"] == "bad_format"
-    assert choose(client, draft, "kanji_card", mode="C").json()["code"] == "bad_mode"
+    assert choose(client, draft, "kanji_card", mode="D").json()["code"] == "bad_mode"
     import_queue.drafts[draft].created -= import_queue.DRAFT_SECONDS + 1
     assert choose(client, draft, "kanji_card").status_code == 404
     assert runs(session) == []
@@ -235,23 +235,51 @@ def test_text_and_mode_are_checked(session, client, judged):
     assert client.post("/api/imports/note", data={}).json()["code"] == "empty"
     both = client.post("/api/imports/note", data={"text": VOCAB}, files={"file": ("0001.md", CARD.encode())})
     assert both.json()["code"] == "bad_file"
-    assert client.post("/api/imports/note", data={"text": VOCAB, "mode": "C"}).json()["code"] == "bad_mode"
+    assert client.post("/api/imports/note", data={"text": VOCAB, "mode": "D"}).json()["code"] == "bad_mode"
     assert runs(session) == []
 
 
-def test_mode_b_takes_every_format(session, client, judged, decided):
-    # 방식 B는 한자 카드만이 아니라 어휘와 표현 노트에도 쓴다(2026-12-14). 서버는 형식을 보고 거절하지 않는다
+def test_mode_b_is_only_for_kanji_cards(session, client, judged, decided):
     judged.answer = probs(vocab=0.95)
     response = client.post("/api/imports/note", data={"text": VOCAB, "mode": "B"})
-    assert response.status_code == 201 and response.json()["format"] == "vocab"
+    assert response.status_code == 400 and response.json()["code"] == "mode_not_allowed"
     judged.answer = None
     draft = client.post("/api/imports/note", data={"text": EXPRESSION, "mode": "B"}).json()["draft"]
-    assert choose(client, draft, "expression").status_code == 201
+    assert choose(client, draft, "expression").json()["code"] == "mode_not_allowed"
+    assert choose(client, draft, "expression", mode="A").status_code == 201
     judged.answer = probs(kanji_card=0.95)
     assert put_file(client, "0001.md", CARD, mode="B").status_code == 201
+    assert [run.mode for run in runs(session)] == ["A", "B"]
+
+
+def test_mode_c_takes_every_format(session, client, judged, decided):
+    # 방식 C는 형식에 따라 길이 갈린다. 넣는 사람은 형식별 방식을 고르지 않고, 서버는 형식을 보고 거절하지 않는다
+    judged.answer = probs(vocab=0.95)
+    response = client.post("/api/imports/note", data={"text": VOCAB, "mode": "C"})
+    assert response.status_code == 201 and response.json()["format"] == "vocab"
+    # 선을 넘지 못해 사람이 형식을 고른 넣기도 같은 표를 따른다
+    judged.answer = None
+    draft = client.post("/api/imports/note", data={"text": EXPRESSION, "mode": "C"}).json()["draft"]
+    assert choose(client, draft, "expression").status_code == 201
+    judged.answer = probs(kanji_card=0.95)
+    assert put_file(client, "0001.md", CARD, mode="C").status_code == 201
     assert [(run.mode, run.format) for run in runs(session)] == [
-        ("B", "vocab"), ("B", "expression"), ("B", "kanji_card"),
+        ("C", "vocab"), ("C", "expression"), ("C", "kanji_card"),
     ]
+    listed = [client.get(f"/api/imports/{run.id}/workflow").json()["route"] for run in runs(session)]
+    assert [[agent["kind"] for agent in route["agents"]] for route in listed] == [
+        ["kanji_agent", "word_agent"], ["kanji_agent", "word_agent"], ["kanji_agent", "card_agent"],
+    ]
+    # 줄에서 기다리는 넣기는 아직 올린 작업이 없다. 수를 주지 않는다
+    assert {agent["count"] for route in listed for agent in route["agents"]} == {None}
+    # 줄의 차례가 오면 그 형식의 길로 작업을 올린다
+    started = import_queue.start_next(session)
+    kinds = set(session.scalars(select(Task.kind).where(Task.run_id == started.id)))
+    assert (started.mode, started.format) == ("C", "vocab")
+    assert {"kanji_agent", "word_agent"} <= kinds
+    assert kinds.isdisjoint({"check_words", "reading_type", "relate", "example", "kanji_meaning", "card_agent"})
+    route = client.get(f"/api/imports/{started.id}/workflow").json()["route"]
+    assert [agent["count"] for agent in route["agents"]] == [3, 1]
 
 
 # 줄
@@ -470,12 +498,7 @@ def test_mode_b_card_agent_counts_in_check_relate_and_example(session, client, j
     agents = session.scalar(select(func.count()).select_from(Task).where(Task.run_id == run.id, Task.kind == "card_agent"))
     assert agents == 1
     steps = {step["key"]: step for step in client.get(f"/api/imports/{run_id}/workflow").json()["steps"]}
-    # 説의 한자 에이전트가 먼저 돈다. 그동안은 한자 정보가 지금의 단계이고 검사는 아직 할 일이다
-    assert (steps["provisional"]["state"], steps["provisional"]["total"]) == ("current", 1)
-    assert steps["check"]["state"] == "todo"
-    end_kanji_agents(session)
-    steps = {step["key"]: step for step in client.get(f"/api/imports/{run_id}/workflow").json()["steps"]}
-    assert (steps["provisional"]["state"], steps["check"]["state"]) == ("done", "current")
+    assert steps["check"]["state"] == "current"
     assert (steps["relate"]["total"], steps["example"]["total"]) == (1, 1)
     assert steps["relate"]["state"] == steps["example"]["state"] == "todo"
 

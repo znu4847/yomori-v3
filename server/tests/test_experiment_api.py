@@ -47,8 +47,16 @@ def test_upload_starts_import_with_mode(session, notes, client):
     assert {task.mode for task in session.scalars(select(Task).where(Task.run_id == run.id))} == {"A"}
 
 
+def test_upload_takes_mode_c(session, notes, client):
+    response = upload(client, "0001.md", CARD, "C")
+    assert response.status_code == 200
+    run = session.get(Run, response.json()["id"])
+    kinds = set(session.scalars(select(Task.kind).where(Task.run_id == run.id)))
+    assert run.mode == "C" and "card_agent" in kinds
+
+
 def test_upload_mode_defaults_to_v2_and_bad_mode_is_400(session, notes, client):
-    assert upload(client, "0001.md", CARD, "C").json()["code"] == "bad_mode"
+    assert upload(client, "0001.md", CARD, "D").json()["code"] == "bad_mode"
     assert list(notes.iterdir()) == []
     response = upload(client, "0001.md", CARD)
     assert response.status_code == 200

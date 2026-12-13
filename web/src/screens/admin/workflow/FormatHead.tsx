@@ -2,6 +2,8 @@
 // - 칩: "jev · 한자 카드 0.98". 누르면 네 확률과 선, 서버가 정했는지 사람이 골랐는지를 펼친다(마우스 올리기에 기대지 않는다)
 // - jev가 답하지 않았으면 "jev 답 없음 · 사람이 고름"
 // - 한자 없는 항목을 뺐으면 한 줄: "5개 중 3개 처리 대상 · 가나 단어 2개 제외"와 뺀 표기
+// - 간 길: "jev가 어휘로 판별 → 한자 에이전트 24, 단어 에이전트 4". jev가 한 일은 형식 판별까지고, 형식에서
+//   에이전트로 가는 길은 서버의 정해진 표다. 그래서 판별과 길을 화살표로 나눠 적는다
 // 읽기 전용 모드에서도 보인다(바꾸는 것이 없다)
 import { useId, useState } from "react";
 import type { NoteFormat, Probabilities, Workflow } from "../../../api/admin";
@@ -31,6 +33,31 @@ export function decidedText(workflow: Pick<Workflow, "format_decided_by" | "form
     return threshold === null || threshold === undefined ? `${line} · 사람이 고름` : `${line} · 넘은 것이 없어 사람이 고름`;
   }
   return `${line} · 누가 정했는지 기록 없음`;
+}
+
+const AS_FORMAT: Record<NoteFormat, string> = { kanji_card: "한자 카드로", vocab: "어휘로", expression: "표현으로" };
+const AGENT_NAMES: Record<string, string> = { kanji_agent: "한자 에이전트", card_agent: "카드 에이전트", word_agent: "단어 에이전트" };
+
+// 그 넣기가 간 길 한 줄. 에이전트가 맡지 않는 방식이면 null이다.
+// 작업을 올리기 전이거나 올리지 못하고 끝난 넣기는 서버가 수를 주지 않는다. 그때는 이름만 적는다
+export function routeText(
+  workflow: Pick<Workflow, "format" | "format_decided_by" | "route">,
+): string | null {
+  const route = workflow.route;
+  if (!route || route.agents.length === 0) return null;
+  const format = workflow.format;
+  const from = !format ? "형식이 섞인 넣기는 항목마다"
+    : workflow.format_decided_by === "auto" ? `jev가 ${AS_FORMAT[format]} 판별`
+    : workflow.format_decided_by === "person" ? `사람이 ${AS_FORMAT[format]} 고름`
+    : `형식은 ${FORMAT_NAMES[format]}`;
+  const agents = route.agents.map((agent) => {
+    const name = AGENT_NAMES[agent.kind] ?? agent.kind;
+    return agent.count === null ? name : `${name} ${agent.count}`;
+  });
+  // 형식이 섞인 넣기에서 표에 없는 형식(B의 어휘와 표현)은 v2의 작업으로 간다
+  const plain = !format && route.plain?.length
+    ? ` · ${route.plain.map((name) => FORMAT_NAMES[name]).join(", ")}${route.plain.length > 1 ? "은" : "는"} v2의 작업` : "";
+  return `${from} → ${agents.join(", ")}${plain}`;
 }
 
 const NOUNS: Record<NoteFormat, string> = { kanji_card: "단어", vocab: "단어", expression: "표현" };
@@ -67,7 +94,9 @@ export function FormatChip({ workflow }: { workflow: Workflow }) {
 
 export function ExcludedLine({ workflow }: { workflow: Workflow }) {
   const text = excludedText(workflow);
+  const route = routeText(workflow);
   return <>
+    {route && <p className="wf-route">{route}</p>}
     {text && <p className="wf-excluded">
       <span>{text}</span>
       <span className="wf-excluded-list" lang="ja">{workflow.excluded!.surfaces.join(", ")}</span>

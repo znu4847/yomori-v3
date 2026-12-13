@@ -172,7 +172,7 @@ describe("AgentPage", () => {
     const html = render(<ImportForm file={null} mode="B" busy={false} blocked={null} error={null} progress={null}
       onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(html).toContain("aria-pressed=\"true\"");
-    expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(html.match(/aria-pressed="false"/g)).toHaveLength(3);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
     expect(html).toContain("accept=\".md,.txt\"");
   });

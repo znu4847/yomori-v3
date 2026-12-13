@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
-from yomori import import_queue, note_format, values
+from yomori import import_queue, note_format, routes, values
 from yomori.api.imports import error
 from yomori.config import get_settings
 from yomori.db import get_session
@@ -44,11 +44,18 @@ def file_name(filename: str) -> str:
     return stem + suffix
 
 
+def check_mode(format: str, mode: str) -> None:
+    # 방식 B(카드 한 장에 에이전트 하나)는 한자 카드에만 쓴다. 다른 형식이면 조용히 바꾸지 않고 거절한다.
+    # 형식에 따라 길이 갈리는 방식은 C다(`yomori/routes.py`)
+    if not routes.allowed(mode, format):
+        raise Refused(400, "mode_not_allowed", f"방식 {mode}는 한자 카드에만 쓴다. C나 v2, A로 넣는다")
+
+
 def enqueue(
     request: Request, session: Session, *, text: str, note: str, source: str, format: str, mode: str,
     probabilities: dict[str, float] | None, decided_by: str,
 ) -> Run:
-    # 방식 B는 형식을 가리지 않는다(2026-12-14). 한자 카드는 `card_agent`, 어휘와 표현 노트는 `word_agent`가 맡는다
+    check_mode(format, mode)
     stored = f"{import_queue.PASTE_NOTE}.md" if source == "paste" else note
     reading = note_format.read_as(format, stored, text)
     # 읽은 항목은 한자 없는 항목을 빼기 전의 수로 본다. 다 빠지는 노트는 거절하지 않고 넣기를 만든다.
@@ -169,7 +176,7 @@ async def put_note(request: Request, session: Annotated[Session, Depends(get_ses
 async def take_note(request: Request, session: Session, form: Any, limit: int) -> JSONResponse:
     mode = form.get("mode") or "v2"
     if mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
+        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
     upload, pasted = form.get("file"), form.get("text")
     has_file = isinstance(upload, UploadFile) and bool(upload.filename)
     has_text = isinstance(pasted, str) and pasted != ""
@@ -218,7 +225,7 @@ def choose_format(
         return error(400, "bad_format", "형식은 kanji_card, vocab, expression 가운데 하나다")
     mode = body.get("mode")
     if mode is not None and mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
+        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
     # 같은 초안을 두 번 불러도 워크플로는 하나다. 등록까지 그 초안의 잠금을 쥔다
     with import_queue.drafts_lock:
         import_queue.drop_old_drafts(import_queue.time.monotonic())

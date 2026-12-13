@@ -51,6 +51,8 @@ REPORT = REPO / "docs" / "experiment.md"
 
 HOST = "127.0.0.1"
 MODES = ("v2", "A", "B")
+# 세 방식 비교(run)는 v2, A, B 그대로다. 실험실의 넣기(lab new)는 형식에 따라 길이 갈리는 C도 받는다
+LAB_MODES = (*MODES, "C")
 PORTS = {"v2": 8751, "A": 8752, "B": 8753}
 # 실험 서버를 가리키는 MCP 등록. 프로필 yomori의 yomori-a, yomori-b(8732, 8733)는 그대로 둔다
 MCP_SERVERS = {"A": "yomori-exp-a", "B": "yomori-exp-b"}
@@ -708,8 +710,8 @@ def write_peers(root: Path) -> None:
 
 
 def check_fields(mode: str, model: str | None, memo: str | None) -> None:
-    if mode not in MODES:
-        raise Failure(f"방식은 {', '.join(MODES)} 중 하나다: {mode}")
+    if mode not in LAB_MODES:
+        raise Failure(f"방식은 {', '.join(LAB_MODES)} 중 하나다: {mode}")
     if model is not None and not MODEL_NAME.fullmatch(model):
         raise Failure(f"모델 이름이 이상하다(영문, 숫자, ._:/@+-, 100자까지): {model}")
     if memo is not None and len(memo) > MEMO_LENGTH:
@@ -930,7 +932,7 @@ def main(argv: list[str] | None = None) -> int:
     lab_commands.add_parser("setup", help="허브의 폴더(빈 단어장, 사전 사본)와 피어 파일. 있으면 마이그레이션만")
     lab_new_parser = lab_commands.add_parser("new", help="새 단어장과 서버, 작업꾼으로 넣기 하나를 시작한다")
     lab_new_parser.add_argument("notes", nargs="+", help="카드 노트 파일(숫자로 시작하는 .md)")
-    lab_new_parser.add_argument("--mode", required=True, choices=MODES)
+    lab_new_parser.add_argument("--mode", required=True, choices=LAB_MODES)
     lab_new_parser.add_argument("--model", help="이 넣기의 모델(없으면 작업꾼의 기본값)")
     lab_new_parser.add_argument("--provider", help="이 넣기의 Hermes 공급자(없으면 작업꾼의 기본값). 예 yomori-gemma")
     lab_new_parser.add_argument("--memo", help=f"메모({MEMO_LENGTH}자까지)")

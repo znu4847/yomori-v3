@@ -73,7 +73,7 @@ export class FakeServer {
     const done = scene === "done";
     this.workflow = {
       id: FAKE_RUN, note: "0364~0370.md", source: "file", format: "kanji_card", mode: "B", model: "gpt-5.6-luna",
-      words: null, probabilities: null,
+      words: null, probabilities: null, route: { agents: [{ kind: "card_agent", count: CARDS.length }] },
       status: done ? "done" : "running", position: null,
       started_at: new Date(now - 19 * 60 * 1000).toISOString(),
       elapsed_s: 19 * 60, tokens: 380000, error: null, steps: steps(done),

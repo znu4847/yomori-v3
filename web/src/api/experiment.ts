@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { withVerdict } from "../screens/agentPage";
 import { fetchApi } from "./fetch";
 
-export type Mode = "v2" | "A" | "B";
+export type Mode = "v2" | "A" | "B" | "C";
 export type Target = "fix" | "relation" | "example";
 // 애매: 맞다 틀리다 가르기 어려운 것. 성공률에 들지 않고 따로 센다
 export type Verdict = "맞음" | "틀림" | "애매";

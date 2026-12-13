@@ -1,4 +1,4 @@
-"""v3 방식 B를 단어 노트(어휘, 표현)에 쓴다: 한자마다 `kanji_agent`, 단어 묶음마다 `word_agent`. 명세 "v3 워크플로"(2026-12-14).
+"""v3 방식 C: 형식에 따라 길이 갈린다. 한자 카드는 `card_agent`, 어휘와 표현은 한자마다 `kanji_agent`, 단어 묶음마다 `word_agent`.
 
 도구가 실제로 단어장을 바꾸는지, 뜻 반영 규칙을 서버가 지키게 하는지, 누가 무엇을 부를 수 있는지, 순서와 상한을 본다.
 """
@@ -7,12 +7,13 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
-from helpers import BACKEND_OPTIONS
+from alembic import command
+from helpers import BACKEND_OPTIONS, end_kanji_agents
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from test_kanji_readings import table  # noqa: F401  (fixture)
-from yomori import import_queue, review, trace
+from yomori import import_queue, review, routes, trace
 from yomori.agent import kanji_agent_prompt, queue, word_agent_prompt
 from yomori.agent.prompts import build_prompt, toolset
 from yomori.config import get_settings
@@ -70,7 +71,7 @@ def start(session, task):
 @pytest.fixture
 def vocab(session, notes):
     write(notes, "어휘/시험.md", VOCAB)
-    return run_import(session, get_settings(), mode="B")
+    return run_import(session, get_settings(), mode="C")
 
 
 @pytest.fixture
@@ -81,6 +82,197 @@ def client(session, notes):
 
 def kanji_task(session, run, char):
     return next(task for task in tasks(session, "kanji_agent", run) if task.input["kanji"] == char)
+
+
+# 길: 방식과 형식에서 워크플로로 가는 정해진 표
+
+CARD = "## 明 밝을 명\n0001\n### 음독\n説明 せつめい 설명\n### 음\nめい\n"
+TWO_WORDS = "峠 とうげ 고개\n出発 しゅっぱつ 출발\n"
+
+
+def kinds_of(session, run):
+    return {task.kind for task in session.scalars(select(Task).where(Task.run_id == run.id))}
+
+
+def test_route_table():
+    assert routes.agents_for("B", "kanji_card") == ("card_agent",)
+    assert routes.agents_for("C", "kanji_card") == ("kanji_agent", "card_agent")
+    assert routes.agents_for("C", "vocab") == routes.agents_for("C", "expression") == ("kanji_agent", "word_agent")
+    # 표에 없는 짝은 에이전트가 맡지 않는다. v2의 작업으로 간다
+    assert routes.agents_for("B", "vocab") == routes.agents_for("B", "expression") == ()
+    assert all(routes.agents_for(mode, format) == () for mode in ("v2", "A", None)
+               for format in ("kanji_card", "vocab", "expression"))
+    # 화면에서 형식 하나로 넣을 때: B는 한자 카드만, C와 v2, A는 모든 형식
+    assert routes.allowed("B", "kanji_card") and not routes.allowed("B", "vocab") and not routes.allowed("B", "expression")
+    assert all(routes.allowed(mode, format) for mode in ("v2", "A", "C") for format in ("kanji_card", "vocab", "expression"))
+
+
+def test_card_in_c_goes_to_card_agent_and_its_stray_kanji_to_kanji_agents(session, notes):
+    # C의 한자 카드는 B와 같은 card_agent다. 카드의 단어에 딸려 온 미등록 한자(説)는 C에서는 한자 에이전트가 맡는다
+    write(notes, "0001.md", CARD)
+    run = run_import(session, get_settings(), mode="C")
+    assert kinds_of(session, run) == {"kanji_agent", "card_agent"}
+    assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == ["説"]
+    card, = tasks(session, "card_agent", run)
+    assert card.input == {"task_id": card.id, "kanji": "明"} and card.mode == "C" and card.prompt_version == "B-2"
+
+
+def test_card_in_c_waits_for_its_kanji_agents(session, notes):
+    # C의 한자 카드에서도 한자 에이전트가 먼저다. 끝나야 카드의 에이전트를 준다. 워크플로의 단계도 그 순서다
+    write(notes, "0001.md", CARD)
+    run = run_import(session, get_settings(), mode="C")
+    steps = {step["key"]: step["state"] for step in import_queue.workflow(session, run)["steps"]}
+    assert (steps["provisional"], steps["check"]) == ("current", "todo")
+    assert queue.claim(session, get_settings(), NOW, ["card_agent"])["task"] is None
+    assert [task.target for task in end_kanji_agents(session)] == [{"kanji": ["説"]}]
+    steps = {step["key"]: step["state"] for step in import_queue.workflow(session, run)["steps"]}
+    assert (steps["provisional"], steps["check"]) == ("done", "current")
+    assert queue.claim(session, get_settings(), NOW, ["card_agent"])["task"]["kind"] == "card_agent"
+
+
+def test_card_in_b_is_as_before(session, notes):
+    # B는 그대로다. 같은 카드를 B로 넣으면 説의 뜻은 지금처럼 kanji_meaning이 묻는다
+    write(notes, "0001.md", CARD)
+    run = run_import(session, get_settings(), mode="B")
+    kinds = kinds_of(session, run)
+    assert {"card_agent", "kanji_meaning"} <= kinds and kinds.isdisjoint({"kanji_agent", "word_agent", "relate", "example"})
+    assert "relate" not in run.report["tasks"] and "example" not in run.report["tasks"]
+
+
+def test_mixed_notes_in_c_follow_the_table_item_by_item(session, notes):
+    # 노트 폴더처럼 형식이 섞인 넣기는 항목의 종류마다 같은 표를 따른다
+    write(notes, "0001.md", CARD)
+    write(notes, "어휘/시험.md", TWO_WORDS)
+    run = run_import(session, get_settings(), mode="C")
+    assert kinds_of(session, run) == {"kanji_agent", "card_agent", "word_agent"}
+    assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == list("説峠出発")
+    surfaces = dict(session.execute(select(Word.id, Word.surface)).all())
+    assert [[surfaces[word_id] for word_id in task.target["word"]] for task in tasks(session, "card_agent", run)] == [["説明"]]
+    assert [[surfaces[word_id] for word_id in task.target["word"]] for task in tasks(session, "word_agent", run)] == [
+        ["峠", "出発"],
+    ]
+
+
+def test_vocab_arriving_in_b_takes_the_whole_v2_path(session, notes):
+    # B는 한자 카드 전용이다. 다른 길(노트 폴더, 실험실)로 어휘가 B에 섞여 오면 그 단어는 v2의 길로 간다.
+    # 검사만 하고 관련어와 예문이 빠지던 구멍을 막는다
+    write(notes, "0001.md", CARD)
+    write(notes, "어휘/시험.md", "峠 とうげ 고개\n坂 さか 고개\n")
+    run = run_import(session, get_settings(), mode="B")
+    kinds = kinds_of(session, run)
+    assert {"card_agent", "check_words", "relate", "example"} <= kinds
+    assert kinds.isdisjoint({"kanji_agent", "word_agent"})
+    assert (run.report["tasks"]["relate"], run.report["tasks"]["example"]) == (1, 1)
+    words = {word.surface: word.id for word in session.scalars(select(Word))}
+    vocab_ids = [words["峠"], words["坂"]]
+    assert [task.target["word"] for task in tasks(session, "check_words", run)] == [vocab_ids]
+    assert [task.target["word"] for task in tasks(session, "example", run)] == [vocab_ids]
+    # 뜻이 같은 두 단어 가운데 뒤에 들어온 것이 관련어를 묻는다. 카드의 단어는 거기 들지 않는다
+    assert [task.target["word"] for task in tasks(session, "relate", run)] == [[words["坂"]]]
+    # 카드의 단어는 카드의 에이전트만 본다
+    assert [task.target["word"] for task in tasks(session, "card_agent", run)] == [[words["説明"]]]
+    # 바뀐 것 없이 다시 넣으면 더 올리지 않는다
+    again = run_import(session, get_settings(), mode="B")
+    assert kinds_of(session, again) == set()
+
+
+def test_card_import_in_b_leaves_older_vocab_alone(session, notes):
+    # 전부터 단어장에 있던 어휘(예문이 아직 없고, 관련어를 물은 적도 없다)는 B의 카드 넣기가 건드리지 않는다.
+    # B의 넣기에 올라오는 것은 이번에 넣은 카드의 일뿐이다. 지난 실험의 숫자와 이어진다
+    write(notes, "어휘/시험.md", "峠 とうげ 고개\n坂 さか 고개\n")
+    first = run_import(session, get_settings(), mode="C")
+    for task in session.scalars(select(Task).where(Task.run_id == first.id)):
+        task.status = "끝남"
+    session.commit()
+    write(notes, "0001.md", CARD)
+    run = run_import(session, get_settings(), mode="B")
+    assert kinds_of(session, run) == {"card_agent", "kanji_meaning"}
+    assert "relate" not in run.report["tasks"] and "example" not in run.report["tasks"]
+    # v2로 넣은 어휘가 예문 없이 남아 있어도 같다
+    for task in session.scalars(select(Task).where(Task.run_id == run.id)):
+        task.status = "끝남"
+    session.commit()
+    write(notes, "어휘/둘.md", "明後日 あさって 모레\n")
+    older = run_import(session, get_settings(), mode="v2")
+    for task in session.scalars(select(Task).where(Task.run_id == older.id)):
+        task.status = "끝남"
+    session.commit()
+    write(notes, "0002.md", "## 暗 어두울 암\n0002\n### 음독\n暗記 あんき 암기\n### 음\nあん\n")
+    card_only = run_import(session, get_settings(), mode="B")
+    assert kinds_of(session, card_only).isdisjoint({"relate", "example", "check_words", "word_agent", "kanji_agent"})
+    assert "card_agent" in kinds_of(session, card_only)
+
+
+def test_unchanged_notes_again_queue_nothing_for_the_pipeline(session, notes):
+    # 에이전트가 맡는 단어에는 뒤따르는 파이프라인(관련어, 예문)을 올리지 않는다. 바뀐 것 없이 다시 넣어도 그렇다
+    write(notes, "0001.md", CARD)
+    first = run_import(session, get_settings(), mode="B")
+    assert "card_agent" in kinds_of(session, first)
+    assert kinds_of(session, run_import(session, get_settings(), mode="B")) == set()
+    write(notes, "어휘/시험.md", TWO_WORDS)
+    assert kinds_of(session, run_import(session, get_settings(), mode="C")) == {"kanji_agent", "word_agent"}
+    again = run_import(session, get_settings(), mode="C")
+    assert kinds_of(session, again) == set() and "relate" not in again.report["tasks"]
+
+
+def test_workflow_tells_which_route_the_import_took(session, notes, vocab):
+    # 노트 폴더의 넣기는 형식이 없다. 그 방식의 모든 줄을 따르고, 올린 작업의 수를 센다
+    assert import_queue.workflow(session, vocab)["route"] == {"agents": [
+        {"kind": "kanji_agent", "count": 11}, {"kind": "card_agent", "count": 0}, {"kind": "word_agent", "count": 2},
+    ], "plain": []}
+    # 형식이 하나로 정해진 넣기(화면)는 그 형식의 줄이다
+    vocab.format = "vocab"
+    session.commit()
+    assert import_queue.workflow(session, vocab)["route"] == {"agents": [
+        {"kind": "kanji_agent", "count": 11}, {"kind": "word_agent", "count": 2},
+    ], "plain": []}
+    # B의 섞인 넣기: 카드는 card_agent, 표에 없는 어휘와 표현은 v2의 작업으로 간다고 적는다
+    write(notes, "0001.md", CARD)
+    mixed = run_import(session, get_settings(), mode="B")
+    assert import_queue.workflow(session, mixed)["route"] == {
+        "agents": [{"kind": "card_agent", "count": 1}], "plain": ["vocab", "expression"],
+    }
+    # 에이전트가 맡지 않는 방식에는 길이 없다
+    write(notes, "어휘/둘.md", "明後日 あさって 모레\n")
+    assert import_queue.workflow(session, run_import(session, get_settings(), mode="v2"))["route"] is None
+
+
+def test_route_has_no_counts_before_or_without_tasks(session, vocab):
+    # 작업을 올리기 전(줄에서 기다림, 노트를 읽는 중)이거나 올리지 못하고 끝난 넣기에 0을 적지 않는다
+    names = [{"kind": "kanji_agent", "count": None}, {"kind": "word_agent", "count": None}]
+    vocab.format = "vocab"
+    report = vocab.report
+    for value in (None, {**report, "error": "시험"}, {**report, "ended": "시험"}):
+        vocab.report = value
+        session.commit()
+        assert import_queue.route_of(session, vocab) == {"agents": names, "plain": []}
+    vocab.report = report
+    session.commit()
+    assert [agent["count"] for agent in import_queue.route_of(session, vocab)["agents"]] == [11, 2]
+
+
+def test_migration_adds_mode_c_and_downgrade_writes_it_as_b(database):
+    config, engine = database
+    insert = "INSERT INTO run (id, mode, started_at) VALUES (:id, :mode, '2026-12-14 00:00:00')"
+    with engine.begin() as connection:
+        connection.execute(text(insert), {"id": 1, "mode": "C"})
+        connection.execute(text(
+            "INSERT INTO task (kind, input, target, status, origin, run_id, mode, attempts, created_at) "
+            "VALUES ('word_agent', '{}', '{}', '끝남', '넣기', 1, 'C', 0, '2026-12-14 00:00:00')"
+        ))
+    with pytest.raises(Exception):
+        with engine.begin() as connection:
+            connection.execute(text(insert), {"id": 2, "mode": "D"})
+    command.downgrade(config, "0026")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT mode FROM run")).scalars().all() == ["B"]
+        assert connection.execute(text("SELECT mode, kind FROM task")).all() == [("B", "word_agent")]
+    with pytest.raises(Exception):
+        with engine.begin() as connection:
+            connection.execute(text(insert), {"id": 2, "mode": "C"})
+    command.upgrade(config, "head")
+    with engine.begin() as connection:
+        connection.execute(text(insert), {"id": 2, "mode": "C"})
 
 
 # 넣기: 어떤 작업을 올리는가
@@ -104,12 +296,12 @@ def test_vocab_note_in_b_queues_kanji_agents_and_word_batches(session, vocab):
         ["勘案", "学校", "袋叩き", "峠", "出発"], ["日々", "明日"],
     ]
     assert [task.input for task in batches] == [{"task_id": task.id, "note": "시험"} for task in batches]
-    assert all(task.mode == "B" for task in [*agents, *batches])
+    assert all(task.mode == "C" for task in [*agents, *batches])
     assert {task.prompt_version for task in agents} == {"K-1"} and {task.prompt_version for task in batches} == {"W-1"}
     assert vocab.report["tasks"]["kanji_agent"] == 11 and vocab.report["tasks"]["word_agent"] == 2
     # 묶음의 단어는 에이전트가 끝낼 때까지 처리 중이고, 넣기는 끝나지 않았다
     assert not any(word.agent_done for word in session.scalars(select(Word))) and vocab.finished_at is None
-    # 작업꾼은 둘 다 B의 도구 모음으로 부르고, 지시문에는 작업 번호가 실린다
+    # 작업꾼은 둘 다 B와 같은 도구 모음으로 부르고, 지시문에는 작업 번호가 실린다
     assert toolset("kanji_agent") == toolset("word_agent") == "yomori-b"
     assert build_prompt("kanji_agent", agents[0].input).endswith(
         f'{{"task_id":{agents[0].id},"kanji":"勘","fill":["뜻","음훈"]}}')
@@ -119,7 +311,7 @@ def test_vocab_note_in_b_queues_kanji_agents_and_word_batches(session, vocab):
 def test_jouyou_readings_come_from_the_table_and_the_agent_fills_the_rest(session, notes, table):
     # 学은 상용한자다. 음훈은 상용한자표에서 코드가 바로 채우고 에이전트는 뜻만 맡는다. 叩은 표에 없어 에이전트가 고른다
     write(notes, "어휘/시험.md", "学校 がっこう 학교\n袋叩き ふくろだたき 몰매\n")
-    run = run_import(session, get_settings(), mode="B")
+    run = run_import(session, get_settings(), mode="C")
     fills = {task.input["kanji"]: task.input["fill"] for task in tasks(session, "kanji_agent", run)}
     assert fills["学"] == ["뜻"] and fills["叩"] == ["뜻", "음훈"]
     assert readings_of(session, "学") == [("음", "がく", "", "사전"), ("훈", "まなぶ", "学ぶ", "사전")]
@@ -127,9 +319,9 @@ def test_jouyou_readings_come_from_the_table_and_the_agent_fills_the_rest(sessio
 
 
 def test_card_kanji_keeps_its_blank_readings(session, notes, table, client):
-    # 카드가 있는 한자의 음훈은 카드가 정본이다. 카드에 음훈이 없어도 B가 상용한자표로 채우지 않는다(v2와 같다)
+    # 카드가 있는 한자의 음훈은 카드가 정본이다. 카드에 음훈이 없어도 C가 상용한자표로 채우지 않는다(v2와 같다)
     write(notes, "0001.md", "## 学 배울 학\n0001\n### 음독\n学校 がっこう 학교\n")
-    run = run_import(session, get_settings(), mode="B")
+    run = run_import(session, get_settings(), mode="C")
     assert kanji_of(session, "学").status == "등록" and readings_of(session, "学") == []
     # 뜻도 카드에 있으니 学에는 에이전트가 없다. 카드가 없는 校만 묻는다
     assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == ["校"]
@@ -152,7 +344,7 @@ def test_empty_readings_pick_is_not_asked_again(session, notes, vocab, client):
     session.commit()
     # 고를 것이 없다고 답한 한자는 그 단어가 바뀌어 다시 넣어도 음훈을 다시 묻지 않는다
     write(notes, "어휘/시험.md", VOCAB.replace("몰매", "뭇매"))
-    again = run_import(session, settings, mode="B")
+    again = run_import(session, settings, mode="C")
     assert [task.input["kanji"] for task in tasks(session, "kanji_agent", again)] == ["袋"]
     assert readings_of(session, "叩") == []
 
@@ -166,7 +358,7 @@ def test_kanji_with_meaning_and_readings_gets_no_agent(session, notes, vocab):
     session.add(KanjiReading(kanji=kanji, kind="음", reading="かん", written_by="에이전트"))
     session.commit()
     write(notes, "어휘/시험.md", VOCAB + "勘 かん 감\n")
-    again = run_import(session, get_settings(), mode="B")
+    again = run_import(session, get_settings(), mode="C")
     assert tasks(session, "kanji_agent", again) == []
     assert [len(task.target["word"]) for task in tasks(session, "word_agent", again)] == [1]
 
@@ -175,13 +367,13 @@ def test_edited_kanji_is_not_asked_for_its_meaning(session, notes):
     session.add(Kanji(char="峠", status="임시", meaning=None, edited=True))
     session.commit()
     write(notes, "어휘/시험.md", "峠 とうげ 고개\n")
-    run = run_import(session, get_settings(), mode="B")
+    run = run_import(session, get_settings(), mode="C")
     assert [task.input["fill"] for task in tasks(session, "kanji_agent", run)] == [["음훈"]]
 
 
-def test_expression_note_in_b_goes_to_word_agent(session, notes):
+def test_expression_note_goes_to_word_agent(session, notes):
     write(notes, "표현/문형.md", EXPRESSION)
-    run = run_import(session, get_settings(), mode="B")
+    run = run_import(session, get_settings(), mode="C")
     kinds = [task.kind for task in session.scalars(select(Task).where(Task.run_id == run.id).order_by(Task.id))]
     assert sorted(set(kinds)) == ["kanji_agent", "word_agent"]
     assert tasks(session, "word_agent", run)[0].input["note"] == "표현/문형"
@@ -198,7 +390,7 @@ def test_v2_still_uses_the_v2_pipeline(session, notes):
 
 def test_kanji_agents_run_before_word_agents_and_the_rest_after(session, vocab):
     settings = get_settings()
-    session.add(Task(kind="merge_glosses", input={}, target={}, origin="넣기", run=vocab, mode="B"))
+    session.add(Task(kind="merge_glosses", input={}, target={}, origin="넣기", run=vocab, mode="C"))
     session.commit()
     kanji_agents = tasks(session, "kanji_agent", vocab)
     assert queue.claim(session, settings, NOW, ["word_agent", "merge_glosses"])["task"] is None
@@ -230,7 +422,7 @@ def test_word_agents_wait_for_kanji_agents_of_an_earlier_import(session, notes, 
     # 앞선 넣기가 묻고 있는 한자는 다음 넣기가 다시 올리지 않는다. 그 한자가 든 단어를 다음 넣기가 먼저 보지 않는다
     settings = get_settings()
     write(notes, "어휘/둘.md", "明後日 あさって 모레\n")
-    second = run_import(session, settings, mode="B")
+    second = run_import(session, settings, mode="C")
     assert [task.input["kanji"] for task in tasks(session, "kanji_agent", second)] == ["後"]
     for task in tasks(session, "kanji_agent", second):
         task.status = "끝남"
@@ -343,7 +535,7 @@ def test_card_meaning_is_not_buried_by_a_closed_agent_candidate(session, notes, 
 
 def test_set_kanji_meaning_closes_the_blank_title_candidate(session, notes, client):
     write(notes, "0001.md", "## 峠\n0001\n### 훈독\n峠 とうげ 고개\n### 훈\n峠 とうげ\n")
-    run = run_import(session, get_settings(), mode="B")
+    run = run_import(session, get_settings(), mode="C")
     kanji = kanji_of(session, "峠")
     assert [fix.reason for fix in fixes_of(session, kanji)] == [review.NO_TITLE_MEANING]
     agent = start(session, kanji_task(session, run, "峠"))
@@ -534,7 +726,7 @@ def test_read_words_and_the_write_tools_change_the_wordbook(session, vocab, clie
 
 def test_expression_batch_reads_pattern_and_examples_and_proposes_their_fixes(session, notes, client):
     write(notes, "표현/문형.md", EXPRESSION)
-    run = run_import(session, get_settings(), mode="B")
+    run = run_import(session, get_settings(), mode="C")
     batch = start(session, tasks(session, "word_agent", run)[0])
     word = session.scalars(select(Word)).one()
     row, = call(client, "read_words", batch).json()["result"]["words"]
@@ -624,7 +816,7 @@ def test_changed_word_moves_from_a_waiting_batch_to_a_new_one(session, notes, vo
     before = tasks(session, "word_agent", vocab)
     words = {word.surface: word.id for word in session.scalars(select(Word))}
     write(notes, "어휘/시험.md", VOCAB.replace("고개", "산고개"))
-    again = run_import(session, get_settings(), mode="B")
+    again = run_import(session, get_settings(), mode="C")
     session.expire_all()
     # 뜻이 바뀐 峠는 앞 넣기의 대기 중인 묶음에서 빠지고 이번 넣기의 묶음에 든다
     assert words["峠"] not in before[0].target["word"] and len(before[0].target["word"]) == 4

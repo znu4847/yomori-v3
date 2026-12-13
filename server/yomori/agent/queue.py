@@ -14,7 +14,7 @@ from yomori.importer.tasks import ACTIVE_STATUSES, BACKGROUND_KINDS, HOLDING_TAS
 from yomori.models import Task, Word
 from yomori.trace import end_attempt, note_tokens, open_attempt
 
-# v3 방식 B의 에이전트. 한 넣기 안에서 한자 에이전트가 먼저, 단어를 보는 에이전트가 그다음이다.
+# v3 방식 B와 C의 에이전트. 한 넣기 안에서 한자 에이전트가 먼저, 단어를 보는 에이전트가 그다음이다.
 KANJI_AGENT = "kanji_agent"
 WORD_AGENTS = ("card_agent", "word_agent")
 CLAIM_TIMEOUT = timedelta(minutes=10)
@@ -98,7 +98,7 @@ def claim(session: Session, settings: Settings, now: datetime, kinds: list[str] 
     # 임시 한자의 음훈은 설정이 꺼져 있으면 내주지 않는다. 큐에 남겨 두었다가 다시 켜면 준다(35).
     if not settings.provisional_readings:
         wanted = [kind for kind in wanted if kind != "kanji_readings"]
-    # v3 방식 B: 한자 에이전트(`kanji_agent`)가 다 끝나야 단어를 보는 에이전트(`card_agent`, `word_agent`)를
+    # v3 방식 B와 C: 한자 에이전트(`kanji_agent`, C에만 있다)가 다 끝나야 단어를 보는 에이전트(`card_agent`, `word_agent`)를
     # 주고, 에이전트가 다 끝나야 그 넣기의 다른 작업을 준다. 단어를 볼 때 한자의 뜻과 음훈이 이미 차 있게 하려는 것이다.
     # 한자 에이전트는 넣기를 가리지 않고 본다. 앞선 넣기가 묻고 있는 한자는 다음 넣기가 다시 올리지 않으므로,
     # 그 한자가 든 단어를 다음 넣기의 에이전트가 먼저 보지 않게 한다.

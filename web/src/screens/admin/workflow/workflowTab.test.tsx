@@ -406,7 +406,7 @@ describe("서버의 상태", () => {
     expect($(".wf-tasks-group")).toBeNull();
   });
 
-  it("방식 B의 단어 노트: 한자 에이전트는 한자 한 글자, 단어 에이전트는 묶음의 첫 단어 外 n으로 한 줄씩 보인다", async () => {
+  it("방식 C의 어휘 노트: 한자 에이전트는 한자 한 글자, 단어 에이전트는 묶음의 첫 단어 外 n으로 한 줄씩 보인다", async () => {
     const words = new FakeServer("running");
     const [first, second, third] = words.tasks;
     words.tasks = [

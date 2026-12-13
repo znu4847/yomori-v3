@@ -5,7 +5,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select
 
-from helpers import BACKEND_OPTIONS, end_kanji_agents
+from helpers import BACKEND_OPTIONS
 from test_agent_queue import add_task, claim, clock, merge_task, word_with_glosses  # noqa: F401
 from test_experiment_api import CARD, upload
 from test_experiment_tool import load_tool
@@ -92,9 +92,6 @@ def test_b_prompt_asks_three_examples_and_its_version_survives_claim(session, no
     assert prompt_version("card_agent", "B") == "B-2"
     write(notes, "0001.md", MING)
     run_import(session, get_settings(), mode="B")
-    # 説의 한자 에이전트가 먼저다. 끝나야 카드의 에이전트를 준다
-    assert queue.claim(session, get_settings(), utc_now(), ["card_agent"])["task"] is None
-    assert [task.target for task in end_kanji_agents(session)] == [{"kanji": ["説"]}]
     claimed = queue.claim(session, get_settings(), utc_now(), ["card_agent"])["task"]
     # 받아 갈 때 판을 다시 적어도 v2로 덮지 않는다
     assert session.get(Task, claimed["id"]).prompt_version == "B-2"
@@ -180,17 +177,15 @@ def test_upload_records_model_and_memo_and_runs_list_them(session, notes, client
     assert (run.mode, run.model, run.provider, run.memo) == ("B", "gpt-5.5", None, "예문 셋 시험")
     listed = client.get("/api/experiment/runs").json()["runs"][0]
     assert {key: listed[key] for key in ("mode", "model", "provider", "memo", "prompt_version", "models_used")} == {
-        "mode": "B", "model": "gpt-5.5", "provider": None, "memo": "예문 셋 시험", "prompt_version": "B-2, K-1",
+        "mode": "B", "model": "gpt-5.5", "provider": None, "memo": "예문 셋 시험", "prompt_version": "B-2",
         "models_used": [],
     }
-    # 한자 에이전트가 먼저다. 끝나야 카드의 에이전트를 준다
-    assert end_kanji_agents(session)
     claimed = claim(client)["task"]
     assert claimed["kind"] == "card_agent" and claimed["model"] == "gpt-5.5"
     client.post(f"/api/agent/tasks/{claimed['id']}/result",
                 json={"output": {"summary": "끝", "words_checked": 2}, "tokens": 5, "model": "gpt-5.5"})
     listed = client.get("/api/experiment/runs").json()["runs"][0]
-    assert (listed["prompt_version"], listed["models_used"]) == ("B-2, K-1", ["gpt-5.5"])
+    assert (listed["prompt_version"], listed["models_used"]) == ("B-2", ["gpt-5.5"])
 
 
 def test_upload_empty_model_is_the_default(session, notes, client):
@@ -308,12 +303,13 @@ def test_a_new_run_avoids_ports_of_stopped_runs_then_takes_one_over(tmp_path, mo
 
 def test_lab_new_checks_fields_before_making_anything(tmp_path):
     with pytest.raises(tool.Failure, match="방식"):
-        tool.check_fields("C", None, None)
+        tool.check_fields("D", None, None)
     with pytest.raises(tool.Failure, match="모델 이름"):
         tool.check_fields("B", "gpt 5", None)
     with pytest.raises(tool.Failure, match="200자"):
         tool.check_fields("B", None, "가" * 201)
     tool.check_fields("A", "gpt-6-luna", "메모")
+    tool.check_fields("C", None, None)
 
 
 LAB_RUN = {"run_id": 2, "mode": "B", "model": None, "provider": None, "models_used": ["gpt-5.6-luna"],

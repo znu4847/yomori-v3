@@ -8,7 +8,7 @@ function minutes(task: WorkflowTask) {
   return task.elapsed_s === null ? `${DASH}분` : duration(task.elapsed_s);
 }
 
-// 방식 B의 에이전트는 작업 하나가 카드 한 장, 한자 한 자, 단어 한 묶음이다. 목록이 한 종류뿐이면 머리에 적는다
+// 방식 B와 C의 에이전트는 작업 하나가 카드 한 장, 한자 한 자, 단어 한 묶음이다. 목록이 한 종류뿐이면 머리에 적는다
 export const TASK_GROUPS: Record<string, string> = { card_agent: "카드별", kanji_agent: "한자별", word_agent: "묶음별" };
 
 function commonKind(tasks: WorkflowTask[]) {

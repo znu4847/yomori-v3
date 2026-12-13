@@ -5,7 +5,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, fetchApi } from "./fetch";
 
-export type ImportMode = "v2" | "A" | "B";
+export type ImportMode = "v2" | "A" | "B" | "C";
 export type NoteFormat = "kanji_card" | "vocab" | "expression";
 export type ImportStatus = "queued" | "running" | "done" | "error" | "canceled";
 export type ImportSource = "file" | "paste" | "folder";
@@ -47,6 +47,11 @@ export type WorkflowResult = {
 export type Excluded = { count: number; surfaces: string[]; items: number; kept: number };
 // 형식을 누가 정했나. 판별기의 확률이 선을 넘어 서버가 정했으면 auto, 사람이 골랐으면 person. 노트 폴더의 넣기는 null
 export type FormatDecidedBy = "auto" | "person";
+// 그 넣기가 간 길. 방식과 형식으로 정해진 표가 고른 에이전트와 올린 작업의 수다. 에이전트가 맡지 않는 방식(v2, A)은 null
+// 작업을 올리기 전이거나 올리지 못하고 끝난 넣기는 수가 null이다.
+// plain은 형식이 섞인 넣기에서 표에 없어 v2의 작업으로 가는 형식(B의 어휘와 표현)
+export type RouteAgent = { kind: string; count: number | null };
+export type Route = { agents: RouteAgent[]; plain?: NoteFormat[] };
 export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   model: string | null;
   probabilities: Probabilities | null;
@@ -56,6 +61,7 @@ export type Workflow = Omit<ImportItem, "step" | "excluded_count"> & {
   excluded?: Excluded | null;
   // 후속 작업 없이 끝낸 까닭(모든 항목이 표기에 한자가 없을 때)
   ended?: string | null;
+  route?: Route | null;
   steps: WorkflowStep[];
   result: WorkflowResult | null;
 };

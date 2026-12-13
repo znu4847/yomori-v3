@@ -28,7 +28,7 @@ async def upload_import(
         return error(400, "bad_file", "파일을 받지 못했다")
     mode = form.get("mode") or "v2"
     if mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
+        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
     try:
         lab = experiment.lab_fields(form)
     except experiment.UploadError as exc:

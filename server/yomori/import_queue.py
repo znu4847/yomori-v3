@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import func, null, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from yomori import routes, values
 from yomori.api.imports import import_lock
 from yomori.config import Settings, get_settings
 from yomori.db import utc_now
@@ -43,8 +44,8 @@ INTERRUPTED = "넣는 도중 서버가 멈췄다"
 # 단계. 명세 "v3 워크플로": 형식과 상관없이 읽기 → 검사 → 합치기 → 한자 정보 → 관련어 → 예문.
 # "한자 정보"는 예전의 "임시 한자"다(2026-12-13 이름만 바꿨다). 키 `provisional`은 관리 화면과 맞춰 그대로 둔다.
 # 읽기는 작업이 없다(서버가 노트를 읽어 단어장에 넣는다). 나머지는 그 넣기의 작업을 종류로 나눠 센다.
-# 방식 B의 `card_agent`(카드 한 장)와 `word_agent`(단어 한 묶음)는 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에
-# 모두 넣어 센다. B의 한자 정보는 한자마다 `kanji_agent` 하나가 맡는다.
+# 방식 B와 C의 `card_agent`(카드 한 장)와 C의 `word_agent`(단어 한 묶음)는 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에
+# 모두 넣어 센다. C의 한자 정보는 한자마다 `kanji_agent` 하나가 맡는다.
 STEPS = (
     ("read", "읽기", ()),
     ("check", "검사", ("check_words", "reading_type", "card_agent", "word_agent")),
@@ -373,7 +374,7 @@ def steps(session: Session, run: Run, state: str) -> list[dict[str, Any]]:
         return [row(key, label, reading if key == "read" else "todo") for key, label, _ in STEPS]
     counts = task_counts(session, run)
     result = [row("read", "읽기", "done")]
-    # 방식 B는 한자 에이전트가 먼저 돈다(`agent/queue.py`). 그것이 남은 동안은 "한자 정보"가 지금의 단계이고,
+    # 방식 C는 한자 에이전트가 먼저 돈다(`agent/queue.py`). 그것이 남은 동안은 "한자 정보"가 지금의 단계이고,
     # 단어를 보는 에이전트가 기다리는 검사는 아직 할 일이다.
     current_found = False
     kanji_first = counts.get("kanji_agent", (0, 0, 0))[2] > 0
@@ -479,6 +480,31 @@ def result(session: Session, run: Run) -> dict[str, int | None]:
     }
 
 
+def route_of(session: Session, run: Run) -> dict[str, Any] | None:
+    """그 넣기가 간 길: 방식과 형식의 표(`yomori/routes.py`)가 고른 에이전트와, 그 넣기가 올린 작업의 수.
+
+    형식이 하나인 넣기(화면)는 그 형식의 줄, 형식이 섞인 넣기(노트 폴더, 실험실)는 그 방식의 모든 줄을 따른다.
+    섞인 넣기에서 표에 없는 형식(B의 어휘와 표현)은 `plain`에 적는다. v2의 작업으로 간다.
+    에이전트가 맡지 않는 방식(v2, A)은 None이다. 표를 읽을 뿐이고 여기서 정하는 것은 없다.
+    작업을 올리기 전(줄에서 기다림, 노트를 읽는 중)이거나 올리지 못하고 끝난 넣기(오류, 멈춤)는 수가 None이다.
+    """
+    formats = [run.format] if run.format else list(values.NOTE_FORMAT)
+    kinds = list(dict.fromkeys(kind for format in formats for kind in routes.agents_for(run.mode, format)))
+    if not kinds:
+        return None
+    report = run.report
+    counts: dict[str, int] | None = None
+    if report is not None and not report.get("error") and not report.get("ended"):
+        found = dict(session.execute(
+            select(Task.kind, func.count()).where(Task.run_id == run.id, Task.kind.in_(kinds)).group_by(Task.kind)
+        ).all())
+        counts = {kind: found.get(kind, 0) for kind in kinds}
+    return {
+        "agents": [{"kind": kind, "count": counts[kind] if counts is not None else None} for kind in kinds],
+        "plain": [format for format in formats if not routes.agents_for(run.mode, format)],
+    }
+
+
 def workflow(session: Session, run: Run) -> dict[str, Any]:
     item, rows = summary(session, run)
     state = item["status"]
@@ -490,5 +516,6 @@ def workflow(session: Session, run: Run) -> dict[str, Any]:
         **head, "model": model_of(session, run), "probabilities": run.probabilities,
         "format_decided_by": run.format_decided_by, "format_threshold": run.format_threshold,
         "excluded": excluded(run), "ended": report.get("ended") if not report.get("error") else None,
+        "route": route_of(session, run),
         "steps": rows, "result": result(session, run) if state == "done" else None,
     }

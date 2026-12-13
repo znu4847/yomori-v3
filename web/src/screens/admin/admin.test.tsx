@@ -10,7 +10,7 @@ import { AdminLayout, RunTabView, TabBar } from "./AdminPage";
 import { ImportTable, makeSender, NewImportPanel } from "./ImportTab";
 import { cellText, elapsedText, startedText, statusText, tokenText } from "./importList";
 import {
-  canRun, fileSizeProblem, newRequestKey, NOTE_MAX_BYTES, noteSize, pasteProblem, TOO_LARGE, unanswered, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
+  B_ONLY, C_NOTE, canRun, fileSizeProblem, newRequestKey, NOTE_MAX_BYTES, noteSize, pasteProblem, TOO_LARGE, unanswered, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
 import { cancelMessage, RunTab, WaitingView } from "./RunTab";
@@ -318,33 +318,47 @@ describe("새로 넣기: 입력", () => {
 });
 
 describe("새로 넣기: 방식 B", () => {
-  it("B는 형식을 가리지 않는다. 어휘 노트를 붙여넣고 B를 골라도 실행할 수 있다", () => {
-    const form = apply(pasted(), { type: "mode", mode: "B" });
+  it("판별이 한자 카드가 아니면(mode_not_allowed) 방식을 바꾸지 않고 다시 고르게 한다", () => {
+    const form = apply(pasted(), { type: "mode", mode: "B" }, { type: "send", key: "k1" },
+      { type: "failed", code: "mode_not_allowed", message: "B는 한자 카드에만" });
     expect(form.mode).toBe("B");
-    expect(canRun(form)).toBe(true);
+    expect(form.noB).toBe(true);
+    expect(canRun(form)).toBe(false);
     const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
-    expect(html).toMatch(/<button type="button" aria-pressed="true" class="admin-mode on">B</);
-    expect(html).not.toContain("한자 카드에만");
-    expect(html).toMatch(/<button type="button" class="admin-run">실행<\/button>/);
+    expect(html).toContain(B_ONLY);
+    expect(html).toMatch(/<button type="button" aria-pressed="true" disabled="" class="admin-mode on blocked">B</);
+    // 다시 고른다. B는 다시 고를 수 없다
+    const again = apply(form, { type: "mode", mode: "A" });
+    expect(again.mode).toBe("A");
+    expect(canRun(again)).toBe(true);
+    expect(apply(again, { type: "mode", mode: "B" }).mode).toBe("A");
+    // 넣을 글이 바뀌면 판별을 다시 하므로 B를 다시 쓸 수 있다
+    expect(apply(again, { type: "text", text: "急きょ" }).noB).toBe(false);
   });
 
-  it("형식을 물을 때 B로 어휘나 표현을 골라도 그대로 등록한다", async () => {
+  it("형식을 물을 때 B로 어휘나 표현을 고르면 등록하지 않고 다시 고르게 한다", () => {
     const asked = apply(pasted(), { type: "mode", mode: "B" },
       { type: "ask", draft: "d1", probabilities: null });
-    expect(willRegister(asked)).toBe(true);
-    for (const format of ["vocab", "expression", "kanji_card"] as const) {
-      expect(apply(asked, { type: "choose", format }).phase).toMatchObject({ kind: "ask", choosing: format });
-    }
-    const fetched = vi.fn(async () => json(201, { id: 7, status: "queued", position: 1, format: "vocab" }));
-    vi.stubGlobal("fetch", fetched);
-    let current = asked;
-    const opened: number[] = [];
-    const run = makeSender(() => current, (action) => { current = formReducer(current, action); }, async (id) => { opened.push(id); });
-    await run.choose("vocab");
-    expect(opened).toEqual([7]);
-    const [url, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toContain("/api/imports/note/d1/format");
-    expect(JSON.parse(String(init.body))).toEqual({ format: "vocab", mode: "B" });
+    expect(willRegister(asked, "vocab")).toBe(false);
+    expect(willRegister(asked, "kanji_card")).toBe(true);
+    const refused = apply(asked, { type: "choose", format: "vocab" });
+    expect(refused.noB).toBe(true);
+    expect(refused.phase).toMatchObject({ kind: "ask", choosing: null });
+    const moved = apply(refused, { type: "mode", mode: "A" });
+    expect(willRegister(moved, "vocab")).toBe(true);
+  });
+
+  it("C는 형식을 가리지 않는다. 어느 형식을 골라도 등록하고, 길은 서버의 표가 정한다고 알린다", () => {
+    const asked = apply(pasted(), { type: "mode", mode: "C" }, { type: "ask", draft: "d1", probabilities: null });
+    expect(willRegister(asked, "vocab")).toBe(true);
+    expect(willRegister(asked, "expression")).toBe(true);
+    expect(willRegister(asked, "kanji_card")).toBe(true);
+    expect(apply(asked, { type: "choose", format: "vocab" }).noB).toBe(false);
+    const html = render(<NewImportPanel form={apply(pasted(), { type: "mode", mode: "C" })} dispatch={() => undefined}
+      onRun={() => undefined} onChoose={() => undefined} />);
+    expect(html).toContain(C_NOTE);
+    expect(render(<NewImportPanel form={pasted()} dispatch={() => undefined}
+      onRun={() => undefined} onChoose={() => undefined} />)).not.toContain(C_NOTE);
   });
 });
 
@@ -439,6 +453,15 @@ describe("새로 넣기: 서버의 판별", () => {
     // 묻기만 하는 동안에는 바꿀 수 있고, 바꾸면 물음은 버린다
     const asking = apply(pasted("とっくに"), { type: "ask", draft: "d1", probabilities: null });
     expect(apply(asking, { type: "text", text: "急きょ" }).phase).toEqual({ kind: "idle" });
+  });
+
+  it("형식을 등록할 때 서버가 B를 거절하면 물음을 두고 방식을 다시 고르게 한다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(400, { code: "mode_not_allowed", message: "B는 한자 카드에만" })));
+    const it = sender(apply(pasted(), { type: "mode", mode: "B" }, { type: "ask", draft: "d9", probabilities: null }));
+    await it.run.choose("kanji_card");
+    expect(it.opened).toEqual([]);
+    expect(it.form().noB).toBe(true);
+    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d9", choosing: null });
   });
 
   it("형식 등록의 404라도 초안이 지난 것(not_found)이 아니면 물음을 두고 까닭을 보인다", async () => {

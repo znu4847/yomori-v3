@@ -47,7 +47,7 @@ def build_server() -> MCPServer:
         """예문을 올리기 전에 검사한다. 문장에 그 단어가 있고, 읽기(가나만)가 문장과 맞고, 그 자리가 그 단어의 읽기로 읽히는가."""
         return answer("check_example", {"task_id": task_id, "word_id": word_id, "sentence": sentence, "reading": reading})
 
-    # 쓰기 도구(B). 서버가 그 도구를 쓰는 에이전트의 작업에서만 받는다. 다른 작업에서 부르면 403이다.
+    # 쓰기 도구(B, C). 서버가 그 도구를 쓰는 에이전트의 작업에서만 받는다. 다른 작업에서 부르면 403이다.
     # 단어에 올리는 도구는 카드당 에이전트(card_agent)와 단어 에이전트(word_agent), 한자에 넣는 도구는 한자 에이전트(kanji_agent)다.
 
     @server.tool()

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from yomori.agent.example import by_ref, judge
 from yomori.db import utc_now
+from yomori.routes import AGENT_ROUTE_MODES
 from yomori.importer.parse import Notes, read_card_file
 from yomori.importer.tasks import ACTIVE_STATUSES
 from yomori.models import Example, Fix, Judgment, Kanji, Run, Task, ToolCall, Word, WordRelation
@@ -113,13 +114,13 @@ def card_count(run: Run) -> int:
 
 
 def rejected_examples(session: Session, run: Run) -> int:
-    """서버가 거절한 예문의 수. v2와 A는 끝난 예문 작업의 답 가운데 검사에 어긋난 문장, B는 거절된 `add_example`이다."""
-    if run.mode == "B":
-        return session.scalar(
-            select(func.count()).select_from(ToolCall).join(Task, ToolCall.task_id == Task.id)
-            .where(Task.run_id == run.id, ToolCall.tool == "add_example", ToolCall.ok.is_(False))
-        ) or 0
-    total = 0
+    """서버가 거절한 예문의 수. 에이전트의 거절된 `add_example`과, v2식 예문 작업의 답 가운데 검사에 어긋난 문장을 더한다.
+
+    v2와 A에는 앞의 것이 없고, 카드만 든 B와 C에는 뒤의 것이 없다. B에 어휘가 섞여 온 넣기에는 둘 다 있다."""
+    total = session.scalar(
+        select(func.count()).select_from(ToolCall).join(Task, ToolCall.task_id == Task.id)
+        .where(Task.run_id == run.id, ToolCall.tool == "add_example", ToolCall.ok.is_(False))
+    ) or 0
     tasks = session.scalars(select(Task).where(
         Task.run_id == run.id, Task.kind == "example", Task.status == "끝남", Task.output.is_not(None),
     ))

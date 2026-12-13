@@ -87,7 +87,7 @@ def _filled_by(readings) -> str | None:
 
 # 한자의 뜻과 음훈을 채우는 작업. 화면은 이것이 대기나 진행 중일 때만 그 칸에 "처리 중"을 보인다.
 KANJI_INFO_TASKS = {"meaning": "kanji_meaning", "readings": "kanji_readings"}
-# v3 방식 B의 한자 에이전트는 한 작업이 둘을 다 채운다. 무엇을 채우는지는 입력의 `fill`에 있다.
+# v3 방식 C의 한자 에이전트는 한 작업이 둘을 다 채운다. 무엇을 채우는지는 입력의 `fill`에 있다.
 KANJI_AGENT_FILL = {"meaning": "뜻", "readings": "음훈"}
 
 

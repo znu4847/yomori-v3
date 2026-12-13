@@ -1,4 +1,4 @@
-"""v3 방식 B의 한자 에이전트 `kanji_agent`의 검사와 넣기. 지시문은 `kanji_agent_prompt.py`에 있다.
+"""v3 방식 C의 한자 에이전트 `kanji_agent`의 검사와 넣기. 지시문은 `kanji_agent_prompt.py`에 있다.
 
 에이전트는 뜻과 음훈을 쓰기 도구(`yomori/tools.py`의 `set_kanji_meaning`, `set_kanji_readings`)로 이미 넣었다.
 마지막 답은 보고일 뿐이라 넣을 것이 없다. 다만 채울 것(`fill`)을 도구로 넣지 않고 끝냈다는 답은 받지 않는다.
