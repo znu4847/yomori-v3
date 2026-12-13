@@ -10,7 +10,7 @@ import type { Practice, Space } from "../api/gateway";
 import { MenuLabel } from "./Menu";
 
 function message(error: unknown): string {
-  return error instanceof ApiError ? error.message : "하지 못했다. 잠시 뒤에 다시 한다";
+  return error instanceof ApiError ? error.message : "하지 못했습니다. 잠시 뒤에 다시 해 주십시오";
 }
 
 // 쪽을 바꾸면 화면을 처음부터 다시 받는다(화면 기억도 그쪽의 것으로)
@@ -72,7 +72,7 @@ function StartDialog({ close }: { close: () => void }) {
     <section className="space-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <h2 id={titleId}>내 단어장 시작</h2>
       <div className="space-dialog-body">
-        {practice.isPending && <p className="space-muted">안내를 받는 중</p>}
+        {practice.isPending && <p className="space-muted">안내를 받는 중입니다</p>}
         {practice.isError && <p className="space-error" role="alert">{message(practice.error)}</p>}
         {practice.data && <StartText practice={practice.data} />}
         {failed && <p className="space-error" role="alert">{failed}</p>}
@@ -89,10 +89,10 @@ function StartDialog({ close }: { close: () => void }) {
 function StartText({ practice }: { practice: Practice }) {
   return <>
     <p>{practice.seed
-      ? "기본 한자 몇 자와 그 쉬운 단어로 된 시드 단어장에서 시작한다. 관리 > 노트 넣기에서 노트를 넣으면 에이전트가 검사하고 잇고 예문을 붙이는 흐름이 보인다."
-      : "빈 단어장에서 시작한다. 관리 > 노트 넣기에서 노트를 넣으면 에이전트가 검사하고 잇고 예문을 붙이는 흐름이 보인다."}</p>
+      ? "기본 한자 몇 자와 그 쉬운 단어로 된 시드 단어장에서 시작합니다. 관리 > 노트 넣기에서 노트를 넣으면 에이전트가 검사하고 잇고 예문을 붙이는 흐름이 보입니다."
+      : "빈 단어장에서 시작합니다. 관리 > 노트 넣기에서 노트를 넣으면 에이전트가 검사하고 잇고 예문을 붙이는 흐름이 보입니다."}</p>
     <p className="space-notice"><strong>시작 전에</strong> {practice.notice}</p>
     <p className="space-muted">{practice.limits}</p>
-    <p className="space-muted">이 브라우저의 쿠키로 내 단어장을 알아본다. 쿠키를 지우거나 다른 브라우저로 오면 이 단어장으로 돌아올 수 없다.</p>
+    <p className="space-muted">이 브라우저의 쿠키로 내 단어장을 알아봅니다. 쿠키를 지우거나 다른 브라우저로 오면 이 단어장으로 돌아올 수 없습니다.</p>
   </>;
 }

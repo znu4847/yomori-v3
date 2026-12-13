@@ -200,7 +200,7 @@ def test_dev_login_is_off_in_public_mode_and_google_is_off_without_client(tmp_pa
     with TestClient(create_gateway(settings, pump_seconds=3600)) as client:
         assert client.post("/auth/dev", data={"name": "alice"}).status_code == 404
         assert client.get("/auth/google/start", follow_redirects=False).status_code == 404
-        assert "로그인을 받지 않는다" in client.get("/login").text
+        assert "로그인을 받지 않습니다" in client.get("/login").text
 
 
 def test_session_token_is_stored_only_as_hash(gateway):
@@ -1114,7 +1114,7 @@ def test_start_is_refused_when_users_are_full(tmp_path):
         assert start(client).status_code == 201
         client.cookies.clear()
         full = start(client)
-        assert full.status_code == 503 and "자리가 다 찼다" in full.json()["message"]
+        assert full.status_code == 503 and "자리가 다 찼습니다" in full.json()["message"]
 
 
 def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):

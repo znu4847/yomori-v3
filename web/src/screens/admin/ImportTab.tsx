@@ -24,7 +24,7 @@ import {
 import type { Form, FormAction } from "./newImport";
 import { FORMAT_NAMES, WORKFLOWS } from "./importList";
 
-const messageOf = (error: unknown) => error instanceof ApiError ? error.message : "보내지 못했어요.";
+const messageOf = (error: unknown) => error instanceof ApiError ? error.message : "보내지 못했습니다.";
 
 export function StatusPill({ item }: { item: Pick<ImportItem, "status" | "position" | "step" | "error"> }) {
   const text = statusText(item);
@@ -73,10 +73,10 @@ function FormatAsk({ form, onChoose, modes }: { form: Form; onChoose: (format: N
   const waiting = modes?.get(AGENT_WAITING);
   return <div className="admin-ask">
     <div className="admin-ask-text">
-      <p className="admin-ask-title">이 노트를 무엇으로 읽을까요</p>
+      <p className="admin-ask-title">이 노트를 무엇으로 읽을지 골라 주십시오</p>
       {/* 방식이 아닌 이름이라 이름표를 받은 뒤에만 보인다(코드 agent_waiting을 그대로 보이지 않는다) */}
       {agent && waiting && <p className="admin-ask-mode"><span className="admin-ask-mode-tag">{waiting.name}</span>{waiting.about}</p>}
-      <p className="admin-ask-note">{probabilities ? "jev가 예측한 확률입니다. " : ""}형식을 고르면 대기열에 넣어요.</p>
+      <p className="admin-ask-note">{probabilities ? "jev가 예측한 확률입니다. " : ""}형식을 고르면 대기열에 넣습니다.</p>
       {error && <p className="admin-error-text" role="alert">{error}</p>}
     </div>
     <div className="admin-ask-choices" role="group" aria-label="형식">
@@ -170,13 +170,13 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false,
     {form.path === "paste" && form.sample && <p className="admin-hint">샘플 {form.sample.replace(/\.md$/, "")}</p>}
     {form.path === "paste"
       ? <textarea ref={pasteBox} className="admin-note-input" lang="ja" aria-label="붙여넣을 글" value={form.text} readOnly={locked}
-          placeholder="일본어 학습 노트를 붙여넣으세요." onChange={(event) => dispatch({ type: "text", text: event.target.value })} />
+          placeholder="일본어 학습 노트를 붙여넣어 주십시오." onChange={(event) => dispatch({ type: "text", text: event.target.value })} />
       : <div className="admin-file-box">
           {form.file
             ? <><p className="admin-file-name">{form.file.name}</p>
-                {form.checking && <p className="admin-hint" role="status">파일을 읽는 중</p>}
+                {form.checking && <p className="admin-hint" role="status">파일을 읽는 중입니다</p>}
                 {form.fileProblem && <p className="admin-error-text" role="alert">{form.fileProblem}</p>}</>
-            : <p className="admin-hint">"파일 고르기"를 눌러 노트 파일을 고르세요.</p>}
+            : <p className="admin-hint">"파일 고르기"를 눌러 노트 파일을 골라 주십시오.</p>}
         </div>}
     {pasteReason && <p className="admin-error-text" role="alert">{pasteReason}</p>}
     <div className="admin-mode-row">
@@ -198,7 +198,7 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose, admin = false,
     {about && <p className="admin-hint admin-mode-about" id="admin-mode-about">{about}</p>}
     <FormatAsk form={form} onChoose={onChoose} modes={modes} />
     {phase.kind === "reject" && <div className="admin-reject" role="alert">
-      <span className="admin-reject-tag">{REJECT_TAGS[phase.code]}</span><span>넣지 않았다: {phase.message}</span>
+      <span className="admin-reject-tag">{REJECT_TAGS[phase.code]}</span><span>넣지 않았습니다: {phase.message}</span>
     </div>}
     {phase.kind === "error" && <div className="admin-reject" role="alert"><span>{phase.message}</span></div>}
   </div>;

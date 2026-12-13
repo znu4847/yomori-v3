@@ -13,12 +13,12 @@ const directMode = (mode: ImportMode) => DIRECT_MODES.includes(mode);
 export const AGENT_WAITING = "agent_waiting";
 export const FORMATS: NoteFormat[] = ["vocab", "expression", "kanji_card"];
 
-export const FILE_HINT = "파일은 .md, .txt만 가능해요.";
+export const FILE_HINT = "파일은 .md, .txt만 넣을 수 있습니다.";
 // 명세 "v3 워크플로" 1. 읽기: 표기에 한자가 없는 단어와 표현은 넣지 않는다. 넣기 전에 미리 알린다
-export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있어요.";
+export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있습니다.";
 // 직접 고른 워크플로가 그 형식을 받지 않을 때. name은 방식의 화면 이름(이름표를 받기 전에는 코드)
-export const bOnly = (name: string) => `${name} 방식은 한자 카드에만 쓸 수 있어요.`;
-export const cOnly = (name: string) => `${name} 방식은 어휘와 표현 노트에만 쓸 수 있어요.`;
+export const bOnly = (name: string) => `${name} 방식은 한자 카드에만 쓸 수 있습니다.`;
+export const cOnly = (name: string) => `${name} 방식은 어휘와 표현 노트에만 쓸 수 있습니다.`;
 
 // 직접 고른 워크플로가 그 형식을 받는가. 카드 에이전트(B)는 한자 카드만, 단어 에이전트(C)는 어휘와 표현만 받는다
 export function fits(mode: ImportMode, format: NoteFormat): boolean {
@@ -26,12 +26,12 @@ export function fits(mode: ImportMode, format: NoteFormat): boolean {
   if (mode === "C") return format !== "kanji_card";
   return true;
 }
-export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있어요.";
-export const DRAFT_GONE = "형식을 묻던 초안이 지났어요. 다시 실행해 주세요.";
+export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있습니다.";
+export const DRAFT_GONE = "형식을 묻던 초안이 지났습니다. 다시 실행해 주십시오.";
 
 // 한 번에 넣는 노트의 상한. 서버의 YOMORI_NOTE_MAX_BYTES(기본 262144)와 같게 둔다. 넘으면 서버는 413 too_large다
 export const NOTE_MAX_BYTES = 262_144;
-export const TOO_LARGE = `노트가 너무 커요. ${NOTE_MAX_BYTES / 1024}KB까지 넣을 수 있어요.`;
+export const TOO_LARGE = `노트가 너무 큽니다. ${NOTE_MAX_BYTES / 1024}KB까지 넣을 수 있습니다.`;
 
 const encoder = new TextEncoder();
 const BOM = [0xef, 0xbb, 0xbf];

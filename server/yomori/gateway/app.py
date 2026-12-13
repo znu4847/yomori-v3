@@ -43,7 +43,7 @@ SPACES = ("demo", "mine")
 USAGE_BAR = (
     "<div id='yomori-usage' role='status' style='position:fixed;top:0;left:0;right:0;height:24px;z-index:2147483646;"
     "display:flex;align-items:center;justify-content:center;padding:0 8px;font:12px/1.2 system-ui,sans-serif;"
-    "background:#14141e;color:#e8e8f0;white-space:nowrap;overflow:hidden'>오늘 쓴 양을 받는 중</div>"
+    "background:#14141e;color:#e8e8f0;white-space:nowrap;overflow:hidden'>사용량을 받는 중입니다</div>"
     # 앱의 틀(구체, 관리)은 position:fixed라 #root의 여백을 따르지 않는다. transform을 주면 #root가 그 기준이 되어 띠 밑에 놓인다
     "<style>#root{height:calc(100% - 24px)!important;margin-top:24px!important;transform:translate(0)}</style>"
     "<script>(function(){var el=document.getElementById('yomori-usage');"
@@ -176,23 +176,23 @@ class Starts:
 
 # 명세 "v3 워크플로"의 "토큰": 무료 몫의 조건은 API 입력과 출력을 OpenAI와 공유하는 것이다. 로그인할 때 알린다
 DATA_SHARING_NOTICE = (
-    "이 실습의 에이전트는 OpenAI의 데이터 공유 프로그램으로 받는 무료 몫으로 돈다. "
-    "넣은 노트와 에이전트가 모델과 주고받는 내용(API 입력과 출력)은 OpenAI에 공유되고 모델 학습에 쓰일 수 있다. "
-    "남에게 보이면 안 되는 내용은 넣지 않는다. 로그인하면 이에 동의한 것으로 본다."
+    "이 실습의 에이전트는 OpenAI의 데이터 공유 프로그램으로 받는 무료 몫으로 돕니다. "
+    "넣은 노트와 에이전트가 모델과 주고받는 내용(API 입력과 출력)은 OpenAI에 공유되고 모델 학습에 쓰일 수 있습니다. "
+    "남에게 보이면 안 되는 내용은 넣지 마십시오. 로그인하면 이에 동의한 것으로 봅니다."
 )
 
 
 # 명세 "v3 개요"의 "공개 실습": 노트가 OpenAI(학습에 쓰일 수 있음)와 jev로 간다는 것을 시작 전에 보인다
 START_NOTICE = (
     "넣은 노트는 형식을 가리려고 판별 서비스(jev, typesafe.ai)에 보내고, 에이전트가 모델과 주고받는 내용(API 입력과 출력)은 "
-    "OpenAI의 데이터 공유 프로그램으로 OpenAI에 공유되어 모델 학습에 쓰일 수 있다. 이메일 같은 개인 정보는 받지 않는다. "
-    "남에게 보이면 안 되는 내용은 넣지 않는다."
+    "OpenAI의 데이터 공유 프로그램으로 OpenAI에 공유되어 모델 학습에 쓰일 수 있습니다. 이메일 같은 개인 정보는 받지 않습니다. "
+    "남에게 보이면 안 되는 내용은 넣지 마십시오."
 )
 
 def limits_text(settings: GatewaySettings) -> str:
-    return (f"토큰은 사람마다 나누지 않고 사용자 전체가 하루 {settings.users_daily_tokens:,}개를 함께 쓴다(맨 위 띠). "
-            f"다 쓰면 다음 날 9시(한국 시각)에 이어서 돈다. 노트는 하루 {settings.notes_per_day}개, "
-            f"하나에 {settings.note_max_bytes // 1024}KB까지다.")
+    return (f"토큰은 사람마다 나누지 않고 사용자 전체가 하루 {settings.users_daily_tokens:,}개를 함께 씁니다(맨 위 띠). "
+            f"다 쓰면 다음 날 9시(한국 시각)에 이어서 돕니다. 노트는 하루 {settings.notes_per_day}개, "
+            f"하나에 {settings.note_max_bytes // 1024}KB까지입니다.")
 
 
 def inline_markdown(text: str) -> str:
@@ -301,7 +301,7 @@ def login_page(settings: GatewaySettings, google: bool, message: str = "") -> st
              "<meta name='viewport' content='width=device-width,initial-scale=1'><title>yomori 로그인</title>",
              "<style>body{font-family:sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem}"
              "button,input{font-size:1rem;padding:.5rem}form{margin:1rem 0}</style></head><body>",
-             "<h1>yomori</h1><p>로그인하면 빈 단어장에서 시작한다. 넣은 노트와 기록은 다시 들어와도 이어진다.</p>",
+             "<h1>yomori</h1><p>로그인하면 빈 단어장에서 시작합니다. 넣은 노트와 기록은 다시 들어와도 이어집니다.</p>",
              f"<p id='data-sharing'><strong>알림</strong> {html.escape(DATA_SHARING_NOTICE)}</p>"]
     if message:
         parts.append(f"<p role='alert'>{html.escape(message)}</p>")
@@ -311,7 +311,7 @@ def login_page(settings: GatewaySettings, google: bool, message: str = "") -> st
         parts.append("<form method='post' action='/auth/dev'><label>개발용 로그인(이름) "
                      "<input name='name' pattern='[a-z0-9][a-z0-9-]{0,31}' required></label> <button>들어가기</button></form>")
     if not google and not settings.dev_login_enabled:
-        parts.append("<p>지금은 로그인을 받지 않는다.</p>")
+        parts.append("<p>지금은 로그인을 받지 않습니다.</p>")
     parts.append("</body></html>")
     return "".join(parts)
 
@@ -428,7 +428,7 @@ def create_gateway(
     def choose_example():
         """데모로 들어가는 짧은 주소(예전 첫 화면의 고리)."""
         if example is None:
-            return error(404, "not_found", "그런 주소가 없다")
+            return error(404, "not_found", "그런 주소가 없습니다")
         response = RedirectResponse("/", status_code=303)
         set_space(response, "demo")
         return response
@@ -441,16 +441,16 @@ def create_gateway(
     def space(request: Request):
         """앱의 메뉴에 "데모 / 내 단어장"을 두는 데 쓰는 것. 공개 실습이 아니면(관리자의 8790, 로그인 관문) 없다."""
         if not practice_ready():
-            return error(404, "not_found", "그런 주소가 없다")
+            return error(404, "not_found", "그런 주소가 없습니다")
         user = session_user(request)
         return {"space": space_of(request, user), "has_mine": user is not None, "start": settings.start_enabled}
 
     @app.post("/gw/space")
     async def choose_space(request: Request):
         if not practice_ready():
-            return error(404, "not_found", "그런 주소가 없다")
+            return error(404, "not_found", "그런 주소가 없습니다")
         if not origin_ok(request):
-            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+            return error(403, "bad_origin", "다른 곳에서 온 요청입니다")
         if (refused := small_body(request)) is not None:
             return refused
         try:
@@ -458,9 +458,9 @@ def create_gateway(
         except (ValueError, AttributeError):
             chosen = None
         if chosen not in SPACES:
-            return error(400, "bad_space", "데모나 내 단어장 가운데 하나다")
+            return error(400, "bad_space", "데모나 내 단어장 가운데 하나를 골라 주십시오")
         if chosen == "mine" and session_user(request) is None:
-            return error(409, "no_mine", "내 단어장을 먼저 시작한다")
+            return error(409, "no_mine", "내 단어장을 먼저 시작해 주십시오")
         response = JSONResponse({"space": chosen})
         set_space(response, chosen)
         return response
@@ -470,7 +470,7 @@ def create_gateway(
         """내 단어장을 시작하기 전에 보일 안내(노트가 가는 곳, 한도)와 새로 넣기의 "샘플"(이름과 글, 출처 한 줄).
         샘플 안내 문서의 다른 내용(확인해 볼 것, 참고 한자)은 보이지 않는다."""
         if not settings.start_enabled:
-            return error(404, "not_found", "그런 주소가 없다")
+            return error(404, "not_found", "그런 주소가 없습니다")
         samples = [{"name": path.stem, "file": path.name, "text": path.read_text(encoding="utf-8")}
                    for path in practice_notes(settings)]
         guide = settings.practice_guide is not None and settings.practice_guide.is_file()
@@ -485,7 +485,7 @@ def create_gateway(
         """샘플 안내 문서(출처와 이용 조건). 새로 넣기의 출처 줄이 가리킨다."""
         guide = settings.practice_guide
         if not settings.start_enabled or guide is None or not guide.is_file():
-            return error(404, "not_found", "그런 주소가 없다")
+            return error(404, "not_found", "그런 주소가 없습니다")
         return HTMLResponse(
             "<!doctype html><html lang='ko'><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'><title>샘플 안내</title>"
@@ -502,29 +502,29 @@ def create_gateway(
         """로그인 전에도 받는 짧은 본문(쪽). 크면 읽지 않는다."""
         length = request.headers.get("content-length", "")
         if not length.isdigit() or int(length) > 4096:
-            return error(413, "too_large", "보낸 것이 너무 크다")
+            return error(413, "too_large", "보낸 것이 너무 큽니다")
         return None
 
     @app.post("/start")
     async def start(request: Request):
         """내 단어장을 처음 고르면: id를 발급해 쿠키에 둔다. 앱이 안내를 보이고 "시작"을 받은 뒤 부른다."""
         if not settings.start_enabled:
-            return error(404, "not_found", "없는 주소다")
+            return error(404, "not_found", "없는 주소입니다")
         if not origin_ok(request):
-            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+            return error(403, "bad_origin", "다른 곳에서 온 요청입니다")
         if session_user(request) is not None:
             response = JSONResponse({"space": "mine"})
             set_space(response, "mine")
             return response
         blocked = starts.new_id(client_key(request), time.monotonic())
         if blocked is not None:
-            return error(429, "too_many_ids", "이 곳에서 새 단어장을 너무 많이 만들었다. 한 시간 뒤에 다시 한다" if blocked == "ip"
-                         else "지금은 새 단어장을 만드는 사람이 많다. 잠시 뒤에 다시 한다")
+            return error(429, "too_many_ids", "이 곳에서 새 단어장을 너무 많이 만들었습니다. 한 시간 뒤에 다시 해 주십시오" if blocked == "ip"
+                         else "지금은 새 단어장을 만드는 사람이 많습니다. 잠시 뒤에 다시 해 주십시오")
         code = new_code()
         try:
             await run_in_threadpool(store.user, "code", code_subject(code), settings.max_code_users)
         except Full:
-            return error(503, "full", "실습 자리가 다 찼다")
+            return error(503, "full", "실습 자리가 다 찼습니다")
         response = JSONResponse({"space": "mine"}, status_code=201)
         set_id(response, code)
         set_space(response, "mine")
@@ -539,17 +539,17 @@ def create_gateway(
     @app.post("/auth/dev")
     async def dev_login(request: Request):
         if not settings.dev_login_enabled:
-            return error(404, "not_found", "그런 주소가 없다")
+            return error(404, "not_found", "그런 주소가 없습니다")
         if not origin_ok(request):
-            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+            return error(403, "bad_origin", "다른 곳에서 온 요청입니다")
         form = await request.form()
         name = form.get("name")
         if not isinstance(name, str) or not DEV_NAME.fullmatch(name):
-            return HTMLResponse(login_page(settings, flow is not None, "이름은 영소문자, 숫자, -로 32자까지"), 400)
+            return HTMLResponse(login_page(settings, flow is not None, "이름은 영소문자, 숫자, -로 32자까지입니다"), 400)
         try:
             user = store.user("dev", name, settings.max_users, admin=f"dev:{name}" in settings.admin_subs)
         except Full:
-            return HTMLResponse(login_page(settings, flow is not None, "실습 인원이 다 찼다"), 403)
+            return HTMLResponse(login_page(settings, flow is not None, "실습 인원이 다 찼습니다"), 403)
         response = RedirectResponse("/", status_code=303)
         set_session(response, user)
         return response
@@ -557,7 +557,7 @@ def create_gateway(
     @app.get("/auth/google/start")
     def google_start():
         if flow is None:
-            return error(404, "not_found", "Google 로그인이 꺼져 있다")
+            return error(404, "not_found", "Google 로그인이 꺼져 있습니다")
         url, state = flow.start()
         response = RedirectResponse(url, status_code=303)
         response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, secure=settings.public,
@@ -567,15 +567,15 @@ def create_gateway(
     @app.get("/auth/google/callback")
     async def google_callback(request: Request, state: str | None = None, code: str | None = None):
         if flow is None:
-            return error(404, "not_found", "Google 로그인이 꺼져 있다")
+            return error(404, "not_found", "Google 로그인이 꺼져 있습니다")
         try:
             subject, email = await run_in_threadpool(flow.finish, state, request.cookies.get(STATE_COOKIE), code)
             admin = f"google:{subject}" in settings.admin_subs or (email is not None and email in settings.admin_emails)
             user = store.user("google", subject, settings.max_users, admin=admin)
         except LoginFailed as exc:
-            return HTMLResponse(login_page(settings, True, f"로그인하지 못했다: {exc}"), 400)
+            return HTMLResponse(login_page(settings, True, f"로그인하지 못했습니다: {exc}"), 400)
         except Full:
-            return HTMLResponse(login_page(settings, True, "실습 인원이 다 찼다"), 403)
+            return HTMLResponse(login_page(settings, True, "실습 인원이 다 찼습니다"), 403)
         response = RedirectResponse("/", status_code=303)
         response.delete_cookie(STATE_COOKIE, path="/auth/google")
         set_session(response, user)
@@ -584,7 +584,7 @@ def create_gateway(
     @app.post("/auth/logout")
     def logout(request: Request):
         if not origin_ok(request):
-            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+            return error(403, "bad_origin", "다른 곳에서 온 요청입니다")
         store.close_session(request.cookies.get(COOKIE))
         response = RedirectResponse("/login", status_code=303)
         response.delete_cookie(COOKIE, path="/")
@@ -594,7 +594,7 @@ def create_gateway(
     async def me(request: Request):
         user = session_user(request)
         if user is None:
-            return error(401, "login_required", "로그인한다")
+            return error(401, "login_required", "로그인해 주십시오")
         used = await run_in_threadpool(instances.tokens_used, user.id)
         daily = await run_in_threadpool(instances.daily, instances.admin_ids())
         answer = {"user": user.id, "provider": user.provider, "admin": user.admin, "tokens_used": used,
@@ -621,24 +621,24 @@ def create_gateway(
         if user is None:
             if not api and method in policy.READ_METHODS:
                 return RedirectResponse("/login", status_code=303)
-            return error(401, "login_required", "로그인한다")
+            return error(401, "login_required", "로그인해 주십시오")
         if not policy.allowed(method, full, user.admin):
-            return error(403, "forbidden", "실습에서는 쓸 수 없는 주소다")
+            return error(403, "forbidden", "실습에서는 쓸 수 없는 주소입니다")
         body = b""
         if method not in policy.READ_METHODS:
             if not origin_ok(request):
-                return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+                return error(403, "bad_origin", "다른 곳에서 온 요청입니다")
             if not user.admin and not limits.write(user.id, time.monotonic()):
-                return error(429, "too_many_writes", "잠시 뒤에 다시 한다")
+                return error(429, "too_many_writes", "잠시 뒤에 다시 해 주십시오")
             length = request.headers.get("content-length", "")
             if length.isdigit() and int(length) > settings.max_body_bytes:
-                return error(413, "too_large", "보낸 것이 너무 크다")
+                return error(413, "too_large", "보낸 것이 너무 큽니다")
             # 길이를 알리지 않고(chunked) 보내도 상한을 넘으면 거기서 멈춘다
             chunks, size = [], 0
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > settings.max_body_bytes:
-                    return error(413, "too_large", "보낸 것이 너무 크다")
+                    return error(413, "too_large", "보낸 것이 너무 큽니다")
                 chunks.append(chunk)
             body = b"".join(chunks)
             # 아래에서 폼을 다시 읽을 수 있게(starlette는 읽어 둔 본문을 다시 쓴다)
@@ -650,7 +650,7 @@ def create_gateway(
         try:
             instance = await run_in_threadpool(instances.ensure, user.id, user.admin)
         except Busy:
-            return error(503, "busy", "단어장 자리가 다 찼다. 잠시 뒤에 다시 한다")
+            return error(503, "busy", "단어장 자리가 다 찼습니다. 잠시 뒤에 다시 해 주십시오")
         try:
             return await relay(request, instance.url, full, body)
         finally:
@@ -659,11 +659,11 @@ def create_gateway(
     async def forward_example(request: Request, full: str) -> Response:
         """단어장 예시: 읽기만 넘긴다(서버도 읽기 전용이다)."""
         if request.method not in policy.READ_METHODS or not policy.allowed(request.method, full):
-            return error(403, "read_only", "단어장 예시는 읽기만 할 수 있어요")
+            return error(403, "read_only", "단어장 예시는 읽기만 할 수 있습니다")
         try:
             base = await run_in_threadpool(example.ensure)
         except (RuntimeError, OSError):
-            return error(502, "example_unreachable", "단어장 예시 서버에 닿지 못했다")
+            return error(502, "example_unreachable", "단어장 예시 서버에 닿지 못했습니다")
         return await relay(request, base, full, b"")
 
     example_url = example.url if example is not None else None
@@ -678,7 +678,7 @@ def create_gateway(
         try:
             answer = await app.state.http.request(request.method, url, content=body, headers=headers)
         except httpx.HTTPError:
-            return error(502, "instance_unreachable", "단어장 서버에 닿지 못했다")
+            return error(502, "instance_unreachable", "단어장 서버에 닿지 못했습니다")
         kept = {name: value for name, value in answer.headers.items() if name.lower() not in DROP_RESPONSE}
         # 인스턴스가 127.0.0.1의 절대 주소로 돌려보내면 관문의 경로로 바꾼다(안쪽 주소를 밖에 보이지 않는다)
         for name in [name for name in kept if name.lower() == "location"]:
@@ -703,9 +703,9 @@ def create_gateway(
     async def check_start(request: Request, full: str, body: bytes, user_id: int) -> JSONResponse | None:
         reason = await run_in_threadpool(instances.over_budget, user_id)
         if reason == "user_budget":
-            return error(429, "budget", "이 계정의 실습 토큰을 다 썼다")
+            return error(429, "budget", "이 계정의 실습 토큰을 다 썼습니다")
         if reason == "total_cap":
-            return error(429, "budget", "실습 전체의 토큰 상한에 닿았다. 다음 회차를 기다린다")
+            return error(429, "budget", "실습 전체의 토큰 상한에 닿았습니다. 다음 회차를 기다려 주십시오")
         if policy.is_note(request.method, full):
             mode = (await request.form()).get("mode") or "v2"
         else:
@@ -716,9 +716,9 @@ def create_gateway(
             mode = parsed.get("mode") if isinstance(parsed, dict) else None
         if mode is not None and mode not in settings.allowed_modes:
             allowed = ", ".join(settings.allowed_modes)
-            return error(403, "mode_not_allowed", f"실습에서 고를 수 있는 방식은 {allowed}다")
+            return error(403, "mode_not_allowed", f"실습에서 고를 수 있는 방식은 {allowed}입니다")
         if policy.is_note(request.method, full) and not limits.note(user_id, date.today()):
-            return error(429, "too_many_notes", f"노트는 하루 {settings.notes_per_day}개까지 넣는다")
+            return error(429, "too_many_notes", f"노트는 하루 {settings.notes_per_day}개까지 넣을 수 있습니다")
         return None
 
     return app

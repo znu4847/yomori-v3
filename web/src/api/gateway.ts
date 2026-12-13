@@ -56,12 +56,12 @@ async function send<T>(path: string, body: unknown, method = "POST"): Promise<T>
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "network_error", "서버에 연결하지 못했다");
+    throw new ApiError(0, "network_error", "서버에 연결하지 못했습니다");
   }
   const answer = await response.json().catch(() => null);
   if (!response.ok) {
     const code = typeof answer?.code === "string" ? answer.code : "server_error";
-    const message = typeof answer?.message === "string" ? answer.message : "하지 못했다";
+    const message = typeof answer?.message === "string" ? answer.message : "하지 못했습니다";
     throw new ApiError(response.status, code, message);
   }
   return answer as T;
@@ -69,7 +69,7 @@ async function send<T>(path: string, body: unknown, method = "POST"): Promise<T>
 
 export function fetchPractice(signal?: AbortSignal): Promise<Practice> {
   return fetch("/gw/practice", { signal, credentials: "same-origin" }).then(async (response) => {
-    if (!response.ok) throw new ApiError(response.status, "not_found", "실습 안내를 받지 못했다");
+    if (!response.ok) throw new ApiError(response.status, "not_found", "실습 안내를 받지 못했습니다");
     return response.json() as Promise<Practice>;
   });
 }
