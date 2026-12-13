@@ -12,7 +12,8 @@ import {
 } from "./importList";
 import type { ColumnKey } from "./importList";
 import {
-  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, inputLocked, isRejection, MODES, modeBlocked, noteInput, probabilityText,
+  B_ONLY, canRun, FILE_HINT, fileProblem, FORMATS, inputLocked, isRejection, MODES, modeBlocked, noteInput, pasteProblem,
+  probabilityText, REJECT_TAGS,
   willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
@@ -82,6 +83,7 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
 }) {
   const { phase } = form;
   const locked = inputLocked(form);
+  const pasteReason = form.path === "paste" ? pasteProblem(form.text) : null;
   return <div className="admin-new">
     <div className="admin-paths">
       <label className={"admin-segment" + (form.path === "file" ? " on" : "")} aria-disabled={locked || undefined}>
@@ -108,6 +110,7 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
                 {form.fileProblem && <p className="admin-error-text" role="alert">{form.fileProblem}</p>}</>
             : <p className="admin-hint">"파일 고르기"를 눌러 노트 파일을 고르세요.</p>}
         </div>}
+    {pasteReason && <p className="admin-error-text" role="alert">{pasteReason}</p>}
     <div className="admin-mode-row">
       <span className="admin-mode-label" id="admin-mode-label">방식</span>
       <div className="admin-modes" role="group" aria-labelledby="admin-mode-label">
@@ -124,7 +127,7 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
     </div>
     <FormatAsk form={form} onChoose={onChoose} />
     {phase.kind === "reject" && <div className="admin-reject" role="alert">
-      <span className="admin-reject-tag">jev · 거절</span><span>넣지 않았다: {phase.message}</span>
+      <span className="admin-reject-tag">{REJECT_TAGS[phase.code]}</span><span>넣지 않았다: {phase.message}</span>
     </div>}
     {phase.kind === "error" && <div className="admin-reject" role="alert"><span>{phase.message}</span></div>}
   </div>;
@@ -150,7 +153,7 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
         await queued(result.id);
       }
     } catch (error) {
-      if (error instanceof ApiError && isRejection(error.code)) dispatch({ type: "reject", message: error.message });
+      if (error instanceof ApiError && isRejection(error.code)) dispatch({ type: "reject", code: error.code, message: error.message });
       else dispatch({ type: "failed", code: error instanceof ApiError ? error.code : "", message: messageOf(error) });
     } finally {
       busy = false;
@@ -168,8 +171,8 @@ export function makeSender(current: () => Form, dispatch: Dispatch<FormAction>, 
       dispatch({ type: "queued" });
       await queued(result.id);
     } catch (error) {
-      const noB = error instanceof ApiError && error.code === "mode_not_allowed";
-      dispatch({ type: "chooseFailed", message: messageOf(error), noB });
+      if (error instanceof ApiError && error.status === 404) dispatch({ type: "draftGone" });
+      else dispatch({ type: "chooseFailed", message: messageOf(error), noB: error instanceof ApiError && error.code === "mode_not_allowed" });
     } finally {
       busy = false;
     }
