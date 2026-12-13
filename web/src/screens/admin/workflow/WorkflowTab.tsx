@@ -7,6 +7,7 @@ import {
   isActive, isTaskFinished, tasksKey, traceMissing, useTaskTrace, useWorkflow, useWorkflowTasks,
 } from "../../../api/admin";
 import { QueryError } from "../../../parts/Feedback";
+import { modeText } from "../importList";
 import { noteName } from "../tabs";
 import { CallDialog } from "./CallDialog";
 import { FlowPanel, PhoneFlow } from "./Flow";
@@ -95,7 +96,7 @@ function Head({ workflow, layout }: { workflow: Workflow; layout: Layout }) {
   }
   const kind = [
     { label: layout === "phone" ? undefined : "형식", value: formatName(workflow.format) },
-    { label: "방식", value: workflow.mode ?? DASH },
+    { label: "방식", value: modeText(workflow.mode) ?? DASH },
     { label: "모델", value: workflow.model ?? DASH },
   ];
   const time = [

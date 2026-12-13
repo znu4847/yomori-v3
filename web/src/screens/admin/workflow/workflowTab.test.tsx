@@ -438,7 +438,7 @@ describe("완료 로그", () => {
     expect($(".wf-ev-final")?.textContent).toContain("마지막 답");
     expect($(".wf-thinking")).toBeNull();
     expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
-    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드방식 Bgpt-5.6-luna19분 전 시작19분38만 토큰");
+    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드카드 에이전트gpt-5.6-luna19분 전 시작19분38만 토큰");
     // 데스크톱은 요약이 단계 줄의 자리에 들고, 확대하면 단계 줄이 돌아온다
     expect($(".wf-steps")).toBeNull();
     await click(button("흐름 확대"));

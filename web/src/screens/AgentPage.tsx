@@ -10,7 +10,7 @@ import { useReadOnly } from "../state/readOnly";
 import { viewUrl } from "../state/view";
 import {
   blockedBy, chosenRun, COLUMNS, compareCells, fileProblem, judgedCount, knownModels, MODE_NOTES, MODEL_NAMES,
-  modelProblem, MODES, progressText, runLabel, TARGET_NAMES, TARGETS,
+  modeLabel, modelProblem, MODES, progressText, runLabel, TARGET_NAMES, TARGETS,
 } from "./agentPage";
 import "../styles/agent.css";
 
@@ -71,7 +71,7 @@ export function ImportForm({
     {file && problem && <p className="agent-hint">{problem}</p>}
     <div className="agent-modes" role="group" aria-label="방식">
       {MODES.map((option) => <button key={option} type="button" aria-pressed={option === mode}
-        className={"agent-mode" + (option === mode ? " on" : "")} onClick={() => onMode(option)}>{option}</button>)}
+        className={"agent-mode" + (option === mode ? " on" : "")} onClick={() => onMode(option)}>{modeLabel(option)}</button>)}
     </div>
     <p className="agent-hint">{MODE_NOTES[mode]}</p>
     <label className="agent-field">

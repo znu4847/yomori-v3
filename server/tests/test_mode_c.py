@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
 from alembic import command
-from helpers import BACKEND_OPTIONS, end_kanji_agents
+from helpers import BACKEND_OPTIONS
 from test_import_run import notes, write  # noqa: F401  (fixture)
 from test_kanji_readings import table  # noqa: F401  (fixture)
 from yomori import import_queue, review, routes, trace
@@ -95,39 +95,33 @@ def kinds_of(session, run):
 
 
 def test_route_table():
+    # 형식 → 워크플로. 에이전트를 고른 넣기(요청의 agent)는 형식이 정해지면 그 워크플로가 된다
+    assert [routes.resolve("agent", format) for format in ("kanji_card", "vocab", "expression")] == ["B", "C", "C"]
+    assert [routes.resolve(mode, "vocab") for mode in ("v2", "A", "B", "C")] == ["v2", "A", "B", "C"]
     assert routes.agents_for("B", "kanji_card") == ("card_agent",)
-    assert routes.agents_for("C", "kanji_card") == ("kanji_agent", "card_agent")
     assert routes.agents_for("C", "vocab") == routes.agents_for("C", "expression") == ("kanji_agent", "word_agent")
-    # 표에 없는 짝은 에이전트가 맡지 않는다. v2의 작업으로 간다
+    # 표에 없는 짝은 에이전트가 맡지 않는다. B는 카드 전용, C는 단어 노트 전용이다
     assert routes.agents_for("B", "vocab") == routes.agents_for("B", "expression") == ()
+    assert routes.agents_for("C", "kanji_card") == ()
     assert all(routes.agents_for(mode, format) == () for mode in ("v2", "A", None)
                for format in ("kanji_card", "vocab", "expression"))
-    # 화면에서 형식 하나로 넣을 때: B는 한자 카드만, C와 v2, A는 모든 형식
-    assert routes.allowed("B", "kanji_card") and not routes.allowed("B", "vocab") and not routes.allowed("B", "expression")
-    assert all(routes.allowed(mode, format) for mode in ("v2", "A", "C") for format in ("kanji_card", "vocab", "expression"))
+    # 형식 하나로 넣을 때: B는 한자 카드만, C는 어휘와 표현만, v2와 A는 모든 형식
+    assert [routes.allowed("B", format) for format in ("kanji_card", "vocab", "expression")] == [True, False, False]
+    assert [routes.allowed("C", format) for format in ("kanji_card", "vocab", "expression")] == [False, True, True]
+    assert all(routes.allowed(mode, format) for mode in ("v2", "A") for format in ("kanji_card", "vocab", "expression"))
+    # 정해진 워크플로는 늘 그 형식을 받는다. "C를 골랐는데 B로 갔다"는 기록은 없다
+    assert all(routes.allowed(routes.resolve("agent", format), format) for format in ("kanji_card", "vocab", "expression"))
 
 
-def test_card_in_c_goes_to_card_agent_and_its_stray_kanji_to_kanji_agents(session, notes):
-    # C의 한자 카드는 B와 같은 card_agent다. 카드의 단어에 딸려 온 미등록 한자(説)는 C에서는 한자 에이전트가 맡는다
+def test_card_arriving_in_c_takes_the_v2_path(session, notes):
+    # C는 단어 노트 전용이다. 형식이 섞인 넣기(노트 폴더, 실험실)에 카드가 섞여 오면 그 카드는 표에 없어 v2의 길로 간다.
+    # card_agent로 넘기지 않고, 카드의 단어에 딸려 온 미등록 한자(説)도 한자 에이전트가 아니라 kanji_meaning이 묻는다
     write(notes, "0001.md", CARD)
     run = run_import(session, get_settings(), mode="C")
-    assert kinds_of(session, run) == {"kanji_agent", "card_agent"}
-    assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == ["説"]
-    card, = tasks(session, "card_agent", run)
-    assert card.input == {"task_id": card.id, "kanji": "明"} and card.mode == "C" and card.prompt_version == "B-2"
-
-
-def test_card_in_c_waits_for_its_kanji_agents(session, notes):
-    # C의 한자 카드에서도 한자 에이전트가 먼저다. 끝나야 카드의 에이전트를 준다. 워크플로의 단계도 그 순서다
-    write(notes, "0001.md", CARD)
-    run = run_import(session, get_settings(), mode="C")
-    steps = {step["key"]: step["state"] for step in import_queue.workflow(session, run)["steps"]}
-    assert (steps["provisional"], steps["check"]) == ("current", "todo")
-    assert queue.claim(session, get_settings(), NOW, ["card_agent"])["task"] is None
-    assert [task.target for task in end_kanji_agents(session)] == [{"kanji": ["説"]}]
-    steps = {step["key"]: step["state"] for step in import_queue.workflow(session, run)["steps"]}
-    assert (steps["provisional"], steps["check"]) == ("done", "current")
-    assert queue.claim(session, get_settings(), NOW, ["card_agent"])["task"]["kind"] == "card_agent"
+    kinds = kinds_of(session, run)
+    assert {"check_words", "kanji_meaning", "example"} <= kinds
+    assert kinds.isdisjoint({"card_agent", "kanji_agent", "word_agent"})
+    assert [task.target for task in tasks(session, "kanji_meaning", run)] == [{"kanji": ["説"]}]
 
 
 def test_card_in_b_is_as_before(session, notes):
@@ -140,16 +134,25 @@ def test_card_in_b_is_as_before(session, notes):
 
 
 def test_mixed_notes_in_c_follow_the_table_item_by_item(session, notes):
-    # 노트 폴더처럼 형식이 섞인 넣기는 항목의 종류마다 같은 표를 따른다
+    # 노트 폴더처럼 형식이 섞인 넣기는 항목의 종류마다 같은 표를 따른다. C에서 어휘는 에이전트가, 카드는 v2의 작업이 맡는다
     write(notes, "0001.md", CARD)
     write(notes, "어휘/시험.md", TWO_WORDS)
     run = run_import(session, get_settings(), mode="C")
-    assert kinds_of(session, run) == {"kanji_agent", "card_agent", "word_agent"}
-    assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == list("説峠出発")
+    assert {"kanji_agent", "word_agent", "check_words", "kanji_meaning"} <= kinds_of(session, run)
+    assert "card_agent" not in kinds_of(session, run)
+    # 한자 에이전트는 어휘의 단어에 든 한자만 맡는다. 카드의 단어에 든 説은 kanji_meaning이 묻는다
+    assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == list("峠出発")
+    assert [task.target for task in tasks(session, "kanji_meaning", run)] == [{"kanji": ["説"]}]
     surfaces = dict(session.execute(select(Word.id, Word.surface)).all())
-    assert [[surfaces[word_id] for word_id in task.target["word"]] for task in tasks(session, "card_agent", run)] == [["説明"]]
     assert [[surfaces[word_id] for word_id in task.target["word"]] for task in tasks(session, "word_agent", run)] == [
         ["峠", "出発"],
+    ]
+    assert [[surfaces[word_id] for word_id in task.target["word"]] for task in tasks(session, "check_words", run)] == [
+        ["説明"],
+    ]
+    # 카드의 단어도 v2의 길을 끝까지 간다(예문). 에이전트가 맡은 단어에는 올리지 않는다
+    assert [[surfaces[word_id] for word_id in task.target["word"]] for task in tasks(session, "example", run)] == [
+        ["説明"],
     ]
 
 
@@ -218,8 +221,8 @@ def test_unchanged_notes_again_queue_nothing_for_the_pipeline(session, notes):
 def test_workflow_tells_which_route_the_import_took(session, notes, vocab):
     # 노트 폴더의 넣기는 형식이 없다. 그 방식의 모든 줄을 따르고, 올린 작업의 수를 센다
     assert import_queue.workflow(session, vocab)["route"] == {"agents": [
-        {"kind": "kanji_agent", "count": 11}, {"kind": "card_agent", "count": 0}, {"kind": "word_agent", "count": 2},
-    ], "plain": []}
+        {"kind": "kanji_agent", "count": 11}, {"kind": "word_agent", "count": 2},
+    ], "plain": ["kanji_card"]}
     # 형식이 하나로 정해진 넣기(화면)는 그 형식의 줄이다
     vocab.format = "vocab"
     session.commit()
@@ -319,14 +322,16 @@ def test_jouyou_readings_come_from_the_table_and_the_agent_fills_the_rest(sessio
 
 
 def test_card_kanji_keeps_its_blank_readings(session, notes, table, client):
-    # 카드가 있는 한자의 음훈은 카드가 정본이다. 카드에 음훈이 없어도 C가 상용한자표로 채우지 않는다(v2와 같다)
+    # 카드가 있는 한자의 음훈은 카드가 정본이다. 카드에 음훈이 없어도 한자 에이전트가 상용한자표로 채우지 않는다(v2와 같다)
     write(notes, "0001.md", "## 学 배울 학\n0001\n### 음독\n学校 がっこう 학교\n")
+    card_run = run_import(session, get_settings(), mode="B")
+    write(notes, "어휘/시험.md", "見学 けんがく 견학\n")
     run = run_import(session, get_settings(), mode="C")
     assert kanji_of(session, "学").status == "등록" and readings_of(session, "学") == []
-    # 뜻도 카드에 있으니 学에는 에이전트가 없다. 카드가 없는 校만 묻는다
-    assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == ["校"]
+    # 뜻도 카드에 있으니 学에는 에이전트가 없다. 어휘의 단어에 든 한자 가운데 카드가 없는 見만 묻는다
+    assert [task.input["kanji"] for task in tasks(session, "kanji_agent", run)] == ["見"]
     # 카드의 에이전트는 묶음과 한자의 도구를 부르지 못한다
-    card = start(session, tasks(session, "card_agent", run)[0])
+    card = start(session, tasks(session, "card_agent", card_run)[0])
     assert call(client, "read_words", card).status_code == 403
     response = call(client, "set_kanji_meaning", card, char="校", meaning="학교 교", unsure=False, reason="시험")
     assert response.status_code == 403 and kanji_of(session, "校").meaning is None
@@ -534,7 +539,9 @@ def test_card_meaning_is_not_buried_by_a_closed_agent_candidate(session, notes, 
 
 
 def test_set_kanji_meaning_closes_the_blank_title_candidate(session, notes, client):
+    # 카드의 제목에 뜻이 없는 한자가 어휘 노트의 단어에도 들어 있다. 단어 에이전트(C)의 넣기에서 한자 에이전트가 맡는다
     write(notes, "0001.md", "## 峠\n0001\n### 훈독\n峠 とうげ 고개\n### 훈\n峠 とうげ\n")
+    write(notes, "어휘/시험.md", "峠道 とうげみち 고갯길\n")
     run = run_import(session, get_settings(), mode="C")
     kanji = kanji_of(session, "峠")
     assert [fix.reason for fix in fixes_of(session, kanji)] == [review.NO_TITLE_MEANING]

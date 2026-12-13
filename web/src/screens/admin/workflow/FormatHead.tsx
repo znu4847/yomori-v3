@@ -1,5 +1,7 @@
 // 워크플로 탭 머리의 형식 판별 결과와 한자 없는 항목의 제외. 명세 "화면/v3 노트 넣기"의 워크플로 탭 머리
 // - 칩: "jev · 한자 카드 0.98". 누르면 네 확률과 선, 서버가 정했는지 사람이 골랐는지를 펼친다(마우스 올리기에 기대지 않는다)
+// - 에이전트로 넣은 것은 칩 옆에 정해진 워크플로를 보인다: "jev · 어휘 0.97 → 단어 에이전트". jev가 한 일은 형식 판별이고
+//   워크플로는 그 형식에 정해진 것이라 화살표로 잇는다
 // - jev가 답하지 않았으면 "jev 답 없음 · 사람이 고름"
 // - 한자 없는 항목을 뺐으면 한 줄: "5개 중 3개 처리 대상 · 가나 단어 2개 제외"와 뺀 표기
 // - 간 길: "jev가 어휘로 판별 → 한자 에이전트 24, 단어 에이전트 4". jev가 한 일은 형식 판별까지고, 형식에서
@@ -7,7 +9,7 @@
 // 읽기 전용 모드에서도 보인다(바꾸는 것이 없다)
 import { useId, useState } from "react";
 import type { NoteFormat, Probabilities, Workflow } from "../../../api/admin";
-import { FORMAT_NAMES } from "../importList";
+import { FORMAT_NAMES, MODE_NAMES } from "../importList";
 
 const CHOICES: { key: keyof Probabilities; label: string }[] = [
   { key: "kanji_card", label: "한자 카드" },
@@ -18,11 +20,18 @@ const CHOICES: { key: keyof Probabilities; label: string }[] = [
 
 export const prob = (value: number) => value.toFixed(2);
 
-export function chipText(workflow: Pick<Workflow, "format" | "probabilities">): string | null {
+// 형식이 정한 워크플로. 넣기에 적힌 방식이 카드 에이전트(B)나 단어 에이전트(C)일 때만 있다
+export function workflowName(mode: string | null | undefined): string | null {
+  return mode === "B" || mode === "C" ? MODE_NAMES[mode] : null;
+}
+
+export function chipText(workflow: Pick<Workflow, "format" | "probabilities"> & { mode?: string | null }): string | null {
   if (!workflow.format) return null;
-  if (!workflow.probabilities) return "jev 답 없음 · 사람이 고름";
+  const name = workflowName(workflow.mode);
+  const to = name ? ` → ${name}` : "";
+  if (!workflow.probabilities) return `jev 답 없음 · 사람이 고름${to}`;
   const value = workflow.probabilities[workflow.format];
-  return `jev · ${FORMAT_NAMES[workflow.format]} ${typeof value === "number" ? prob(value) : "–"}`;
+  return `jev · ${FORMAT_NAMES[workflow.format]} ${typeof value === "number" ? prob(value) : "–"}${to}`;
 }
 
 export function decidedText(workflow: Pick<Workflow, "format_decided_by" | "format_threshold">): string {
@@ -54,9 +63,9 @@ export function routeText(
     const name = AGENT_NAMES[agent.kind] ?? agent.kind;
     return agent.count === null ? name : `${name} ${agent.count}`;
   });
-  // 형식이 섞인 넣기에서 표에 없는 형식(B의 어휘와 표현)은 v2의 작업으로 간다
+  // 형식이 섞인 넣기에서 표에 없는 형식(카드 에이전트의 어휘와 표현, 단어 에이전트의 한자 카드)은 단계별 작업으로 간다
   const plain = !format && route.plain?.length
-    ? ` · ${route.plain.map((name) => FORMAT_NAMES[name]).join(", ")}${route.plain.length > 1 ? "은" : "는"} v2의 작업` : "";
+    ? ` · ${route.plain.map((name) => FORMAT_NAMES[name]).join(", ")}${route.plain.length > 1 ? "은" : "는"} 단계별 작업` : "";
   return `${from} → ${agents.join(", ")}${plain}`;
 }
 

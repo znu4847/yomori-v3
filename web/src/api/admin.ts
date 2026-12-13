@@ -5,7 +5,10 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, fetchApi } from "./fetch";
 
-export type ImportMode = "v2" | "A" | "B" | "C";
+// 넣기에 적힌 방식. 에이전트로 넣은 것은 정해진 워크플로(B: 카드 에이전트, C: 단어 에이전트)가 적힌다
+export type RunMode = "v2" | "A" | "B" | "C";
+// 넣을 때 고르는 방식. agent(에이전트)는 형식이 정해지면 서버가 B나 C로 적는다. B와 C를 직접 고르는 것은 관리자의 실험용이다
+export type ImportMode = RunMode | "agent";
 export type NoteFormat = "kanji_card" | "vocab" | "expression";
 export type ImportStatus = "queued" | "running" | "done" | "error" | "canceled";
 export type ImportSource = "file" | "paste" | "folder";
@@ -19,7 +22,7 @@ export type ImportItem = {
   note: string | null;
   source: ImportSource;
   format: NoteFormat | null;
-  mode: ImportMode | null;
+  mode: RunMode | null;
   words: number | null;
   status: ImportStatus;
   // 대기 순서. 1이면 바로 다음에 시작한다

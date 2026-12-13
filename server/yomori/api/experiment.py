@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from yomori import experiment, values
+from yomori import experiment, routes, values
 from yomori.api.imports import busy_error, error, import_lock, summary
 from yomori.config import get_settings
 from yomori.db import get_session
@@ -26,9 +26,13 @@ async def upload_import(
         form = await request.form()
     except Exception:
         return error(400, "bad_file", "파일을 받지 못했다")
+    # 올리기는 한자 카드만 받는다. 에이전트(`agent`)는 카드의 워크플로(B)가 되고, 단어 전용인 C는 받지 않는다
     mode = form.get("mode") or "v2"
-    if mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
+    if mode != routes.AGENT and mode not in values.AGENT_MODES:
+        return error(400, "bad_mode", "방식은 v2, A, agent(에이전트), B 가운데 하나다")
+    mode = routes.resolve(mode, routes.KANJI_CARD)
+    if not routes.allowed(mode, routes.KANJI_CARD):
+        return error(400, "mode_not_allowed", "단어 에이전트(C)는 어휘와 표현 노트에만 쓴다. 카드 파일은 에이전트(agent)나 B로 넣는다")
     try:
         lab = experiment.lab_fields(form)
     except experiment.UploadError as exc:

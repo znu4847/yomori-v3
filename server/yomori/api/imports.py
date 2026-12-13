@@ -66,6 +66,7 @@ def start_import(
     session: Annotated[Session, Depends(get_session)], body: Annotated[Any, Body()] = None,
 ) -> dict[str, Any] | JSONResponse:
     # v3: 본문 {"mode": "v2"|"A"|"B"|"C"}. 본문이나 mode가 없으면 v2다.
+    # 노트 폴더는 형식이 섞여 있어 형식 하나로 정해지는 `agent`는 받지 않는다. B와 C는 표에 있는 항목만 에이전트가 맡는다
     # v3 실험실: model, provider, memo도 받는다(`tools/experiment lab new`). 검사는 올리기와 같다.
     from yomori.experiment import UploadError, lab_fields
 

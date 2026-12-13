@@ -55,7 +55,13 @@ def test_import_mode_C_is_stored_and_routes_by_item_kind(session, notes):
     run = session.get(Run, response.json()["id"])
     tasks = session.scalars(select(Task)).all()
     assert run.mode == "C" and {task.mode for task in tasks} == {"C"}
-    assert {"card_agent", "word_agent", "kanji_agent"} <= {task.kind for task in tasks}
+    # C는 단어 노트 전용이다. 어휘는 에이전트가, 섞여 온 카드는 v2의 작업이 맡는다
+    assert {"word_agent", "kanji_agent", "check_words"} <= {task.kind for task in tasks}
+    assert "card_agent" not in {task.kind for task in tasks}
+    # 노트 폴더는 형식이 섞여 있어 형식 하나로 정해지는 agent는 받지 않는다
+    with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
+        response = client.post("/api/imports", json={"mode": "agent"})
+        assert response.status_code == 400 and response.json()["code"] == "bad_mode"
 
 
 def test_import_bad_mode_is_400(session, notes):

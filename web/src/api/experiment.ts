@@ -3,14 +3,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { withVerdict } from "../screens/agentPage";
 import { fetchApi } from "./fetch";
 
-export type Mode = "v2" | "A" | "B" | "C";
+// 이 페이지(카드 파일 올리기)에서 고르는 방식. B는 카드 에이전트다
+export type Mode = "v2" | "A" | "B";
+// 넣기에 적힌 방식. 같은 단어장의 다른 넣기(노트 넣기, 실험실)에는 단어 에이전트(C)도 있다
+export type RunMode = Mode | "C";
 export type Target = "fix" | "relation" | "example";
 // 애매: 맞다 틀리다 가르기 어려운 것. 성공률에 들지 않고 따로 센다
 export type Verdict = "맞음" | "틀림" | "애매";
 
 export type ExperimentRun = {
   run_id: number;
-  mode: Mode;
+  mode: RunMode;
   // 넣을 때 정한 모델과 공급자. null이면 작업꾼의 기본값이다
   model: string | null;
   provider: string | null;
@@ -47,7 +50,7 @@ export type ExampleRow = {
   verdict: Verdict | null;
 };
 export type Sample = {
-  run_id: number; mode: Mode; finished: boolean;
+  run_id: number; mode: RunMode; finished: boolean;
   fix: FixRow[]; relation: RelationRow[]; example: ExampleRow[];
 };
 

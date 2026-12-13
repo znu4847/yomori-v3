@@ -47,12 +47,16 @@ def test_upload_starts_import_with_mode(session, notes, client):
     assert {task.mode for task in session.scalars(select(Task).where(Task.run_id == run.id))} == {"A"}
 
 
-def test_upload_takes_mode_c(session, notes, client):
+def test_upload_of_a_card_with_agent_becomes_b_and_c_is_refused(session, notes, client):
+    # 올리기는 한자 카드만 받는다. 에이전트(agent)는 카드의 워크플로인 B로 적히고, 단어 전용인 C는 받지 않는다
     response = upload(client, "0001.md", CARD, "C")
+    assert response.status_code == 400 and response.json()["code"] == "mode_not_allowed"
+    assert list(notes.iterdir()) == [] and session.scalars(select(Run)).first() is None
+    response = upload(client, "0001.md", CARD, "agent")
     assert response.status_code == 200
     run = session.get(Run, response.json()["id"])
     kinds = set(session.scalars(select(Task.kind).where(Task.run_id == run.id)))
-    assert run.mode == "C" and "card_agent" in kinds
+    assert run.mode == "B" and "card_agent" in kinds
 
 
 def test_upload_mode_defaults_to_v2_and_bad_mode_is_400(session, notes, client):

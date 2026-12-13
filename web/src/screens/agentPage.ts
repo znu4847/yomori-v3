@@ -1,12 +1,14 @@
 // 에이전트 페이지(?view=agent)의 순수 함수. 화면 글과 표의 칸을 여기서 만든다. 명세 "에이전트 비교"
-import type { ExperimentRun, Mode, Sample, Target, Verdict } from "../api/experiment";
+import type { ExperimentRun, Mode, RunMode, Sample, Target, Verdict } from "../api/experiment";
+import { modeText } from "./admin/importList";
 
-export const MODES: Mode[] = ["v2", "A", "B", "C"];
+export const MODES: Mode[] = ["v2", "A", "B"];
+// 화면에는 방식의 이름을 쓴다. 코드(v2, A, B, C)는 API와 데이터에만 쓴다
+export const modeLabel = (mode: RunMode) => modeText(mode) ?? mode;
 export const MODE_NOTES: Record<Mode, string> = {
   v2: "코드가 미리 찾아 주고 에이전트는 판단만",
   A: "작업 안에서 에이전트가 도구를 부른다",
   B: "카드 한 장을 에이전트 하나가 맡는다",
-  C: "형식에 따라 갈린다. 한자 카드는 B처럼, 어휘와 표현은 한자마다, 단어 묶음마다 에이전트 하나",
 };
 // 모델 칸의 datalist. 아무것도 고르지 않으면(빈칸) 기본값이다. 이미 넣은 넣기의 모델도 더한다(knownModels)
 export const MODEL_NAMES = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"];
@@ -38,8 +40,8 @@ export function tokens(value: number): string {
   return value.toLocaleString("en-US");
 }
 
-export function runLabel(run: { run_id: number; mode: Mode; model?: string | null }): string {
-  return `#${run.run_id} ${run.mode}` + (run.model ? ` ${run.model}` : "");
+export function runLabel(run: { run_id: number; mode: RunMode; model?: string | null }): string {
+  return `#${run.run_id} ${modeLabel(run.mode)}` + (run.model ? ` · ${run.model}` : "");
 }
 
 // 모델 칸. 정한 모델(공급자), 정하지 않았으면 "기본값"과 실제로 부른 모델
@@ -112,7 +114,7 @@ export const COLUMNS: { key: string; label: string; title?: string }[] = [
 export function compareCells(run: ExperimentRun): Cell[] {
   const values: Record<string, string> = {
     run: `#${run.run_id}` + (run.error ? " (오류)" : run.finished_at ? "" : " (진행 중)"),
-    mode: run.mode,
+    mode: modeLabel(run.mode),
     model: modelLabel(run),
     prompt_version: run.prompt_version ?? "-",
     cards: String(run.cards),

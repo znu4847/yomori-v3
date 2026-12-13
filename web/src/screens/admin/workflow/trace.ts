@@ -1,7 +1,7 @@
 // 워크플로 탭의 값 만들기. 화면과 따로 두어 시험한다. 명세 "관리 > 노트 넣기"의 워크플로와 에이전트 흐름
 import type { NoteFormat, TaskEvent, TaskStatus, TaskTrace, Workflow, WorkflowStep, WorkflowTask } from "../../../api/admin";
 import { isTaskFinished } from "../../../api/admin";
-import { elapsedText, FORMAT_NAMES, startedText, statusText, tokenText } from "../importList";
+import { elapsedText, FORMAT_NAMES, modeText, startedText, statusText, tokenText } from "../importList";
 import { STATUS_WORDS } from "../tabs";
 
 // 수와 시각의 글은 넣기 목록과 같은 것을 쓴다
@@ -35,8 +35,9 @@ export function formatName(format: NoteFormat | null) {
   return format ? FORMAT_NAMES[format] ?? format : DASH;
 }
 
+// 화면에는 방식의 이름을 쓴다(단계별 · 도구 없음, 카드 에이전트 …). 코드는 API와 데이터에만 쓴다
 export function modeName(mode: string | null) {
-  return mode ? `방식 ${mode}` : `방식 ${DASH}`;
+  return modeText(mode) ?? `방식 ${DASH}`;
 }
 
 export type Tone = "running" | "done" | "waiting" | "error" | "muted";

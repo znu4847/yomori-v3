@@ -44,17 +44,28 @@ def file_name(filename: str) -> str:
     return stem + suffix
 
 
+# 요청이 받는 방식. `agent`(에이전트)는 형식이 정해질 때 그 형식의 워크플로(B나 C)로 바뀐다(`yomori/routes.py`)
+REQUEST_MODES = (*values.AGENT_MODES, routes.AGENT)
+BAD_MODE = "방식은 v2, A, agent(에이전트) 가운데 하나다. B와 C는 형식에 맞을 때만 직접 고른다"
+NOT_ALLOWED = {
+    "B": "카드 에이전트(B)는 한자 카드에만 쓴다. 에이전트(agent)로 넣으면 형식에 맞는 워크플로로 간다",
+    "C": "단어 에이전트(C)는 어휘와 표현 노트에만 쓴다. 에이전트(agent)로 넣으면 형식에 맞는 워크플로로 간다",
+}
+
+
 def check_mode(format: str, mode: str) -> None:
-    # 방식 B(카드 한 장에 에이전트 하나)는 한자 카드에만 쓴다. 다른 형식이면 조용히 바꾸지 않고 거절한다.
-    # 형식에 따라 길이 갈리는 방식은 C다(`yomori/routes.py`)
+    # 카드 에이전트(B)는 한자 카드에만, 단어 에이전트(C)는 어휘와 표현에만 쓴다. 직접 고른 것이 형식과 맞지 않으면
+    # 조용히 바꾸지 않고 거절한다. 형식에 맞춰 가는 것은 `agent`다
     if not routes.allowed(mode, format):
-        raise Refused(400, "mode_not_allowed", f"방식 {mode}는 한자 카드에만 쓴다. C나 v2, A로 넣는다")
+        raise Refused(400, "mode_not_allowed", NOT_ALLOWED[mode])
 
 
 def enqueue(
     request: Request, session: Session, *, text: str, note: str, source: str, format: str, mode: str,
     probabilities: dict[str, float] | None, decided_by: str,
 ) -> Run:
+    # 에이전트를 고른 넣기는 형식이 정해진 지금 워크플로가 정해진다. 넣기에는 정해진 워크플로를 적는다
+    mode = routes.resolve(mode, format)
     check_mode(format, mode)
     stored = f"{import_queue.PASTE_NOTE}.md" if source == "paste" else note
     reading = note_format.read_as(format, stored, text)
@@ -175,8 +186,8 @@ async def put_note(request: Request, session: Annotated[Session, Depends(get_ses
 
 async def take_note(request: Request, session: Session, form: Any, limit: int) -> JSONResponse:
     mode = form.get("mode") or "v2"
-    if mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
+    if mode not in REQUEST_MODES:
+        return error(400, "bad_mode", BAD_MODE)
     upload, pasted = form.get("file"), form.get("text")
     has_file = isinstance(upload, UploadFile) and bool(upload.filename)
     has_text = isinstance(pasted, str) and pasted != ""
@@ -224,8 +235,8 @@ def choose_format(
     if format not in values.NOTE_FORMAT:
         return error(400, "bad_format", "형식은 kanji_card, vocab, expression 가운데 하나다")
     mode = body.get("mode")
-    if mode is not None and mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
+    if mode is not None and mode not in REQUEST_MODES:
+        return error(400, "bad_mode", BAD_MODE)
     # 같은 초안을 두 번 불러도 워크플로는 하나다. 등록까지 그 초안의 잠금을 쥔다
     with import_queue.drafts_lock:
         import_queue.drop_old_drafts(import_queue.time.monotonic())

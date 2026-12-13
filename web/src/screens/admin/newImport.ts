@@ -2,15 +2,28 @@
 // 화면 없이 시험하려고 상태 바꾸기를 여기에 모았다. 명세 "관리"의 "새로 넣기"
 import type { ImportMode, NoteFormat, NoteInput, Probabilities } from "../../api/admin";
 
-export const MODES: ImportMode[] = ["v2", "A", "B", "C"];
-// C는 넣는 사람이 형식별 방식을 고르지 않는다. 형식이 정해지면 서버의 표가 길을 정한다
-export const C_NOTE = "C는 형식에 따라 길이 정해져요. 한자 카드는 카드 에이전트, 어휘와 표현은 한자 에이전트와 단어 에이전트가 맡아요.";
+// 넣는 사람이 고르는 방식은 셋이다. 에이전트를 고르면 형식 판별로 워크플로가 정해진다(서버의 정해진 표)
+export const MODES: ImportMode[] = ["v2", "A", "agent"];
+// 워크플로를 직접 고르기. 관리자의 실험용이라 관리자에게만 보인다. 형식에 맞지 않으면 서버가 거절한다
+export const DIRECT_MODES: ImportMode[] = ["B", "C"];
+const directMode = (mode: ImportMode) => DIRECT_MODES.includes(mode);
+export const AGENT_NOTE = "형식이 정해지면 워크플로가 정해져요. 한자 카드는 카드 에이전트, 어휘와 표현은 단어 에이전트로 가요.";
+// 사람이 형식을 고르기를 기다리는 동안. 워크플로는 형식을 고를 때 함께 정해진다
+export const AGENT_WAITING = "에이전트(형식 대기)";
 export const FORMATS: NoteFormat[] = ["vocab", "expression", "kanji_card"];
 
 export const FILE_HINT = "파일은 .md, .txt만 가능해요.";
 // 명세 "v3 워크플로" 1. 읽기: 표기에 한자가 없는 단어와 표현은 넣지 않는다. 넣기 전에 미리 알린다
 export const KANJI_ONLY = "v3에서는 표기에 한자가 들어간 단어와 표현만 등록할 수 있어요.";
-export const B_ONLY = "B는 한자 카드에만 쓸 수 있어요.";
+export const B_ONLY = "카드 에이전트는 한자 카드에만 쓸 수 있어요.";
+export const C_ONLY = "단어 에이전트는 어휘와 표현 노트에만 쓸 수 있어요.";
+
+// 직접 고른 워크플로가 그 형식을 받는가. 카드 에이전트(B)는 한자 카드만, 단어 에이전트(C)는 어휘와 표현만 받는다
+export function fits(mode: ImportMode, format: NoteFormat): boolean {
+  if (mode === "B") return format === "kanji_card";
+  if (mode === "C") return format !== "kanji_card";
+  return true;
+}
 export const NOT_UTF8 = "UTF-8로 저장한 파일만 넣을 수 있어요.";
 export const DRAFT_GONE = "형식을 묻던 초안이 지났어요. 다시 실행해 주세요.";
 
@@ -102,8 +115,8 @@ export type Form = {
   checking: boolean;
   fileProblem: string | null;
   mode: ImportMode;
-  // 판별이 한자 카드가 아니어서 B를 쓸 수 없다. 넣을 글이 바뀌면 풀린다
-  noB: boolean;
+  // 이 글의 형식에는 쓸 수 없는, 직접 고른 워크플로(B나 C). 넣을 글이 바뀌면 풀린다
+  unfit: ImportMode | null;
   phase: Phase;
   // 이 실행의 요청 키. 답을 받지 못한 실패 뒤에만 남아 다시 실행에 쓰이고, 답을 받거나 넣을 것·방식이 바뀌면 지운다
   requestKey: string | null;
@@ -111,7 +124,7 @@ export type Form = {
 
 export const INITIAL_FORM: Form = {
   open: false, path: "paste", text: "", file: null, checking: false, fileProblem: null,
-  mode: "v2", noB: false, phase: { kind: "idle" }, requestKey: null,
+  mode: "v2", unfit: null, phase: { kind: "idle" }, requestKey: null,
 };
 
 export type FormAction =
@@ -125,8 +138,8 @@ export type FormAction =
   | { type: "queued" }
   | { type: "ask"; draft: string; probabilities: Probabilities | null }
   | { type: "choose"; format: NoteFormat }
-  // noB: B로는 그 형식을 넣을 수 없다고 서버가 답했다(mode_not_allowed). 물음은 그대로 두고 방식을 다시 고르게 한다
-  | { type: "chooseFailed"; message: string; noB?: boolean }
+  // unfit: 고른 워크플로로는 그 형식을 넣을 수 없다고 서버가 답했다(mode_not_allowed). 물음은 그대로 두고 방식을 다시 고르게 한다
+  | { type: "chooseFailed"; message: string; unfit?: boolean }
   | { type: "reject"; code: Rejection; message: string }
   // 형식을 묻던 초안이 서버에서 지났다(404). 물음을 닫고 입력은 남긴 채 다시 실행하게 한다
   | { type: "draftGone" }
@@ -136,7 +149,7 @@ export type FormAction =
 const IDLE: Phase = { kind: "idle" };
 
 // 넣을 글이 바뀌면 앞의 판별은 버린다
-const fresh = (form: Form): Form => ({ ...form, noB: false, phase: IDLE, requestKey: null });
+const fresh = (form: Form): Form => ({ ...form, unfit: null, phase: IDLE, requestKey: null });
 
 export function formReducer(form: Form, action: FormAction): Form {
   switch (action.type) {
@@ -155,34 +168,35 @@ export function formReducer(form: Form, action: FormAction): Form {
       return action.file === form.file ? { ...form, checking: false, fileProblem: action.problem } : form;
     case "mode":
       // 보내는 동안에는 바꾸지 못한다(바꾸면 요청 키가 지워져 다시 실행이 같은 넣기를 또 만든다).
-      // B를 쓸 수 없으면 B는 고르지 못한다
-      if (inputLocked(form) || (action.mode === "B" && form.noB)) return form;
+      // 이 글에 쓸 수 없는 워크플로는 고르지 못한다
+      if (inputLocked(form) || action.mode === form.unfit) return form;
       return form.mode === action.mode ? form : { ...form, mode: action.mode, requestKey: null };
     case "send":
       return { ...form, phase: { kind: "sending" }, requestKey: action.key };
     case "queued":
       // 줄에 들어갔다. 같은 글을 두 번 넣지 않게 입력을 비운다
-      return { ...form, text: "", file: null, checking: false, fileProblem: null, noB: false, phase: IDLE, requestKey: null };
+      return { ...form, text: "", file: null, checking: false, fileProblem: null, unfit: null, phase: IDLE, requestKey: null };
     case "ask":
       return { ...form, requestKey: null, phase: { kind: "ask", draft: action.draft, probabilities: action.probabilities, choosing: null, error: null } };
     case "choose": {
       const phase = form.phase;
       if (phase.kind !== "ask" || phase.choosing !== null) return form;
-      // B를 골랐는데 한자 카드가 아니면 방식을 바꾸지 않고 다시 고르게 한다
-      if (form.mode === "B" && action.format !== "kanji_card") return { ...form, noB: true };
+      // 직접 고른 워크플로가 그 형식을 받지 않으면 방식을 바꾸지 않고 다시 고르게 한다
+      if (!fits(form.mode, action.format)) return { ...form, unfit: form.mode };
       return { ...form, phase: { ...phase, choosing: action.format, error: null } };
     }
     case "chooseFailed":
       if (form.phase.kind !== "ask") return form;
-      return action.noB
-        ? { ...form, noB: true, phase: { ...form.phase, choosing: null, error: null } }
+      return action.unfit && directMode(form.mode)
+        ? { ...form, unfit: form.mode, phase: { ...form.phase, choosing: null, error: null } }
         : { ...form, phase: { ...form.phase, choosing: null, error: action.message } };
     case "reject":
       return { ...form, requestKey: null, phase: { kind: "reject", code: action.code, message: action.message } };
     case "draftGone":
       return form.phase.kind === "ask" ? { ...form, phase: { kind: "error", message: DRAFT_GONE } } : form;
     case "failed":
-      if (action.code === "mode_not_allowed") return { ...form, noB: true, phase: IDLE, requestKey: null };
+      // 직접 고른 워크플로가 이 글의 형식에 맞지 않는다. 다른 방식을 거절한 것(관문의 실습 제한 등)은 까닭을 그대로 보인다
+      if (action.code === "mode_not_allowed" && directMode(form.mode)) return { ...form, unfit: form.mode, phase: IDLE, requestKey: null };
       return { ...form, phase: { kind: "error", message: action.message }, requestKey: action.retry ? form.requestKey : null };
   }
 }
@@ -194,7 +208,8 @@ export function noteInput(form: Form): NoteInput | null {
   return { kind: "file", file: form.file };
 }
 
-export const modeBlocked = (form: Form) => form.mode === "B" && form.noB;
+export const modeBlocked = (form: Form) => form.unfit !== null && form.mode === form.unfit;
+export const unfitText = (form: Form) => form.unfit === "C" ? C_ONLY : form.unfit === "B" ? B_ONLY : null;
 
 // 보내거나 형식을 등록하는 동안에는 넣을 것과 방식을 바꾸지 못한다. 바꾸면 앞의 답이 새 입력에 붙는다
 export function inputLocked(form: Form): boolean {
@@ -206,9 +221,9 @@ export function canRun(form: Form): boolean {
     && form.phase.kind !== "sending" && form.phase.kind !== "ask";
 }
 
-// 형식 단추를 누르면 서버에 보내는가. 등록 중이거나 B 제한에 걸리면 보내지 않는다
+// 형식 단추를 누르면 서버에 보내는가. 등록 중이거나 직접 고른 워크플로가 그 형식을 받지 않으면 보내지 않는다
 export function willRegister(form: Form, format: NoteFormat): boolean {
-  return form.phase.kind === "ask" && form.phase.choosing === null && !(form.mode === "B" && format !== "kanji_card");
+  return form.phase.kind === "ask" && form.phase.choosing === null && fits(form.mode, format);
 }
 
 export type Rejection = "not_study_note" | "no_items";

@@ -414,6 +414,8 @@ def enqueue_tasks(
     groups: dict[CardKey, CheckGroup] = {}
     # 묶음(카드, 노트)마다 맡는 에이전트. 방식과 그 묶음의 종류로 표(`yomori/routes.py`)에서 읽는다.
     agents: dict[CardKey, tuple[str, ...]] = {}
+    # 한자 에이전트가 맡는 묶음의 단어에 든 한자
+    agent_chars: list[str] = []
     for name, items in by_source.items():
         source = items[0].sources[name]
         # 어휘 노트는 파일 이름(`시간`), 표현 노트는 폴더까지 붙인 이름(`표현/문형`)으로 카드를 가른다.
@@ -438,10 +440,13 @@ def enqueue_tasks(
                 remove(task)
         groups[key] = (card, older_ids + ids, older_rows + rows)
         agents[key] = routes.agents_for(run.mode, source.format)
+        if routes.KANJI_AGENT in agents[key]:
+            agent_chars += [char for item in items for char in item.word.surface if is_kanji(char) and char in kanji]
     # v3: 어느 에이전트가 맡는지는 방식과 항목의 종류로 정해진 표(`yomori/routes.py`)를 따른다.
-    # B와 C의 한자 카드는 카드마다 `card_agent` 하나가, C의 카드가 아닌 노트(어휘 노트, 표현 노트)의 단어는 묶음마다
-    # `word_agent` 하나가 검사, 읽기 종류, 관련어, 예문을 맡는다. 에이전트가 맡은 단어에는 check_words와 reading_type을
-    # 올리지 않는다. B의 어휘와 표현은 표에 없다. v2의 작업으로 간다(관련어와 예문은 `importer/run.py`가 올린다).
+    # B(카드 에이전트)의 한자 카드는 카드마다 `card_agent` 하나가, C(단어 에이전트)의 어휘 노트와 표현 노트의 단어는
+    # 묶음마다 `word_agent` 하나가 검사, 읽기 종류, 관련어, 예문을 맡는다. 에이전트가 맡은 단어에는 check_words와
+    # reading_type을 올리지 않는다. 표에 없는 항목(B의 어휘와 표현, C의 한자 카드)은 형식이 섞인 넣기에만 있다.
+    # v2의 작업으로 간다(관련어와 예문은 `importer/run.py`가 올린다).
     agent_words: set[int] = set()
     # 대기 중인 `word_agent` 묶음에 든 단어를 이번에 다시 묻는다. 그 묶음에서 뺀다. 이번 넣기가 C면 새 묶음이나 카드의
     # 에이전트가, 아니면 그 방식의 작업이 그 단어를 맡는다. 두 쪽이 같은 단어를 함께 보지 않게 방식을 가리지 않고 뺀다.
@@ -454,15 +459,17 @@ def enqueue_tasks(
             remove(task)
         elif len(kept) != len(task.target["word"]):
             task.target = {**task.target, "word": kept}
-    if routes.uses(run.mode, routes.KANJI_AGENT):
-        # C: 뜻이나 음훈이 빈 한자는 한자마다 `kanji_agent` 하나가 도구로 채운다. 어휘와 표현의 단어에 든 한자도,
-        # 카드의 단어에 딸려 온 한자도 같다. `kanji_meaning`은 올리지 않는다.
+    if agent_chars:
+        # C(단어 에이전트): 어휘와 표현의 단어에 든 한자 가운데 뜻이나 음훈이 빈 것은 한자마다 `kanji_agent` 하나가
+        # 도구로 채운다. 그 한자에는 `kanji_meaning`을 올리지 않는다.
         # 단어를 보는 에이전트보다 먼저 돈다(`agent/queue.py`). 작업 목록에서도 앞에 오게 먼저 올린다.
-        noted = [char for item in changed for char in item.word.surface if is_kanji(char) and char in kanji]
-        for char, fill in kanji_agent_targets(session, kanji, [*meaning_chars, *noted]):
+        mine = set(agent_chars)
+        for char, fill in kanji_agent_targets(
+            session, kanji, [*(char for char in meaning_chars if char in mine), *agent_chars],
+        ):
             queue("kanji_agent", {"kanji": char, "fill": fill}, {"kanji": [char]},
                   prompt_version=kanji_agent_prompt.VERSION)
-        meaning_chars = []
+        meaning_chars = [char for char in meaning_chars if char not in mine]
     cards = {key: group for key, group in groups.items() if routes.CARD_AGENT in agents[key]}
     note_groups = {key: group for key, group in groups.items() if routes.WORD_AGENT in agents[key]}
     groups = {key: group for key, group in groups.items() if key not in cards and key not in note_groups}
