@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeTrace } from "../../../api/admin";
+import { mergeTrace, TAIL_MS, traceLive } from "../../../api/admin";
 import type { EventPage, TaskEvent, TaskTrace } from "../../../api/admin";
 import { statusText } from "../importList";
 import { FakeServer, SNOW_FINAL, SNOW_TASK, snowEvents } from "./fake";
@@ -20,7 +20,7 @@ function head(status: Status, waiting = status === "running", attempt: number | 
 }
 
 function trace(events: TaskEvent[], status: Status = "running"): TaskTrace {
-  return { task: head(status), events, after: events.length };
+  return { task: head(status), events, after: events.length, changedAt: null };
 }
 
 function ev(seq: number, type: TaskEvent["type"], extra: Partial<TaskEvent> = {}): TaskEvent {
@@ -40,6 +40,35 @@ describe("기록 이어 받기", () => {
     // 새 것이 없으면 서버는 보낸 after를 next로 돌려준다
     held = mergeTrace(held, page([], 9));
     expect(held.after).toBe(9);
+  });
+});
+
+describe("끝난 작업의 늦은 기록", () => {
+  it("처음 받은 것은 변화로 치지 않고, 그 뒤 기록이 붙거나 상태가 바뀌면 그때를 적는다", () => {
+    const all = snowEvents();
+    let held = mergeTrace(undefined, page(all.slice(0, 2), 2), 1000);
+    expect(held.changedAt).toBeNull();
+    held = mergeTrace(held, page([], 2), 2000);
+    expect(held.changedAt).toBeNull();
+    held = mergeTrace(held, page([], 2, "failed"), 3000);
+    expect(held.changedAt).toBe(3000);
+    held = mergeTrace(held, page(all.slice(2, 3), 3, "failed"), 4000);
+    expect(held.changedAt).toBe(4000);
+    held = mergeTrace(held, page([], 3, "failed"), 5000);
+    expect(held.changedAt).toBe(4000);
+  });
+
+  it("도는 작업은 늘, 끝난 작업은 마지막 변화나 마지막 기록의 시각 뒤 TAIL_MS 동안만 묻는다", () => {
+    const at = Date.parse("2026-12-13T20:51:09+09:00");
+    const done = (changedAt: number | null, events: TaskEvent[]): TaskTrace =>
+      ({ task: head("failed", false), events, after: 0, changedAt });
+    expect(traceLive({ ...done(null, []), task: head("running") }, at)).toBe(true);
+    expect(traceLive(done(null, []), at)).toBe(false);
+    expect(traceLive(done(at, []), at + TAIL_MS - 1)).toBe(true);
+    expect(traceLive(done(at, []), at + TAIL_MS)).toBe(false);
+    const recent = [ev(1, "final", { at: "2026-12-13T20:51:09+09:00" })];
+    expect(traceLive(done(null, recent), at + 1000)).toBe(true);
+    expect(traceLive(done(null, recent), at + TAIL_MS)).toBe(false);
   });
 });
 
@@ -85,7 +114,7 @@ describe("응답 상태", () => {
     const task = head("running", true, 2);
     expect(callView(retried[0], retried, task)).toMatchObject({ state: "missing", reply: null });
     expect(callView(retried[2], retried, task)).toMatchObject({ state: "received", reply: { seq: 4 } });
-    const { rows } = tableRows({ task, events: retried, after: 4 });
+    const { rows } = tableRows({ task, events: retried, after: 4, changedAt: null });
     expect(rows.map((row) => (row.kind === "call" ? `call:${row.view.state}` : row.event.type)))
       .toEqual(["call:missing", "error", "call:received"]);
   });
@@ -96,16 +125,18 @@ describe("응답 상태", () => {
       ev(2, "error", { message: "답이 JSON이 아니다" }),
       ev(3, "call", { call_id: "c1", tool: "read_card", arguments: {}, attempt: 2 }),
     ];
-    const running = { task: head("running", true, 2), events, after: 3 };
+    const running = { task: head("running", true, 2), events, after: 3, changedAt: null };
     expect(finalOf(running)).toBeNull();
     const { rows, final } = tableRows(running);
     expect(final).toBeNull();
     expect(rows.map((row) => (row.kind === "call" ? "call" : row.event.type))).toEqual(["final", "error", "call"]);
-    const done = { task: head("done", false, 2), events: [...events, ev(4, "final", { text: "새 답", attempt: 2 })], after: 4 };
+    const done = {
+      task: head("done", false, 2), events: [...events, ev(4, "final", { text: "새 답", attempt: 2 })], after: 4, changedAt: null,
+    };
     expect(finalOf(done)?.seq).toBe(4);
     expect(tableRows(done).rows.map((row) => (row.kind === "call" ? "call" : row.event.type))).toEqual(["final", "error", "call"]);
     // 시도의 기록이 없는 옛 작업은 마지막 답 그대로
-    expect(finalOf({ task: head("done", false, null), events, after: 3 })?.seq).toBe(1);
+    expect(finalOf({ task: head("done", false, null), events, after: 3, changedAt: null })?.seq).toBe(1);
   });
 
   it("서버의 말: 서버에 닿지 않은 결과와 서버의 기록만으로 붙인 호출", () => {

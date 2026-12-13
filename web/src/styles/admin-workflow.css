@@ -639,7 +639,13 @@
   text-align: left;
 }
 
+/* 호출 줄(태블릿, 휴대폰): 글 한 줄이 아니라 줄의 높이 전체를 누를 수 있게(44px 이상) */
 .wf-ev-open {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-height: 44px;
+  margin-block: -6px;
   cursor: pointer;
 }
 
@@ -678,9 +684,11 @@
   color: var(--admin-ink);
 }
 
+/* 보이는 칸은 32px 그대로 두고 누르는 자리를 44px로 넓힌다(둘레 6px는 줄의 틈에 걸친다) */
 .wf-fold {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
+  margin: -6px;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -769,10 +777,10 @@
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
-  height: 34px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 16px;
   border: 0;
-  border-radius: 17px;
+  border-radius: 22px;
   background: var(--admin-status-running-fg);
   color: #fff;
   font-size: 13px;
@@ -1352,6 +1360,12 @@
   min-height: 44px;
 }
 
+/* 상세 창을 닫고 초점이 흐름 칸으로 돌아오면(그 호출이 최근 셋 밖) 어디로 왔는지 보이게 */
 .wf-flow-phone:focus {
   outline: none;
+}
+
+.wf-flow-phone:focus-visible {
+  outline: 2px solid var(--admin-status-running-fg);
+  outline-offset: 2px;
 }

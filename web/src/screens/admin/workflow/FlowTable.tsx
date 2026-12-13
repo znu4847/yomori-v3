@@ -65,11 +65,11 @@ function Row({ row, onOpenCall }: { row: TableRow; onOpenCall: (seq: number) => 
   </li>;
 }
 
-export function FlowTable({ task, trace, loading, failed, memory, onCollapse, onOpenCall }: {
+export function FlowTable({ task, trace, loading, error, memory, onCollapse, onOpenCall }: {
   task: WorkflowTask | undefined;
   trace: TaskTrace | undefined;
   loading: boolean;
-  failed: boolean;
+  error: Error | null;
   memory: ScrollMemory;
   onCollapse: () => void;
   onOpenCall: (seq: number) => void;
@@ -92,7 +92,7 @@ export function FlowTable({ task, trace, loading, failed, memory, onCollapse, on
       <span>기록 · 사용 도구</span><span>입력</span><span>출력</span><span>응답 상태</span><span />
     </div>
     <div className="wf-table-scroll" ref={follow.ref} onScroll={follow.onScroll}>
-      <FlowEmpty task={task} trace={trace} loading={loading} failed={failed} />
+      <FlowEmpty task={task} trace={trace} loading={loading} error={error} />
       {rows.length > 0 && <ol className="wf-trows">
         {rows.map((row) => <Row key={row.kind === "call" ? row.view.call.seq : row.event.seq} row={row} onOpenCall={onOpenCall} />)}
       </ol>}

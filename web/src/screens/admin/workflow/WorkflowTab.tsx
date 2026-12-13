@@ -238,7 +238,7 @@ function WorkflowBody({ runId }: { runId: number }) {
     task: selected,
     trace: traceData,
     loading: trace.isPending || tasks.isPending,
-    failed: trace.isError,
+    error: trace.error,
   };
   const desktop = layout === "desktop";
   const showTable = desktop && expanded;
@@ -256,7 +256,7 @@ function WorkflowBody({ runId }: { runId: number }) {
       ? <>
         <TaskStrip tasks={items} selected={selectedId} onPick={pick} />
         <PhoneFlow key={selectedId ?? "none"} {...flowProps}
-          memory={flowMemory(memory, selectedId ?? -1)} onOpenCall={openCall} />
+          memory={flowMemory(memory, selectedId ?? -1)} onOpenCall={openCall} onRead={pin} />
       </>
       : showTable
         ? <FlowTable key={selectedId ?? "none"} {...flowProps} memory={tableMemory(memory, selectedId ?? -1)}
@@ -264,7 +264,7 @@ function WorkflowBody({ runId }: { runId: number }) {
         : <div className="wf-body">
           <TaskList tasks={items} selected={selectedId} loading={tasks.isPending} onPick={pick} />
           <FlowPanel key={selectedId ?? "none"} {...flowProps} memory={flowMemory(memory, selectedId ?? -1)}
-            onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} />
+            onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} onRead={pin} />
         </div>}
     {layout === "tablet" && !finished && <p className="wf-hints">
       <span>작업을 누르면 그 작업의 에이전트 흐름을 볼 수 있어요.</span><span>탭을 닫아도 작업은 계속됩니다.</span>

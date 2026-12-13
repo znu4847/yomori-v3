@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { TaskEvent, TaskTrace, WorkflowTask } from "../../../api/admin";
-import { isTaskFinished } from "../../../api/admin";
+import { isTaskFinished, traceMissing } from "../../../api/admin";
 import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
 import type { ScrollMemory } from "./parts";
 import { argumentsJson, callCount, EVENT_TAG, eventText, firstLine, isFoldable } from "./trace";
@@ -18,18 +18,27 @@ export function traceBadge(task: WorkflowTask | undefined, trace: TaskTrace | un
   return <Badge tone="running">실시간</Badge>;
 }
 
-export function FlowEmpty({ task, trace, loading, failed }: {
+export function FlowEmpty({ task, trace, loading, error }: {
   task: WorkflowTask | undefined;
   trace: TaskTrace | undefined;
   loading: boolean;
-  failed: boolean;
+  error: Error | null;
 }): ReactNode {
   if (!task) return loading ? null : <p className="wf-empty">고른 작업이 없습니다.</p>;
   if (trace?.events.length) return null;
   if ((trace?.task.status ?? task.status) === "queued") return <p className="wf-empty">아직 시작하지 않은 작업입니다. 시작하면 기록이 여기에 붙습니다.</p>;
-  if (failed && !trace) return <p className="wf-empty">기록을 불러오지 못했습니다. 몇 초 뒤에 다시 묻습니다.</p>;
+  if (error && !trace) {
+    return traceMissing(error)
+      ? <p className="wf-empty">기록을 찾지 못했습니다({error.message}). 다시 묻지 않습니다.</p>
+      : <p className="wf-empty">기록을 불러오지 못했습니다. 몇 초 뒤에 다시 묻습니다.</p>;
+  }
   if (loading) return <p className="wf-empty">기록을 불러오는 중</p>;
-  if (trace && isTaskFinished(trace.task.status)) return <p className="wf-empty">남은 기록이 없습니다.</p>;
+  if (trace && isTaskFinished(trace.task.status)) {
+    // 흐름 기록(0024) 전에 돈 작업은 시도의 기록이 없고, 도구를 불렀어도 흐름이 비어 있다
+    return trace.task.attempt === null || (task.calls ?? 0) > 0
+      ? <p className="wf-empty">흐름 기록을 남기기 전에 돈 작업이라 기록이 없습니다.</p>
+      : <p className="wf-empty">남은 기록이 없습니다.</p>;
+  }
   return null;
 }
 
@@ -99,18 +108,20 @@ function useOpen(memory: FlowMemory) {
 }
 
 // 넓은 화면의 흐름 칸. 데스크톱에서는 칸을 누르면(펼침 단추는 빼고) 흐름 확대로 간다.
-export function FlowPanel({ task, trace, loading, failed, memory, onExpand, onOpenCall }: {
+// onRead: 사람이 위로 올려 읽기 시작했다. 고르지 않은 작업이면 그 작업을 고른 것으로 둔다(읽던 자리를 빼앗지 않는다)
+export function FlowPanel({ task, trace, loading, error, memory, onExpand, onOpenCall, onRead }: {
   task: WorkflowTask | undefined;
   trace: TaskTrace | undefined;
   loading: boolean;
-  failed: boolean;
+  error: Error | null;
   memory: FlowMemory;
   onExpand?: () => void;
   onOpenCall?: (seq: number) => void;
+  onRead?: () => void;
 }) {
   const events = trace?.events ?? [];
   const { open, toggle } = useOpen(memory);
-  const follow = useFollow(memory.scroll, events.length, open.size > 0);
+  const follow = useFollow(memory.scroll, events.length, open.size > 0, onRead);
   const finished = trace ? isTaskFinished(trace.task.status) : false;
   const waiting = Boolean(trace && !finished && trace.task.waiting);
 
@@ -134,7 +145,7 @@ export function FlowPanel({ task, trace, loading, failed, memory, onExpand, onOp
       {onExpand && <button type="button" className="wf-button wf-button-soft" onClick={onExpand}>흐름 확대</button>}
     </header>
     <div className={`wf-flow-scroll${onExpand ? " is-expandable" : ""}`} ref={follow.ref} onScroll={follow.onScroll} onClick={clickFlow}>
-      <FlowEmpty task={task} trace={trace} loading={loading} failed={failed} />
+      <FlowEmpty task={task} trace={trace} loading={loading} error={error} />
       {events.length > 0 && <ol className="wf-events">
         {events.map((event) => <EventLine key={event.seq} event={event} open={open.has(event.seq)}
           onToggle={toggle} onOpenCall={onOpenCall} />)}
@@ -148,13 +159,15 @@ export function FlowPanel({ task, trace, loading, failed, memory, onExpand, onOp
 const RECENT = 3;
 
 // 좁은 화면의 흐름. 최근 기록 셋, 그 위에 이전 기록을 접어 둔다. 확대는 없다.
-export function PhoneFlow({ task, trace, loading, failed, memory, onOpenCall }: {
+// onRead: 이전 기록을 펼쳐 읽기 시작했다(FlowPanel과 같다)
+export function PhoneFlow({ task, trace, loading, error, memory, onOpenCall, onRead }: {
   task: WorkflowTask | undefined;
   trace: TaskTrace | undefined;
   loading: boolean;
-  failed: boolean;
+  error: Error | null;
   memory: FlowMemory;
   onOpenCall: (seq: number) => void;
+  onRead?: () => void;
 }) {
   const events = trace?.events ?? [];
   const { open, toggle } = useOpen(memory);
@@ -162,6 +175,7 @@ export function PhoneFlow({ task, trace, loading, failed, memory, onOpenCall }: 
   const hidden = showAll ? 0 : Math.max(0, events.length - RECENT);
   const finished = trace ? isTaskFinished(trace.task.status) : false;
   const setAll = (value: boolean) => {
+    if (value) onRead?.();
     memory.showAll = value;
     setShowAll(value);
   };
@@ -171,7 +185,7 @@ export function PhoneFlow({ task, trace, loading, failed, memory, onOpenCall }: 
       <h3>에이전트 흐름</h3>
       {traceBadge(task, trace)}
     </header>
-    <FlowEmpty task={task} trace={trace} loading={loading} failed={failed} />
+    <FlowEmpty task={task} trace={trace} loading={loading} error={error} />
     {hidden > 0 && <button type="button" className="wf-more" onClick={() => setAll(true)}>이전 기록 {hidden}개 보기 ›</button>}
     {showAll && events.length > RECENT && <button type="button" className="wf-more" onClick={() => setAll(false)}>이전 기록 접기</button>}
     {events.length > 0 && <ol className="wf-events">
