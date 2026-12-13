@@ -428,11 +428,42 @@ def test_instance_env_drops_gateway_and_lab_settings(tmp_path, monkeypatch):
     assert "YOMORI_HERMES_MODEL" not in manager.server_env(tmp_path, 9001)
 
 
+def test_instance_server_gets_the_format_threshold_and_price_table(tmp_path, monkeypatch):
+    # 관문의 환경에 같은 이름이 있어도 `YOMORI_*`는 빠지고, 관문의 설정에서 온 값만 들어간다
+    monkeypatch.setenv("YOMORI_FORMAT_THRESHOLD", "0.3")
+    prices = tmp_path / "prices.json"
+    manager = Instances(settings_for(tmp_path, prices_file=prices))
+    env = manager.server_env(tmp_path, 9001)
+    assert env["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    # 단가표 파일이 없으면 넘기지 않는다(서버는 가격 없이 돈다)
+    assert "YOMORI_PRICES" not in env
+    prices.write_text('{"gpt-5.6-luna": {"input": 1, "output": 2}}', encoding="utf-8")
+    assert manager.server_env(tmp_path, 9001)["YOMORI_PRICES"] == str(prices)
+    assert manager.server_env(tmp_path, 9001, admin=True)["YOMORI_FORMAT_THRESHOLD"] == "0.8"
+    # 관문의 띠도 같은 파일(서버의 모양, 모델이 `models` 밑)을 읽는다. 예전 모양(모델이 맨 위)도 읽는다
+    from yomori.gateway.instances import read_prices
+    prices.write_text('{"_about": "x", "models": {"gpt-5.6-luna": {"input": 0.2, "cached_input": 0.02, '
+                      '"output": 1.2, "free_share": true}}}', encoding="utf-8")
+    assert read_prices(prices) == {"gpt-5.6-luna": {"input": 0.2, "cached_input": 0.02, "output": 1.2}}
+    prices.write_text('{"gpt-5.6-luna": {"input": 0.2, "output": 1.2}}', encoding="utf-8")
+    assert read_prices(prices) == {"gpt-5.6-luna": {"input": 0.2, "output": 1.2}}
+    # 기준을 비우면 넘기지 않는다(늘 사람에게 묻는다)
+    off = Instances(settings_for(tmp_path, format_threshold=None))
+    assert "YOMORI_FORMAT_THRESHOLD" not in off.server_env(tmp_path, 9001)
+
+
 def test_settings_from_env(tmp_path):
     settings = from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_PORTS": "8811-8813", "YOMORI_GW_DEV_LOGIN": "1",
                          "YOMORI_GW_PUBLIC_URL": "https://x.ts.net/", "YOMORI_GW_CONFIG": str(tmp_path / "none.env")})
     assert settings.ports == (8811, 8812, 8813) and settings.public_url == "https://x.ts.net"
     assert settings.dev_login and not settings.dev_login_enabled
+    assert settings.format_threshold == 0.8 and settings.mcp_wait_seconds == 70
+    # 9d6fc16의 이름(YOMORI_GW_MCP_SETTLE)도 받는다. 틀린 기준은 관문이 뜰 때 알린다
+    assert from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_MCP_SETTLE": "75",
+                     "YOMORI_GW_CONFIG": str(tmp_path / "none.env")}).mcp_wait_seconds == 75
+    with pytest.raises(ValueError):
+        from_env({"YOMORI_GW_ROOT": str(tmp_path), "YOMORI_GW_FORMAT_THRESHOLD": "1.5",
+                  "YOMORI_GW_CONFIG": str(tmp_path / "none.env")})
 
 
 def test_daily_note_limit_resets(tmp_path):
@@ -1171,7 +1202,7 @@ def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
     # 꺼 두면 Hermes를 부르지 않는다
     calls.clear()
     off = Registry(settings_for(tmp_path), run=run)
-    assert off.ensure(8811) and calls == []
+    assert off.ensure(8811) and calls == [] and off.ready(8811)
 
 
 def test_a_new_mcp_registration_waits_until_the_hermes_daemon_loads_its_tools(tmp_path, monkeypatch):
@@ -1189,6 +1220,8 @@ def test_a_new_mcp_registration_waits_until_the_hermes_daemon_loads_its_tools(tm
     registry = Registry(settings, run=run)
     added = 1_800_000_000.0
     monkeypatch.setattr("yomori.gateway.registry.time.time", lambda: added)
+    # 앞 관문이 남긴 등록처럼 이 관문이 더하지 않은 것은 기다리지 않는다
+    assert registry.ready(8811, now=added)
     assert registry.ensure(8811)
     stamp = lambda wall: datetime.fromtimestamp(wall).strftime("%Y-%m-%d %H:%M:%S,000")
     line = lambda wall, name: (f"{stamp(wall)} INFO tools.mcp_tool: MCP server '{name}' (stdio): registered 18 tool(s): "
@@ -1204,6 +1237,10 @@ def test_a_new_mcp_registration_waits_until_the_hermes_daemon_loads_its_tools(tm
     assert registry.ready(8811, now=added + 32)
     # 줄이 끝내 없으면 70초가 지나서 된다
     registry.remove(8811)
+    assert registry.ensure(8811)
+    assert not registry.ready(8811, now=added + 69)
+    registry.remove(8811)
+    assert 8811 not in registry.added_at
     assert registry.ensure(8811)
     assert not registry.ready(8811, now=added + 69) and registry.ready(8811, now=added + 70)
 

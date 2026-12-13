@@ -109,22 +109,20 @@ describe("화면", () => {
     expect(host.querySelector(".usage-bar-models li")?.textContent).toBe("gpt-5.6-luna무료 몫2.4만 토큰$0.0028");
   });
 
-  it("워크플로 머리의 토큰 옆 단추가 입력·출력·캐시와 정가를 펼치고, 어림이면 그렇다고 적는다", async () => {
+  it("워크플로 머리 아래에 입력·출력·캐시와 정가가 늘 보이고, 어림이면 그렇다고 적는다", async () => {
     const server = new FakeServer("done");
     server.workflow.usage = { ...LUNA, estimated: true, tokens: 30_000 };
     await mount(<WorkflowTab runId={FAKE_RUN} />, server.fetch);
-    const toggle = host.querySelector<HTMLButtonElement>(".wf-head .wf-token-toggle")!;
-    expect(toggle.textContent).toBe("입력·출력·가격");
-    await act(async () => toggle.click());
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector(".wf-token-toggle")).toBeNull();
     const panel = host.querySelector(".wf-token-panel")!;
     expect(panel.querySelector(".token-breakdown-row")?.textContent).toBe("입력4,000");
+    expect([...panel.querySelectorAll(".token-breakdown-row")].at(-1)?.textContent).toBe("정가$0.0028");
     expect(panel.querySelector(".token-breakdown-note")?.textContent).toContain("합계 3만");
   });
 
-  it("usage를 주지 않는 서버면 단추가 없다", async () => {
+  it("usage를 주지 않는 서버면 토큰 칸이 없다", async () => {
     const server = new FakeServer("done");
     await mount(<WorkflowTab runId={FAKE_RUN} />, server.fetch);
-    expect(host.querySelector(".wf-token-toggle")).toBeNull();
+    expect(host.querySelector(".wf-token-panel")).toBeNull();
   });
 });

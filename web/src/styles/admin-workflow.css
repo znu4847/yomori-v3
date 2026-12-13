@@ -1553,13 +1553,7 @@
   color: var(--admin-ink);
 }
 
-/* 머리의 토큰 펼침(입력·출력·캐시와 정가) */
-.wf-token-toggle {
-  flex: none;
-  margin-left: 0;
-  align-self: flex-start;
-}
-
+/* 머리 아래의 토큰 종류와 정가(늘 보인다) */
 .wf-token-panel {
   margin-top: var(--s8);
   padding: var(--s12) var(--s16);

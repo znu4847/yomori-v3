@@ -152,6 +152,9 @@ class Instances:
             })
         if s.web_dir is not None:
             env["YOMORI_WEB_DIR"] = str(s.web_dir)
+        # `YOMORI_*`는 위에서 빠지므로 관문의 단가표(넣기 화면의 가격)를 따로 넘긴다. 형식 판별 기준은 위에서 넘겼다
+        if s.prices_file is not None and s.prices_file.is_file():
+            env["YOMORI_PRICES"] = str(s.prices_file)
         return env
 
     def worker_env(self, instance: Instance) -> dict[str, str]:
@@ -642,13 +645,17 @@ def hermes_state_databases() -> list[Path]:
 
 
 def read_prices(path: Path | None) -> dict[str, dict[str, float]]:
-    """정가 단가표. 없거나 읽지 못하면 빈 표(가격을 모른다)."""
+    """정가 단가표. 없거나 읽지 못하면 빈 표(가격을 모른다). 인스턴스 서버의 단가표(`YOMORI_PRICES`, 모델이
+    `models` 밑에 있다)와 같은 파일을 읽는다. 모델이 맨 위에 있는 예전 모양도 읽는다."""
     if path is None or not path.is_file():
         return {}
     try:
         table = json.loads(path.read_text(encoding="utf-8"))
-        return {str(model): {key: float(value) for key, value in unit.items()}
-                for model, unit in table.items() if isinstance(unit, dict) and "input" in unit and "output" in unit}
+        if isinstance(table.get("models"), dict):
+            table = table["models"]
+        return {str(model): {key: float(value) for key, value in unit.items() if type(value) in (int, float)}
+                for model, unit in table.items()
+                if not str(model).startswith("_") and isinstance(unit, dict) and "input" in unit and "output" in unit}
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
 
