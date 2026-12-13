@@ -16,7 +16,7 @@ def test_import_endpoints(session, notes):
     write(notes, "어휘/시간.md", "勘案 かんあん 감안\n")
     with TestClient(create_app(), backend_options=BACKEND_OPTIONS) as client:
         assert client.get("/api/imports/latest").json() == {
-            "code": "not_found", "message": "그런 실행 기록이 없다",
+            "code": "not_found", "message": "그런 실행 기록이 없습니다",
         }
         assert client.get("/api/imports/100").status_code == 404
         with import_lock:
@@ -127,7 +127,7 @@ def test_errors_of_the_framework_have_the_same_shape(session, notes):
             response = client.post(path, content="{surface", headers={"content-type": "application/json"})
             assert (response.status_code, response.json()) == (400, {"code": "invalid", "message": "JSON으로 읽을 수 없다"}), path
         # 주소가 스스로 답하는 오류는 그대로다.
-        assert client.get("/api/words/1").json() == {"code": "not_found", "message": "그런 단어가 없다"}
+        assert client.get("/api/words/1").json() == {"code": "not_found", "message": "그런 단어가 없습니다"}
         # /api 밖의 주소는 틀이 주는 그대로다.
         assert client.get("/nothing").json() == {"detail": "Not Found"}
         assert client.get("/apix").json() == {"detail": "Not Found"}

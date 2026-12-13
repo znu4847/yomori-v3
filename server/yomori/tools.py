@@ -78,7 +78,7 @@ class Tool:
     arguments: dict[str, type | tuple[type, ...]]
     # 이 종류의 작업에서만 부를 수 있다. None이면 아무 작업에서나 부른다.
     kinds: frozenset[str] | None = None
-    # 사람이 읽을 갈래(보기, 쓰기)와 한 줄 설명. 명세 "v3 에이전트 지시문"의 "에이전트의 도구"를 글자 그대로 옮긴다.
+    # 사람이 읽을 갈래(보기, 쓰기)와 한 줄 설명. 명세 "v3 에이전트 지시문"의 "에이전트의 도구"를 옮기되 화면의 말투("~입니다")로 적는다.
     # 관리 화면의 에이전트 흐름이 `GET /api/tools`로 받아 도구 이름 곁에 적는다. 없으면 화면은 이름만 보인다.
     use: str | None = None
     about: str | None = None
@@ -227,7 +227,7 @@ def get_word(session: Session, word_id: int) -> Word:
 
 @tool(
     {"surface": str},
-    use="보기", about="사전에서 단어의 읽기, 품사, 뜻을 찾고 단어장에 같은 표기가 있는지 본다",
+    use="보기", about="사전에서 단어의 읽기, 품사, 뜻을 찾고 단어장에 같은 표기가 있는지 봅니다",
 )
 def lookup_word(context: Context, surface: str) -> dict[str, Any]:
     """사전(JMdict)의 읽기, 품사, 영어 뜻과, 단어장에 같은 표기가 있으면 그 단어."""
@@ -250,7 +250,7 @@ def lookup_word(context: Context, surface: str) -> dict[str, Any]:
 
 @tool(
     {"char": str},
-    use="보기", about="한자의 음훈, 한국어 음, 단어장의 카드를 본다",
+    use="보기", about="한자의 음훈, 한국어 음, 단어장의 카드를 봅니다",
 )
 def lookup_kanji(context: Context, char: str) -> dict[str, Any]:
     """한자 사전(KANJIDIC2)의 음과 훈, 한국어 음, 단어장의 카드(뜻과 음훈).
@@ -292,7 +292,7 @@ KANJI_WORDS = 30
 
 @tool(
     {"char": str},
-    use="보기", about="단어장에서 그 한자가 쓰인 단어와, 그 단어에서 그 한자의 읽기 종류를 본다",
+    use="보기", about="단어장에서 그 한자가 쓰인 단어와, 그 단어에서 그 한자의 읽기 종류를 봅니다",
 )
 def kanji_words(context: Context, char: str) -> dict[str, Any]:
     """단어장에서 그 한자가 쓰인 단어. 표기, 읽기, 한국어 뜻, 그 단어에서 그 한자의 읽기 종류다."""
@@ -315,7 +315,7 @@ def kanji_words(context: Context, char: str) -> dict[str, Any]:
 
 @tool(
     {"word_id": int},
-    use="보기", about="단어장에서 관련어 후보(같은 한자, 겹치는 뜻, 같은 카테고리)를 찾는다",
+    use="보기", about="단어장에서 관련어 후보(같은 한자, 겹치는 뜻, 같은 카테고리)를 찾습니다",
 )
 def find_related(context: Context, word_id: int) -> list[dict[str, Any]]:
     """관련 단어의 후보. 넣기의 `relate`가 모으는 후보와 같은 모양이다(뜻, 카테고리, 한자가 겹치는 단어).
@@ -373,7 +373,7 @@ def judge_example(word: Word, sentence: str, reading: str) -> tuple[bool, list[s
 
 @tool(
     {"word_id": int, "sentence": str, "reading": str},
-    use="보기", about="쓴 예문에 그 단어가 그 읽기로 들었는지 검사한다. 넣지는 않는다",
+    use="보기", about="쓴 예문에 그 단어가 그 읽기로 들었는지 검사합니다. 넣지는 않습니다",
 )
 def check_example(context: Context, word_id: int, sentence: str, reading: str) -> dict[str, Any]:
     """문장에 그 단어가 있고 읽기가 문장과, 그 자리가 그 단어의 읽기와 맞는가."""
@@ -440,7 +440,7 @@ def unknown_kanji(context: Context, word_id: int) -> list[str]:
 
 @tool(
     {}, WORD_AGENT,
-    use="보기", about="맡은 단어 묶음(표기, 읽기, 뜻, 읽기 종류를 정하지 못한 한자, 표현은 붙는 꼴과 노트의 예문)을 꺼내 본다",
+    use="보기", about="맡은 단어 묶음(표기, 읽기, 뜻, 읽기 종류를 정하지 못한 한자, 표현은 붙는 꼴과 노트의 예문)을 꺼내 봅니다",
 )
 def read_words(context: Context) -> dict[str, Any]:
     """이 작업이 맡은 단어 묶음: 노트의 이름, 단어, 도구 호출의 위.
@@ -466,7 +466,7 @@ def read_words(context: Context) -> dict[str, Any]:
 
 @tool(
     {}, CARD_AGENT,
-    use="보기", about="맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다",
+    use="보기", about="맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 봅니다",
 )
 def read_card(context: Context) -> dict[str, Any]:
     """이 작업의 카드 한 장: 한자, 카드의 뜻, 카드에 적힌 단어.
@@ -491,7 +491,7 @@ NOT_PROPOSED = "올리지 않았다. 내가 고친 단어이거나, 같은 칸�
 
 @tool(
     {"word_id": int, "field": str, "suggestion": (str, type(None)), "reason": str}, WORD_WRITERS,
-    use="쓰기", about="읽기, 뜻, 표기(표현은 붙는 꼴도)가 틀려 보이면 고칠 후보로 올린다. 값은 바꾸지 않고 사람이 확인에서 판정한다",
+    use="쓰기", about="읽기, 뜻, 표기(표현은 붙는 꼴도)가 틀려 보이면 고칠 후보로 올립니다. 값은 바꾸지 않고 사람이 확인에서 판정합니다",
 )
 def propose_fix(context: Context, word_id: int, field: str, suggestion: str | None, reason: str) -> dict[str, Any]:
     """고칠 후보를 올린다. 값은 바꾸지 않는다. 넣기의 검사와 같은 중복 규칙(`review.suspect`)이다.
@@ -516,7 +516,7 @@ def propose_fix(context: Context, word_id: int, field: str, suggestion: str | No
 
 @tool(
     {"word_id": int, "example": int, "suggestion": (str, type(None)), "reason": str}, WORD_AGENT,
-    use="쓰기", about="표현의 노트 예문 하나가 틀려 보이면 고칠 후보로 올린다. 값은 바꾸지 않고 사람이 확인에서 판정한다",
+    use="쓰기", about="표현의 노트 예문 하나가 틀려 보이면 고칠 후보로 올립니다. 값은 바꾸지 않고 사람이 확인에서 판정합니다",
 )
 def propose_example_fix(
     context: Context, word_id: int, example: int, suggestion: str | None, reason: str,
@@ -548,7 +548,7 @@ def propose_example_fix(
 
 @tool(
     {"word_id": int, "kanji": str, "type": str}, WORD_WRITERS,
-    use="쓰기", about="단어 속 한자를 음독, 훈독, 특 가운데 무엇으로 읽는지 정한다",
+    use="쓰기", about="단어 속 한자를 음독, 훈독, 특 가운데 무엇으로 읽는지 정합니다",
 )
 def set_reading_type(context: Context, word_id: int, kanji: str, type: str) -> dict[str, Any]:
     """코드가 정하지 못한(`모름`) 한자 연결의 읽기 종류를 정한다. 이미 정해진 것은 받지 않는다."""
@@ -572,7 +572,7 @@ def set_reading_type(context: Context, word_id: int, kanji: str, type: str) -> d
 
 @tool(
     {"word_a": int, "word_b": int, "kind": str, "note": str}, WORD_WRITERS,
-    use="쓰기", about="맡은 단어와 단어장의 단어를 동의, 유의, 반의로 잇는다",
+    use="쓰기", about="맡은 단어와 단어장의 단어를 동의, 유의, 반의로 잇습니다",
 )
 def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: str) -> dict[str, Any]:
     """관련 단어를 잇는다. `word_a`는 이 카드의 단어, `word_b`는 단어장의 아무 단어다."""
@@ -593,7 +593,7 @@ def add_relation(context: Context, word_a: int, word_b: int, kind: str, note: st
 
 @tool(
     {"word_id": int, "sentence": str, "reading": str, "korean": str, "unsure": bool}, WORD_WRITERS,
-    use="쓰기", about="예문(문장, 읽기, 한국어 뜻)을 넣는다",
+    use="쓰기", about="예문(문장, 읽기, 한국어 뜻)을 넣습니다",
 )
 def add_example(
     context: Context, word_id: int, sentence: str, reading: str, korean: str, unsure: bool,
@@ -646,7 +646,7 @@ def dictionary_entry(context: Context, char: str):
 
 @tool(
     {"char": str, "meaning": str, "unsure": bool, "reason": str}, KANJI_AGENT,
-    use="쓰기", about="맡은 한자의 한국어 뜻(훈과 음)을 정한다. 이미 있는 뜻과 다르면 고칠 후보로 올린다",
+    use="쓰기", about="맡은 한자의 한국어 뜻(훈과 음)을 정합니다. 이미 있는 뜻과 다르면 고칠 후보로 올립니다",
 )
 def set_kanji_meaning(context: Context, char: str, meaning: str, unsure: bool, reason: str) -> dict[str, Any]:
     """한자의 뜻(한국어 훈과 음)을 넣는다. 답의 `action`이 서버가 한 일이다.
@@ -697,7 +697,7 @@ def set_kanji_meaning(context: Context, char: str, meaning: str, unsure: bool, r
 
 @tool(
     {"char": str, "on": list, "kun": list}, KANJI_AGENT,
-    use="쓰기", about="맡은 한자의 비어 있는 음독, 훈독을 한자 사전의 후보 가운데서 채운다",
+    use="쓰기", about="맡은 한자의 비어 있는 음독, 훈독을 한자 사전의 후보 가운데서 채웁니다",
 )
 def set_kanji_readings(context: Context, char: str, on: list, kun: list) -> dict[str, Any]:
     """한자의 음훈을 넣는다. 음훈을 채우라고 받은 작업(`fill`에 음훈)에서, 음훈이 하나도 없는 한자에만,

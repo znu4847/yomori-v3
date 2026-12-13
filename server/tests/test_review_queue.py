@@ -21,7 +21,7 @@ def test_a_big_file_is_refused_before_the_classifier(session, client, judged):
     assert len(big.encode("utf-8")) > 20_000_000
     response = put_file(client, "big.md", big)
     assert response.status_code == 413
-    assert response.json() == {"code": "too_large", "message": "노트가 너무 크다. 256KB까지 받는다"}
+    assert response.json() == {"code": "too_large", "message": "노트가 너무 큽니다. 256KB까지 받습니다"}
     assert judged.seen == [] and runs(session) == []
 
 
@@ -206,7 +206,7 @@ def test_chunked_urlencoded_text_over_the_limit_is_too_large(session, client, ju
 
 def test_small_limit_message(session, client, judged, monkeypatch):
     monkeypatch.setenv("YOMORI_NOTE_MAX_BYTES", "100")
-    assert client.post("/api/imports/note", data={"text": CARD}).json()["message"] == "노트가 너무 크다. 100바이트까지 받는다"
+    assert client.post("/api/imports/note", data={"text": CARD}).json()["message"] == "노트가 너무 큽니다. 100바이트까지 받습니다"
 
 
 def test_resending_a_key_after_the_format_was_chosen_gives_the_workflow(session, client, judged):

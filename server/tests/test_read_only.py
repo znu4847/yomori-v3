@@ -10,7 +10,7 @@ from helpers import BACKEND_OPTIONS
 from yomori.main import create_app
 from yomori.models import Fix, Judgment, Kanji, Run, Word, WordKanji
 
-READ_ONLY = {"code": "read_only", "message": "공개 데모는 읽기만 할 수 있어요"}
+READ_ONLY = {"code": "read_only", "message": "공개 데모는 읽기만 할 수 있습니다"}
 
 
 def fill(session) -> dict[str, int]:

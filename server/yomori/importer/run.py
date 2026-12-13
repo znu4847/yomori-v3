@@ -103,11 +103,11 @@ def run_import(
     `run`은 v3 노트 넣기의 줄이 이미 만들어 둔 실행 기록이다. 주면 새로 만들지 않고 그것으로 넣는다(방식도 그것의 것).
     """
     if not settings.notes_dir.is_dir():
-        raise ImportUnavailable(f"노트 폴더가 없다: {settings.notes_dir}")
+        raise ImportUnavailable(f"노트 폴더가 없습니다: {settings.notes_dir}")
     if not settings.dictionary_path.is_file():
-        raise ImportUnavailable(f"사전 파일이 없다: {settings.dictionary_path}")
+        raise ImportUnavailable(f"사전 파일이 없습니다: {settings.dictionary_path}")
     if kanji_dictionary_missing(settings):
-        raise ImportUnavailable("사전 파일에 한자 사전이 없다. python -m yomori.kanjidic.load를 실행한다")
+        raise ImportUnavailable("사전 파일에 한자 사전이 없습니다. python -m yomori.kanjidic.load를 실행해야 합니다")
 
     # 넣기의 코드는 조회하기 전에 고친 것을 저절로 내보내는 세션을 전제로 한다.
     # 앱의 세션은 sqladmin이 그것을 꺼 두므로 넣는 동안만 켠다.

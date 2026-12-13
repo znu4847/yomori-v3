@@ -545,7 +545,7 @@ def test_a_folder_run_without_report_is_an_error_unless_it_is_importing(session,
     session.add(run)
     session.commit()
     item, = client.get("/api/imports").json()["items"]
-    assert (item["status"], item["error"]) == ("error", "넣기가 끝나지 않고 멈췄다")
+    assert (item["status"], item["error"]) == ("error", "넣기가 끝나지 않고 멈췄습니다")
     with import_lock:
         assert client.get("/api/imports").json()["items"][0]["status"] == "running"
 

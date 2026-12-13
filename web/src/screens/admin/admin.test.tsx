@@ -189,7 +189,7 @@ describe("넣기 목록", () => {
   it("방식은 서버의 이름표로 적고 설명은 마우스를 올리면 보인다. 이름표에 없는 코드는 코드 그대로", () => {
     const modes = new Map([
       ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" }],
-      ["B", { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다" }],
+      ["B", { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다" }],
     ]);
     expect(cellText(item({ mode: "B" }), "mode", now, modes)).toBe("카드 에이전트");
     expect(cellText(item({ mode: "C" as ImportItem["mode"] }), "mode", now, modes)).toBe("C");
@@ -549,7 +549,7 @@ describe("새로 넣기: 서버의 판별", () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(404, { detail: "Not Found" })));
     const it = sender(apply(pasted(), { type: "ask", draft: "d3", probabilities: null }));
     await it.run.choose("vocab");
-    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d3", choosing: null, error: "불러오지 못했다" });
+    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d3", choosing: null, error: "불러오지 못했습니다" });
   });
 
   it("no_items도 거절이고, 다른 오류는 서버의 글을 보인다", async () => {
@@ -670,7 +670,7 @@ describe("대기 중인 워크플로 탭", () => {
   it("대기 순서와 취소만 보인다", () => {
     const html = render(<RunTab runId={17} />, (client) => client.setQueryData(workflowKey(17), workflow()));
     expect(html).toContain("대기 2번째");
-    expect(html).toContain("앞의 워크플로가 끝나면 시작한다.");
+    expect(html).toContain("앞의 워크플로가 끝나면 시작합니다.");
     expect(html).toContain(">취소</button>");
     expect(html).not.toContain("워크플로 #17");
   });
@@ -691,10 +691,10 @@ describe("대기 중인 워크플로 탭", () => {
   it("다시 받다가 실패해도 가진 워크플로로 본문을 계속 보인다", () => {
     const html = render(<RunTab runId={15} />, (client) => {
       client.setQueryData(workflowKey(15), workflow({ id: 15, status: "running", position: null }));
-      client.getQueryCache().find({ queryKey: workflowKey(15) })!.setState({ status: "error", error: new ApiError(0, "network_error", "서버에 연결하지 못했다") });
+      client.getQueryCache().find({ queryKey: workflowKey(15) })!.setState({ status: "error", error: new ApiError(0, "network_error", "서버에 연결하지 못했습니다") });
     });
     expect(html).toContain("wf-title");
-    expect(html).not.toContain("서버에 연결하지 못했다");
+    expect(html).not.toContain("서버에 연결하지 못했습니다");
   });
 
   it("취소하면 상태가 취소로 바뀌고 취소 단추는 없다", () => {
@@ -708,8 +708,8 @@ describe("대기 중인 워크플로 탭", () => {
     vi.stubGlobal("fetch", fetch);
     expect(await cancelImport(17)).toEqual({ id: 17, status: "canceled" });
     expect(fetch.mock.calls[0]).toEqual(["/api/imports/17/cancel", { method: "POST" }]);
-    expect(cancelMessage(new ApiError(409, "conflict", "대기 중인 넣기만 취소한다"))).toBe("이미 시작해서 취소하지 못했어요.");
-    const html = render(<WaitingView position={1} canceled={false} pending error="이미 시작해서 취소하지 못했어요." onCancel={() => {}} />);
+    expect(cancelMessage(new ApiError(409, "conflict", "대기 중인 넣기만 취소할 수 있습니다"))).toBe("이미 시작해서 취소하지 못했습니다.");
+    const html = render(<WaitingView position={1} canceled={false} pending error="이미 시작해서 취소하지 못했습니다." onCancel={() => {}} />);
     expect(html).toContain("대기 1번째");
     expect(html).toContain("disabled");
     expect(html).toContain('role="alert"');

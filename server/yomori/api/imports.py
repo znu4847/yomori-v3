@@ -45,13 +45,13 @@ def busy_error(session: Session) -> JSONResponse | None:
         return None
     return error(
         409, "conflict",
-        f"넣기 #{run.id} {run.mode}가 아직 돌고 있다(남은 작업 {active_tasks(session, run)}개). 끝난 뒤에 넣는다",
+        f"넣기 #{run.id} {run.mode}가 아직 돌고 있습니다(남은 작업 {active_tasks(session, run)}개). 끝난 뒤에 넣을 수 있습니다",
     )
 
 
 def details(session: Session, run: Run | None) -> dict[str, Any] | JSONResponse:
     if run is None:
-        return error(404, "not_found", "그런 실행 기록이 없다")
+        return error(404, "not_found", "그런 실행 기록이 없습니다")
     queued = session.scalar(select(func.count()).select_from(Task).where(
         Task.run_id == run.id, Task.status.in_(ACTIVE_STATUSES),
     ))
@@ -72,13 +72,13 @@ def start_import(
 
     mode = body.get("mode", "v2") if isinstance(body, dict) else "v2"
     if body is not None and not isinstance(body, dict) or mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나다")
+        return error(400, "bad_mode", "방식은 v2, A, B, C 가운데 하나여야 합니다")
     try:
         lab = lab_fields(body or {})
     except UploadError as exc:
         return error(400, exc.code, str(exc))
     if not import_lock.acquire(blocking=False):
-        return error(409, "conflict", "이미 넣기가 진행 중이다")
+        return error(409, "conflict", "이미 넣기가 진행 중입니다")
     try:
         if (busy := busy_error(session)) is not None:
             return busy
@@ -87,7 +87,7 @@ def start_import(
     except ImportUnavailable as exc:
         return error(409, "conflict", str(exc))
     except Exception:
-        return error(500, "server_error", "노트를 넣는 중 오류가 났다")
+        return error(500, "server_error", "노트를 넣는 중 오류가 났습니다")
     finally:
         import_lock.release()
 

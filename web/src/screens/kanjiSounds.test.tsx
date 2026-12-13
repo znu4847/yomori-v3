@@ -30,7 +30,7 @@ describe("한자 상세의 소리가 비슷한 한자", () => {
       ["青", "kanji-tile"], ["情", "kanji-tile"], ["晴", "kanji-tile dictionary-only"],
     ]);
     // 눌리지 않고 탭 키로도 들르지 않는다.
-    expect(html).toContain('aria-disabled="true" tabindex="-1" aria-label="晴, 단어장에 없다"');
+    expect(html).toContain('aria-disabled="true" tabindex="-1" aria-label="晴, 단어장에 없습니다"');
   });
 
   it("단어장의 한자가 없어도 사전의 한자로 줄이 있다. 묶음이 없으면 그리지 않는다", () => {

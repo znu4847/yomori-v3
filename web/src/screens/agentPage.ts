@@ -8,9 +8,9 @@ export const MODES: Mode[] = ["v2", "A", "B"];
 // 이름표를 받기 전에는 코드 그대로다
 export const modeLabel = (mode: RunMode, modes?: ModeNames) => modeText(mode, modes);
 export const MODE_NOTES: Record<Mode, string> = {
-  v2: "코드가 미리 찾아 주고 에이전트는 판단만",
-  A: "작업 안에서 에이전트가 도구를 부른다",
-  B: "카드 한 장을 에이전트 하나가 맡는다",
+  v2: "코드가 미리 찾아 주고 에이전트는 판단만 합니다",
+  A: "작업 안에서 에이전트가 도구를 부릅니다",
+  B: "카드 한 장을 에이전트 하나가 맡습니다",
 };
 // 모델 칸의 datalist. 아무것도 고르지 않으면(빈칸) 기본값이다. 이미 넣은 넣기의 모델도 더한다(knownModels)
 export const MODEL_NAMES = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-luna"];
@@ -65,13 +65,13 @@ export function knownModels(runs: ExperimentRun[]): string[] {
 export function modelProblem(model: string): string | null {
   const name = model.trim();
   if (!name) return null;
-  return /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$/.test(name) ? null : "모델 이름은 영문자나 숫자로 시작하고 빈칸이 없다";
+  return /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$/.test(name) ? null : "모델 이름은 영문자나 숫자로 시작하고 빈칸이 없어야 합니다";
 }
 
 // 고른 파일의 문제. 없으면 null
 export function fileProblem(name: string | null): string | null {
-  if (!name) return "파일을 고른다";
-  return /\.(md|txt)$/i.test(name) ? null : ".md나 .txt 파일만 넣는다";
+  if (!name) return "파일을 골라야 합니다";
+  return /\.(md|txt)$/i.test(name) ? null : ".md나 .txt 파일만 넣을 수 있습니다";
 }
 
 // 넣기의 진행 한 줄. 서버는 예문(뒤에서 도는 작업)까지 모두 끝나야 finished_at을 준다
@@ -86,7 +86,7 @@ export function progressText(run: ExperimentRun): string {
 export function blockedBy(runs: ExperimentRun[], modes?: ModeNames): string | null {
   const running = runs.find((run) => run.finished_at === null);
   return running
-    ? `넣기 ${runLabel(running, modes)}가 돌고 있다(남은 작업 ${running.active_tasks}개). 끝난 뒤에 넣는다`
+    ? `넣기 ${runLabel(running, modes)}가 돌고 있습니다(남은 작업 ${running.active_tasks}개). 끝난 뒤에 넣을 수 있습니다`
     : null;
 }
 

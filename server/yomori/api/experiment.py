@@ -25,21 +25,21 @@ async def upload_import(
     try:
         form = await request.form()
     except Exception:
-        return error(400, "bad_file", "파일을 받지 못했다")
+        return error(400, "bad_file", "파일을 받지 못했습니다")
     # 올리기는 한자 카드만 받는다. 에이전트(`agent`)는 카드의 워크플로(B)가 되고, 단어 전용인 C는 받지 않는다
     mode = form.get("mode") or "v2"
     if mode != routes.AGENT and mode not in values.AGENT_MODES:
-        return error(400, "bad_mode", "방식은 v2, A, agent(에이전트), B 가운데 하나다")
+        return error(400, "bad_mode", "방식은 v2, A, agent(에이전트), B 가운데 하나여야 합니다")
     mode = routes.resolve(mode, routes.KANJI_CARD)
     if not routes.allowed(mode, routes.KANJI_CARD):
-        return error(400, "mode_not_allowed", "단어 에이전트(C)는 어휘와 표현 노트에만 쓴다. 카드 파일은 에이전트(agent)나 B로 넣는다")
+        return error(400, "mode_not_allowed", "단어 에이전트(C)는 어휘와 표현 노트에만 씁니다. 카드 파일은 에이전트(agent)나 B로 넣어야 합니다")
     try:
         lab = experiment.lab_fields(form)
     except experiment.UploadError as exc:
         return error(400, exc.code, str(exc))
     upload = form.get("file")
     if not isinstance(upload, UploadFile) or not upload.filename:
-        return error(400, "bad_file", "파일을 고른다")
+        return error(400, "bad_file", "파일을 골라야 합니다")
     try:
         name, text = experiment.card_text(upload.filename, await upload.read())
     except experiment.UploadError as exc:
@@ -52,13 +52,13 @@ def start_upload(
     session: Session, name: str, text: str, mode: str, lab: dict[str, str | None] | None = None,
 ) -> dict[str, Any] | JSONResponse:
     if not import_lock.acquire(blocking=False):
-        return error(409, "conflict", "이미 넣기가 진행 중이다")
+        return error(409, "conflict", "이미 넣기가 진행 중입니다")
     try:
         if (busy := busy_error(session)) is not None:
             return busy
         settings = get_settings()
         if not settings.notes_dir.is_dir():
-            return error(409, "conflict", f"노트 폴더가 없다: {settings.notes_dir}")
+            return error(409, "conflict", f"노트 폴더가 없습니다: {settings.notes_dir}")
         # 같은 이름이면 덮어쓴다. 같은 카드 파일을 고쳐 다시 넣는 일이 흔하다
         (settings.notes_dir / name).write_text(text, encoding="utf-8")
         run = run_import(session, settings, mode, **(lab or {}))
@@ -66,7 +66,7 @@ def start_upload(
     except ImportUnavailable as exc:
         return error(409, "conflict", str(exc))
     except Exception:
-        return error(500, "server_error", "노트를 넣는 중 오류가 났다")
+        return error(500, "server_error", "노트를 넣는 중 오류가 났습니다")
     finally:
         import_lock.release()
 
@@ -80,7 +80,7 @@ def experiment_runs(session: Annotated[Session, Depends(get_session)]) -> dict[s
 def experiment_sample(run_id: int, session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
     run = session.get(Run, run_id)
     if run is None:
-        return error(404, "not_found", "그런 넣기가 없다")
+        return error(404, "not_found", "그런 넣기가 없습니다")
     return experiment.sample(session, run)
 
 
@@ -89,13 +89,13 @@ def experiment_judgment(
     session: Annotated[Session, Depends(get_session)], body: Annotated[Any, Body()] = None,
 ) -> dict[str, Any] | JSONResponse:
     if not isinstance(body, dict):
-        return error(400, "bad_request", "본문은 {run_id, target, target_id, verdict}다")
+        return error(400, "bad_request", "본문은 {run_id, target, target_id, verdict}여야 합니다")
     run_id, target, target_id, verdict = (body.get(key) for key in ("run_id", "target", "target_id", "verdict"))
     if (
         type(run_id) is not int or type(target_id) is not int
         or target not in values.JUDGMENT_TARGET or verdict not in values.JUDGMENT_VERDICT
     ):
-        return error(400, "bad_request", "target은 fix, relation, example이고 verdict는 맞음, 틀림, 애매다")
+        return error(400, "bad_request", "target은 fix, relation, example 가운데 하나이고 verdict는 맞음, 틀림, 애매 가운데 하나여야 합니다")
     if experiment.save_judgment(session, run_id, target, target_id, verdict) is None:
-        return error(404, "not_found", "그런 넣기나 대상이 없다")
+        return error(404, "not_found", "그런 넣기나 대상이 없습니다")
     return {"run_id": run_id, "target": target, "target_id": target_id, "verdict": verdict}

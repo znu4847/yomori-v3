@@ -20,7 +20,7 @@ const VERDICTS: Verdict[] = ["맞음", "애매", "틀림"];
 const VERDICT_CLASS: Record<Verdict, string> = { 맞음: " right", 애매: " unsure", 틀림: " wrong" };
 
 function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "하지 못했다";
+  return error instanceof ApiError ? error.message : "하지 못했습니다";
 }
 
 // importer가 null이면(공개 데모) 가져오기 칸을 두지 않는다
@@ -87,7 +87,7 @@ export function ImportForm({
     {modelProblem(model) && <p className="agent-hint">{modelProblem(model)}</p>}
     <label className="agent-field">
       <span className="agent-field-name">메모</span>
-      <input type="text" value={memo} maxLength={200} placeholder="없어도 된다"
+      <input type="text" value={memo} maxLength={200} placeholder="없어도 됩니다"
         onChange={(event) => onMemo(event.target.value)} />
     </label>
     <button type="button" className="agent-start" disabled={busy || blocked !== null || problem !== null}
@@ -100,7 +100,7 @@ export function ImportForm({
 
 // 비교 표. 좁은 화면에서는 옆으로 스크롤하고 첫 칸(넣기)은 붙어 있다
 export function CompareTable({ runs, modes }: { runs: ExperimentRun[]; modes?: ModeNames }) {
-  if (runs.length === 0) return <p className="agent-empty">아직 넣기가 없다</p>;
+  if (runs.length === 0) return <p className="agent-empty">아직 넣기가 없습니다</p>;
   return <div className="agent-table-scroll">
     <table className="agent-table">
       <thead><tr>{COLUMNS.map(({ key, label, title }) =>
@@ -168,14 +168,14 @@ export function SampleList({ sample, pending, error, onJudge }: {
   onJudge: (target: Target, id: number, verdict: Verdict) => void;
 }) {
   return <div className="agent-sample">
-    {!sample.finished && <p className="agent-hint">넣기가 끝난 뒤에 판정한다. 지금은 결과가 늘면 표본이 바뀐다</p>}
+    {!sample.finished && <p className="agent-hint">넣기가 끝난 뒤에 판정합니다. 지금은 결과가 늘면 표본이 바뀝니다</p>}
     {error && <p className="agent-error" role="alert">{error}</p>}
     {TARGETS.map((target) => {
       const rows = sample[target];
       const { done, total } = judgedCount(rows);
       return <div key={target} className="agent-group">
         <h3>{TARGET_NAMES[target]} <span className="agent-count">{done}/{total}</span></h3>
-        {rows.length === 0 ? <p className="agent-empty">없다</p> : <ul className="agent-rows">
+        {rows.length === 0 ? <p className="agent-empty">없습니다</p> : <ul className="agent-rows">
           {rows.map((row, index) => <li key={row.target_id} className="agent-row">
             <div className="agent-row-body">{rowBody(target, sample, index)}</div>
             <VerdictButtons target={target} id={row.target_id} verdict={row.verdict} pending={pending} onJudge={onJudge} />
@@ -216,13 +216,13 @@ function JudgeSection({ runs, modes }: { runs: ExperimentRun[]; modes?: ModeName
   const judge = useJudge();
   const [pending, setPending] = useState<Pending>(null);
 
-  if (id === null) return <p className="agent-empty">판정할 넣기가 없다</p>;
+  if (id === null) return <p className="agent-empty">판정할 넣기가 없습니다</p>;
   return <div className="agent-judge">
     <select className="agent-picker" aria-label="판정할 넣기" value={id}
       onChange={(event) => { judge.reset(); setChosen(Number(event.target.value)); }}>
       {runs.map((run) => <option key={run.run_id} value={run.run_id}>{runLabel(run, modes)}</option>)}
     </select>
-    {sample.error ? <QueryError error={sample.error} retry={() => void sample.refetch()} missing="그런 넣기가 없다" />
+    {sample.error ? <QueryError error={sample.error} retry={() => void sample.refetch()} missing="그런 넣기가 없습니다" />
       : sample.data ? <SampleList sample={sample.data} pending={pending}
           error={judge.error ? messageOf(judge.error) : null}
           onJudge={(target, targetId, verdict) => {

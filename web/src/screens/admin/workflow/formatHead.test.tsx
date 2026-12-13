@@ -192,11 +192,11 @@ describe("워크플로 탭 머리", () => {
     Object.assign(server.workflow, {
       format: "vocab", probabilities: PROBS, format_decided_by: "auto", format_threshold: 0.8,
       excluded: { count: 2, surfaces: ["とっくに", "うっかり"], items: 2, kept: 0 },
-      ended: "표기에 한자가 든 항목이 없어 후속 작업 없이 끝냈다",
+      ended: "표기에 한자가 든 항목이 없어 후속 작업 없이 끝냈습니다",
     });
     server.tasks = [];
     await mount(server);
     expect(host.querySelector(".wf-excluded")?.textContent).toContain("2개 중 0개 처리 대상 · 가나 단어 2개 제외");
-    expect(host.querySelector(".wf-ended")?.textContent).toBe("표기에 한자가 든 항목이 없어 후속 작업 없이 끝냈다");
+    expect(host.querySelector(".wf-ended")?.textContent).toBe("표기에 한자가 든 항목이 없어 후속 작업 없이 끝냈습니다");
   });
 });

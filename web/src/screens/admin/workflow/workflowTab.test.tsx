@@ -206,14 +206,14 @@ describe("흐름 확대", () => {
     const live = new FakeServer("running");
     live.push(SNOW_TASK, {
       type: "result", at: null, tokens: null, call_id: "c4", tool: "add_example",
-      text: '{"error": "validation error"}', message: "서버에 이 호출의 기록이 없다",
+      text: '{"error": "validation error"}', message: "서버에 이 호출의 기록이 없습니다",
     });
     await mount(live);
     await click(button("흐름 확대"));
-    expect($(".wf-trow-call:last-of-type .wf-out-note")?.textContent).toBe("서버에 이 호출의 기록이 없다");
+    expect($(".wf-trow-call:last-of-type .wf-out-note")?.textContent).toBe("서버에 이 호출의 기록이 없습니다");
     expect($$(".wf-out-note")).toHaveLength(1);
     await click($(".wf-trow-call:last-of-type .wf-trow-button"));
-    expect($(".wf-box-note")?.textContent).toBe("서버에 이 호출의 기록이 없다");
+    expect($(".wf-box-note")?.textContent).toBe("서버에 이 호출의 기록이 없습니다");
   });
 
   it("펼침 단추는 확대로 치지 않고, 흐름 칸을 누르면 확대한다. 돌아오면 작업과 읽던 자리가 그대로", async () => {
@@ -386,7 +386,7 @@ describe("서버의 상태", () => {
     media("tablet");
     const errored = new FakeServer("running");
     Object.assign(errored.workflow, {
-      mode: "v2", status: "error", error: "넣기가 끝나지 않고 멈췄다", elapsed_s: null, tokens: null,
+      mode: "v2", status: "error", error: "넣기가 끝나지 않고 멈췄습니다", elapsed_s: null, tokens: null,
       steps: errored.workflow.steps.map((step) => ({
         ...step, state: step.key === "read" ? "current" : "todo", done: null, total: null,
       })),
@@ -394,7 +394,7 @@ describe("서버의 상태", () => {
     errored.tasks = [];
     await mount(errored);
     expect($(".wf-head .wf-badge")?.textContent).toBe("오류");
-    expect($(".wf-error")?.textContent).toBe("오류 · 넣기가 끝나지 않고 멈췄다");
+    expect($(".wf-error")?.textContent).toBe("오류 · 넣기가 끝나지 않고 멈췄습니다");
     expect($(".wf-step-stopped .wf-step-label")?.textContent).toBe("읽기");
     expect($(".wf-step-count")).toBeNull();
     expect($(".wf-summary")?.textContent).toContain("고칠 후보 –");
@@ -442,8 +442,8 @@ describe("완료 로그", () => {
     expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
     expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드카드 에이전트gpt-5.6-luna19분 전 시작19분38만 토큰");
     // 방식은 서버의 이름표로 적고, 한 줄 설명은 머리 아래와 마우스를 올린 때에 있다
-    expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다");
-    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "카드 에이전트")?.title).toContain("에이전트 하나가 맡는다");
+    expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다");
+    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "카드 에이전트")?.title).toContain("에이전트 하나가 맡습니다");
     // 데스크톱은 요약이 단계 줄(B는 에이전트가 한 일)의 자리에 들고, 확대하면 돌아온다. 토큰 줄은 늘 있다
     expect($(".wf-work")).toBeNull();
     expect($(".wf-tokens")).not.toBeNull();
@@ -595,7 +595,7 @@ describe("모델 응답별 묶음", () => {
     // 보기/쓰기 표와 한 줄 설명. 표에 없는 도구는 이름만
     const read = $('.wf-resp[data-response="1"] .wf-ev-call');
     expect(read?.querySelector(".wf-use-read")?.textContent).toBe("보기");
-    expect(read?.querySelector(".wf-tool-about")?.textContent).toBe("맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다");
+    expect(read?.querySelector(".wf-tool-about")?.textContent).toBe("맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 봅니다");
     const unknown = $$(".wf-resp .wf-ev-call").find((line) => line.querySelector(".wf-tool")?.textContent === "check_examples");
     expect(unknown?.querySelector(".wf-use")).toBeNull();
     expect(unknown?.querySelector(".wf-tool-about")).toBeNull();

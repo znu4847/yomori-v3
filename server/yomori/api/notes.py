@@ -40,16 +40,16 @@ def file_name(filename: str) -> str:
     name = unicodedata.normalize("NFC", PureWindowsPath(PurePosixPath(filename).name).name).strip()
     stem, suffix = Path(name).stem.strip(), Path(name).suffix.lower()
     if suffix not in SUFFIXES or not stem or stem.startswith("."):
-        raise Refused(400, "bad_file", ".md나 .txt 파일만 넣는다")
+        raise Refused(400, "bad_file", ".md나 .txt 파일만 넣을 수 있습니다")
     return stem + suffix
 
 
 # 요청이 받는 방식. `agent`(에이전트)는 형식이 정해질 때 그 형식의 워크플로(B나 C)로 바뀐다(`yomori/routes.py`)
 REQUEST_MODES = (*values.AGENT_MODES, routes.AGENT)
-BAD_MODE = "방식은 v2, A, agent(에이전트) 가운데 하나다. B와 C는 형식에 맞을 때만 직접 고른다"
+BAD_MODE = "방식은 v2, A, agent(에이전트) 가운데 하나여야 합니다. B와 C는 형식에 맞을 때만 직접 고를 수 있습니다"
 NOT_ALLOWED = {
-    "B": "카드 에이전트(B)는 한자 카드에만 쓴다. 에이전트(agent)로 넣으면 형식에 맞는 워크플로로 간다",
-    "C": "단어 에이전트(C)는 어휘와 표현 노트에만 쓴다. 에이전트(agent)로 넣으면 형식에 맞는 워크플로로 간다",
+    "B": "카드 에이전트(B)는 한자 카드에만 씁니다. 에이전트(agent)로 넣으면 형식에 맞는 워크플로로 갑니다",
+    "C": "단어 에이전트(C)는 어휘와 표현 노트에만 씁니다. 에이전트(agent)로 넣으면 형식에 맞는 워크플로로 갑니다",
 }
 
 
@@ -72,7 +72,7 @@ def enqueue(
     # 읽은 항목은 한자 없는 항목을 빼기 전의 수로 본다. 다 빠지는 노트는 거절하지 않고 넣기를 만든다.
     # 줄에서 차례가 오면 읽은 뒤 까닭을 남기고 후속 작업 없이 끝난다(`import_queue.start_next`)
     if reading.items == 0:
-        raise Refused(422, "no_items", f"{note_format.LABELS[format]}로 읽은 항목이 없다. 형식이 맞는지 본다")
+        raise Refused(422, "no_items", f"{note_format.LABELS[format]}로 읽은 항목이 없습니다. 형식이 맞는지 봐야 합니다")
     run = import_queue.register(
         session, text=text, note=note, source=source, format=format, mode=mode, words=reading.words,
         probabilities=probabilities, decided_by=decided_by, threshold=get_settings().format_threshold,
@@ -98,7 +98,7 @@ BOM = b"\xef\xbb\xbf"
 
 def too_large(limit: int) -> Refused:
     size = f"{limit // 1024}KB" if limit >= 1024 else f"{limit}바이트"
-    return Refused(413, "too_large", f"노트가 너무 크다. {size}까지 받는다")
+    return Refused(413, "too_large", f"노트가 너무 큽니다. {size}까지 받습니다")
 
 
 def note_size(text: str) -> int:
@@ -159,14 +159,14 @@ async def put_note(request: Request, session: Annotated[Session, Depends(get_ses
         # 길이를 알리지 않고 보낸 본문의 칸이 넘친 것. Starlette는 앱 안에서 이것을 400으로 바꿔 던진다
         if "maximum size" in str(exc.detail):
             return too_large(limit).response
-        return error(400, "bad_file", "파일이나 글을 받지 못했다")
+        return error(400, "bad_file", "파일이나 글을 받지 못했습니다")
     except Exception:
-        return error(400, "bad_file", "파일이나 글을 받지 못했다")
+        return error(400, "bad_file", "파일이나 글을 받지 못했습니다")
     key = form.get("request_key")
     if key is None or key == "":
         return await take_note(request, session, form, limit)
     if not isinstance(key, str) or len(key) > KEY_LENGTH:
-        return error(400, "bad_key", f"request_key는 {KEY_LENGTH}자 안쪽의 글이다")
+        return error(400, "bad_key", f"request_key는 {KEY_LENGTH}자 안쪽의 글이어야 합니다")
     entry = answer_for(key)
     async with entry.lock:
         if entry.run_id is not None and (run := session.get(Run, entry.run_id)) is not None:
@@ -192,28 +192,28 @@ async def take_note(request: Request, session: Session, form: Any, limit: int) -
     has_file = isinstance(upload, UploadFile) and bool(upload.filename)
     has_text = isinstance(pasted, str) and pasted != ""
     if has_file and has_text:
-        return error(400, "bad_file", "파일과 붙여넣은 글 가운데 하나만 보낸다")
+        return error(400, "bad_file", "파일과 붙여넣은 글 가운데 하나만 보내야 합니다")
     try:
         if has_file:
             note, source = file_name(upload.filename), "file"
             try:
                 text = (await read_upload(upload, limit)).decode("utf-8-sig")
             except UnicodeDecodeError:
-                raise Refused(400, "bad_file", "UTF-8로 읽지 못했다") from None
+                raise Refused(400, "bad_file", "UTF-8로 읽지 못했습니다") from None
         elif has_text:
             note, source, text = import_queue.PASTE_NOTE, "paste", pasted
             if note_size(text) > limit:
                 raise too_large(limit)
         else:
-            raise Refused(400, "empty", "파일을 고르거나 글을 붙여넣는다")
+            raise Refused(400, "empty", "파일을 고르거나 글을 붙여넣어야 합니다")
         if not text.strip():
-            raise Refused(400, "empty", "빈 글이다")
+            raise Refused(400, "empty", "빈 글입니다")
         # 판별기는 밖으로 부르는 일이라 이벤트 루프 밖에서 한다
         probabilities = await run_in_threadpool(note_format.classify, text)
         choice = note_format.decide(probabilities, get_settings().format_threshold)
         if choice == note_format.NOT_STUDY:
             share = round(probabilities[choice] * 100)
-            raise Refused(422, "not_study_note", f"일본어 학습 노트가 아닌 것으로 판별했다(확률 {share}%). 넣지 않는다")
+            raise Refused(422, "not_study_note", f"일본어 학습 노트가 아닌 것으로 판별했습니다(확률 {share}%). 넣지 않습니다")
         if choice is None:
             draft = import_queue.save_draft(text, note, source, mode, probabilities)
             return JSONResponse({"status": "ask", "draft": draft.id, "probabilities": probabilities})
@@ -233,7 +233,7 @@ def choose_format(
 ) -> JSONResponse:
     format = body.get("format") if isinstance(body, dict) else None
     if format not in values.NOTE_FORMAT:
-        return error(400, "bad_format", "형식은 kanji_card, vocab, expression 가운데 하나다")
+        return error(400, "bad_format", "형식은 kanji_card, vocab, expression 가운데 하나여야 합니다")
     mode = body.get("mode")
     if mode is not None and mode not in REQUEST_MODES:
         return error(400, "bad_mode", BAD_MODE)
@@ -242,7 +242,7 @@ def choose_format(
         import_queue.drop_old_drafts(import_queue.time.monotonic())
         draft = import_queue.drafts.get(draft_id)
     if draft is None:
-        return error(404, "not_found", "그런 초안이 없거나 지났다. 노트를 다시 넣는다")
+        return error(404, "not_found", "그런 초안이 없거나 지났습니다. 노트를 다시 넣어야 합니다")
     with draft.lock:
         if draft.run_id is not None:
             run = session.get(Run, draft.run_id)
@@ -268,7 +268,7 @@ def list_imports(session: Annotated[Session, Depends(get_session)]) -> dict[str,
 def get_workflow(id: int, session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
     run = session.get(Run, id)
     if run is None:
-        return error(404, "not_found", "그런 넣기가 없다")
+        return error(404, "not_found", "그런 넣기가 없습니다")
     return import_queue.workflow(session, run)
 
 
@@ -276,7 +276,7 @@ def get_workflow(id: int, session: Annotated[Session, Depends(get_session)]) -> 
 def cancel_import(id: int, session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
     run = session.get(Run, id)
     if run is None:
-        return error(404, "not_found", "그런 넣기가 없다")
+        return error(404, "not_found", "그런 넣기가 없습니다")
     if not import_queue.cancel(session, run):
-        return error(409, "conflict", "대기 중인 넣기만 취소한다")
+        return error(409, "conflict", "대기 중인 넣기만 취소할 수 있습니다")
     return {"id": run.id, "status": "canceled"}

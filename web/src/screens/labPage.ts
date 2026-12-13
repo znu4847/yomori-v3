@@ -61,7 +61,7 @@ export function labRows(data: LabRuns, showHidden = false): LabRow[] {
       continue;
     }
     const runs = data.runs.filter((run) => run.peer === peer.id);
-    if (runs.length === 0) rows.push({ kind: "note", key: peer.id, peer: peerName(peer), text: "넣기가 없다" });
+    if (runs.length === 0) rows.push({ kind: "note", key: peer.id, peer: peerName(peer), text: "넣기가 없습니다" });
     for (const run of runs) {
       rows.push({
         kind: "run", key: runKey(run),

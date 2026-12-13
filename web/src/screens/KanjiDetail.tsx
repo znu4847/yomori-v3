@@ -51,7 +51,7 @@ function KanjiWords({ data }: { data: KanjiData }) {
 
   return <section className="kanji-words">
     <h2>단어 {data.word_count}</h2>
-    {data.word_count === 0 && <p className="muted">단어가 없다</p>}
+    {data.word_count === 0 && <p className="muted">단어가 없습니다</p>}
     {groupRows(data.groups).map((row) => <div className={row.length === 2 ? "word-group-pair" : undefined}
       key={row[0].reading_type}>
       {row.map(({ reading_type, words }) => <div className="kanji-word-group" key={reading_type}>
@@ -69,7 +69,7 @@ export function KanjiDetail({ item }: DetailProps) {
   const char = String(item.key);
   const query = useKanjiDetail(char);
   const confirmation = useConfirmKanji();
-  if (query.isError) return <QueryError error={query.error} retry={() => void query.refetch()} missing="없는 한자다" />;
+  if (query.isError) return <QueryError error={query.error} retry={() => void query.refetch()} missing="없는 한자입니다" />;
   if (!query.data) return null;
   const data = query.data;
 

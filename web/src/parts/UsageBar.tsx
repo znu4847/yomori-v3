@@ -32,7 +32,7 @@ export function UsageBar() {
   const data = usage.data;
   if (!data) {
     return <section className="usage-bar" aria-label="오늘 쓴 토큰">
-      <p className="usage-bar-line">{usage.isError ? "오늘 쓴 토큰을 불러오지 못했다" : "오늘 쓴 토큰을 불러오는 중"}</p>
+      <p className="usage-bar-line">{usage.isError ? "오늘 쓴 토큰을 불러오지 못했습니다" : "오늘 쓴 토큰을 불러오는 중"}</p>
     </section>;
   }
   return <section className="usage-bar" aria-label="오늘 쓴 토큰">

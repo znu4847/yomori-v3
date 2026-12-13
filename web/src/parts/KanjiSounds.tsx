@@ -8,7 +8,7 @@ import type { OpenKanji } from "./openKanji";
 // 받지 않으면 아이패드가 옆의 한자 칸을 대신 누를 수 있다. 탭 키로는 들르지 않는다.
 function DictionaryTile({ char }: { char: string }) {
   return <button type="button" className="kanji-tile dictionary-only" aria-disabled="true" tabIndex={-1}
-    aria-label={`${char}, 단어장에 없다`} onClick={(event) => event.preventDefault()}>
+    aria-label={`${char}, 단어장에 없습니다`} onClick={(event) => event.preventDefault()}>
     <span lang="ja">{char}</span>
   </button>;
 }

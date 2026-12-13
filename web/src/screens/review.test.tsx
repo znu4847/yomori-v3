@@ -63,7 +63,7 @@ describe("확인 필요 띠", () => {
     const html = render(<ReviewBand fixes={fixes.slice(4)} />);
     // 줄 옮기기는 보여 주기만 한다. 고침이 없다.
     expect(html).toContain("음독 → 훈독");
-    expect(html).toContain("노트에서 줄을 옮긴다");
+    expect(html).toContain("노트에서 줄을 옮겨야 합니다");
     // 지금 값이 비어 있으면 없음이라고 적고, 제안이 없으면 칸이 비어 있어 고침이 눌리지 않는다.
     expect(html).toContain('<span class="muted">없음</span>');
     expect(html).toMatch(/<button type="submit"[^>]*disabled=""[^>]*><span>고침<\/span>/);
@@ -106,7 +106,7 @@ describe("확인 목록", () => {
     const empty = render(<ReviewList compact visible canOpen={hasDetail} />,
       (client) => client.setQueryData(fixListKey, { items: [] }));
     expect(empty).toContain('class="review-list compact"');
-    expect(empty).toContain("확인할 것이 없다");
+    expect(empty).toContain("확인할 것이 없습니다");
     // 받기 전에는 수도 목록도 그리지 않는다.
     expect(render(<ReviewList compact={false} visible canOpen={hasDetail} />)).toBe('<div class="review-list"><h1>확인</h1></div>');
   });

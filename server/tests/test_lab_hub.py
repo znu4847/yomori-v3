@@ -42,7 +42,7 @@ class FakePeer:
                 elif self.path == "/api/experiment/runs/7/sample":
                     self.answer(200, {"run_id": 7, "fixes": [], "relations": [], "examples": [{"id": 1}]})
                 else:
-                    self.answer(404, {"code": "not_found", "message": "그런 넣기가 없다"})
+                    self.answer(404, {"code": "not_found", "message": "그런 넣기가 없습니다"})
 
             def do_POST(self):  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -136,7 +136,7 @@ def test_lab_runs_gathers_every_peer_and_marks_a_down_one(client, peer, peers_fi
     body = client.get("/api/lab/runs").json()
     assert [(item["id"], item["state"], item["port"]) for item in body["peers"]] == [
         ("exp-B", "꺼짐", down), ("run-1", "켜짐", peer.port)]
-    assert body["peers"][0]["message"].startswith("닿지 않는다")
+    assert body["peers"][0]["message"].startswith("닿지 않습니다")
     assert body["runs"] == [{"run_id": 7, "mode": "B", "model": "gpt-6-luna", "tokens": 10,
                              "peer": "run-1", "peer_label": "실험실 #1", "port": peer.port, "hidden": False}]
 
@@ -186,7 +186,7 @@ def test_unknown_and_down_peers(client, peers_file):
     response = client.post("/api/lab/exp-A/judgments",
                            json={"run_id": 1, "target": "example", "target_id": 1, "verdict": "맞음"})
     assert response.status_code == 502
-    assert response.json() == {"code": "peer_down", "message": f"실험 #1 A({down})에 닿지 않는다. 꺼져 있다"}
+    assert response.json() == {"code": "peer_down", "message": f"실험 #1 A({down})에 닿지 않습니다. 꺼져 있습니다"}
 
 
 # POST /api/imports의 모델과 메모

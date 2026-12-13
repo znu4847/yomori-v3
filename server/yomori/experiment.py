@@ -44,12 +44,12 @@ def lab_fields(form: Any) -> dict[str, str | None]:
     for key in ("model", "provider", "memo"):
         value = form.get(key)
         if value is not None and not isinstance(value, str):
-            raise UploadError("bad_field", f"{key}는 글이다")
+            raise UploadError("bad_field", f"{key}는 글이어야 합니다")
         value = " ".join((value or "").split())
         if key != "memo" and value and not NAME.fullmatch(value):
-            raise UploadError("bad_model", f"{key}는 영문자와 숫자로 시작하고 빈칸이 없는 100자 안쪽의 이름이다")
+            raise UploadError("bad_model", f"{key}는 영문자와 숫자로 시작하고 빈칸이 없는 100자 안쪽의 이름이어야 합니다")
         if key == "memo" and len(value) > MEMO_LENGTH:
-            raise UploadError("bad_field", f"메모는 {MEMO_LENGTH}자까지다")
+            raise UploadError("bad_field", f"메모는 {MEMO_LENGTH}자까지입니다")
         fields[key] = value or None
     return fields
 
@@ -304,7 +304,7 @@ def note_name(filename: str) -> str:
     name = unicodedata.normalize("NFC", PureWindowsPath(PurePosixPath(filename).name).name).strip()
     stem, suffix = Path(name).stem.strip(), Path(name).suffix.lower()
     if suffix not in UPLOAD_SUFFIXES or not stem or stem.startswith("."):
-        raise UploadError("bad_file", ".md나 .txt 파일만 넣는다")
+        raise UploadError("bad_file", ".md나 .txt 파일만 넣을 수 있습니다")
     if not stem[0].isdigit():
         stem = "0000-" + stem
     return stem + ".md"
@@ -316,9 +316,9 @@ def card_text(filename: str, data: bytes) -> tuple[str, str]:
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise UploadError("bad_file", "UTF-8로 읽지 못했다") from None
+        raise UploadError("bad_file", "UTF-8로 읽지 못했습니다") from None
     notes = Notes()
     read_card_file(name, text, set(), notes)
     if not notes.cards:
-        raise UploadError("no_cards", "파일에 카드가 없다. 카드는 '## 한자 뜻'으로 시작한다")
+        raise UploadError("no_cards", "파일에 카드가 없습니다. 카드는 '## 한자 뜻'으로 시작합니다")
     return name, text
