@@ -104,7 +104,7 @@ export type Phase =
   | { kind: "sending" }
   // 형식을 묻는다. choosing은 고른 형식을 등록하는 중이다(그동안 단추를 막는다)
   | { kind: "ask"; draft: string; probabilities: Probabilities | null; choosing: NoteFormat | null; error: string | null }
-  // 넣지 않았다. code는 거절한 쪽(not_study_note: jev, no_items: 읽기)
+  // 넣지 않았다. code는 거절한 쪽(no_japanese: 코드, not_study_note: jev, no_items와 not_word_lines: 읽기)
   | { kind: "reject"; code: Rejection; message: string }
   | { kind: "error"; message: string };
 
@@ -240,11 +240,14 @@ export function willRegister(form: Form, format: NoteFormat): boolean {
   return form.phase.kind === "ask" && form.phase.choosing === null && fits(form.mode, format);
 }
 
-export type Rejection = "not_study_note" | "no_items";
-export const isRejection = (code: string): code is Rejection => code === "not_study_note" || code === "no_items";
-
-// 거절 표. 학습 노트가 아니라고 본 것은 jev, 형식은 맞는데 읽은 항목이 없는 것은 읽기(파서)다
-export const REJECT_TAGS: Record<Rejection, string> = { not_study_note: "jev · 거절", no_items: "읽기 · 거절" };
+// 넣기 전에 거절한 까닭. 명세 "v3 워크플로"의 "학습 노트가 아닌 입력은 넣지 않는다"
+// 일본어(가나나 한자)가 없는 글은 코드, 학습 노트가 아니라고 본 것은 jev, 형식은 맞는데 읽은 항목이 없거나
+// 단어/읽기/뜻 꼴의 줄이 없는 것은 읽기(파서)다
+export const REJECT_TAGS = {
+  no_japanese: "코드 · 거절", not_study_note: "jev · 거절", no_items: "읽기 · 거절", not_word_lines: "읽기 · 거절",
+} as const;
+export type Rejection = keyof typeof REJECT_TAGS;
+export const isRejection = (code: string): code is Rejection => Object.hasOwn(REJECT_TAGS, code);
 
 export function probabilityText(value: number | undefined): string | null {
   return typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : null;

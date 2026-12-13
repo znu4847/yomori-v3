@@ -522,6 +522,22 @@ describe("새로 넣기: 서버의 판별", () => {
     expect(html).toContain("우유\n달걀");
   });
 
+  it("코드와 읽기의 거절(일본어 없음, 단어 꼴 아님)도 같은 자리에 까닭과 함께 보인다", async () => {
+    for (const [code, message, tag] of [
+      ["no_japanese", "일본어(가나나 한자)가 없는 글입니다", "코드 · 거절"],
+      ["not_word_lines", "단어/읽기/뜻 꼴의 줄이 없습니다. 일본어 단어와 읽기, 뜻을 한 줄에 적어야 합니다", "읽기 · 거절"],
+    ]) {
+      vi.stubGlobal("fetch", vi.fn(async () => json(422, { code, message })));
+      const it = sender(pasted("今日は いい 天気です"));
+      await it.run.run();
+      expect(it.opened).toEqual([]);
+      expect(it.form().phase).toEqual({ kind: "reject", code, message });
+      const html = render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+      expect(html).toContain(tag);
+      expect(html).toContain(`넣지 않았습니다: ${message}`);
+    }
+  });
+
   it("보내거나 등록하는 동안에는 넣을 것을 바꾸지 못한다(앞의 답이 새 입력에 붙지 않게)", () => {
     const sending = apply(pasted("とっくに"), { type: "send", key: "k1" });
     expect(apply(sending, { type: "text", text: "急きょ" }).text).toBe("とっくに");

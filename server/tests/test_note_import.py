@@ -24,7 +24,8 @@ CARD = "## 明 밝을 명\n0001\n### 음독\n説明 せつめい 설명\n### 훈
 CARD_2 = "## 説 말씀 설\n0002\n### 음독\n説明 せつめい 해설\n### 음\nせつ\n"
 VOCAB = "疾っくに とっくに 벌써\n勘案 かんあん 감안\n"
 EXPRESSION = "## 〜にとって\n뜻: ~에게 있어서\n"
-DIARY = "오늘은 비가 왔다.\n점심은 김밥.\n"
+# 일본어로 쓴 일기. 일본어가 있어 판별기까지 간다(가나도 한자도 없는 글은 그 앞에서 거절한다)
+DIARY = "今日は雨が降った。\n昼ごはんはおにぎりだった。\n"
 
 
 def probs(**values):
@@ -214,6 +215,95 @@ def test_no_items_in_the_decided_format_is_refused(session, client, judged, deci
     response = client.post("/api/imports/note", data={"text": VOCAB})
     assert response.status_code == 422 and response.json()["code"] == "no_items"
     assert runs(session) == []
+
+
+# 학습 노트가 아닌 입력. 명세 "v3 워크플로"의 "학습 노트가 아닌 입력은 넣지 않는다"
+
+@pytest.mark.parametrize("text", [
+    "오늘은 비가 와서 하루 종일 집에 있었다.\n",
+    "I stayed home all day because it rained.\n",
+    "\n---\n***\n!!! ??? ...\n",
+    "학교 학꾜 학교\n사과 사과 사과\n",
+])
+def test_text_without_japanese_is_refused_before_the_classifier(session, client, judged, decided, text):
+    judged.answer = probs(vocab=0.99)
+    response = client.post("/api/imports/note", data={"text": text})
+    assert response.status_code == 422
+    assert response.json() == {"code": "no_japanese", "message": "일본어(가나나 한자)가 없는 글입니다"}
+    assert judged.seen == [] and runs(session) == [] and import_queue.drafts == {}
+
+
+@pytest.mark.parametrize("text", [
+    # 일본어 문장을 띄어 쓴 줄: 단어 줄처럼 읽혀도 문장 부호가 있다
+    "今日は いい 天気です。\n明日も きっと 晴れるでしょう！\n",
+    # 표기 자리에 일본어가 없다(읽기만 가나)
+    "apple りんご 사과\ndog いぬ 개\n",
+])
+def test_lines_read_as_words_but_not_in_word_form_are_refused(session, client, judged, decided, text):
+    judged.answer = probs(vocab=0.99)
+    response = client.post("/api/imports/note", data={"text": text})
+    assert response.status_code == 422 and response.json()["code"] == "not_word_lines"
+    assert runs(session) == []
+
+
+def test_japanese_prose_has_no_items_even_if_the_classifier_says_vocab(session, client, judged, decided):
+    judged.answer = probs(vocab=0.95)
+    text = "駅を出ると、雪はもうやんでいた。\n彼女は手袋を外して、冷たい手すりにそっと触れた。\n"
+    response = client.post("/api/imports/note", data={"text": text})
+    assert response.status_code == 422 and response.json()["code"] == "no_items"
+    assert runs(session) == []
+
+
+def test_kanji_only_chinese_goes_to_the_classifier_and_then_the_person(session, client, judged, decided):
+    # 한자만 있는 글은 일본어와 글자가 겹친다. 판별기가 가리고, 가르지 못하면 사람에게 묻는다. 고른 형식으로 읽히지 않으면 넣지 않는다
+    text = "學而時習之不亦說乎\n有朋自遠方來不亦樂乎\n"
+    judged.answer = probs(not_study=0.6, expression=0.4)
+    response = client.post("/api/imports/note", data={"text": text})
+    assert judged.seen == [text] and response.json()["status"] == "ask"
+    response = choose(client, response.json()["draft"], "vocab")
+    assert response.status_code == 422 and response.json()["code"] == "no_items"
+    assert runs(session) == []
+
+
+def test_chosen_format_is_also_checked_for_word_form(session, client, judged):
+    judged.answer = None
+    draft = client.post("/api/imports/note", data={"text": "apple りんご 사과\n"}).json()["draft"]
+    response = choose(client, draft, "vocab")
+    assert response.status_code == 422 and response.json()["code"] == "not_word_lines"
+    assert runs(session) == []
+
+
+def test_sentences_mixed_with_word_lines_are_taken_for_the_word_lines(session, client, judged, decided):
+    judged.answer = probs(vocab=0.84, not_study=0.16)
+    text = "昨日は図書館で本を読みました。\n急きょ きゅうきょ 급히\n勘案 かんあん 감안\n友達に聞いてみます。\n"
+    response = client.post("/api/imports/note", data={"text": text})
+    assert response.status_code == 201
+    run, = runs(session)
+    assert run.note_words == 2
+
+
+@pytest.mark.parametrize("text", [
+    "勘案 かんあん 考え合わせること\n",  # 일본어 풀이
+    "説明 せつめい 說明\n",  # 한자어로 적은 뜻
+    "珈琲 コーヒー コーヒー\n",  # 가타카나 뜻
+    "勘案 かんあん （考えること）\n",
+])
+def test_meanings_written_in_japanese_are_still_in_word_form(session, client, judged, decided, text):
+    judged.answer = probs(vocab=0.99)
+    assert client.post("/api/imports/note", data={"text": text}).status_code == 201
+
+
+def test_half_width_katakana_counts_as_japanese(session, client, judged, decided):
+    judged.answer = probs(not_study=0.99)
+    response = client.post("/api/imports/note", data={"text": "ｺｰﾋｰ 커피\n"})
+    assert response.json()["code"] == "not_study_note" and judged.seen != []
+
+
+def test_kana_only_words_are_still_in_word_form(session, client, judged, decided):
+    # 표기에 한자가 없는 단어는 넣을 때 빠지지만(명세 "1. 읽기") 일본어 단어 줄이다. 거절하지 않고 넣기를 만든다
+    judged.answer = probs(vocab=0.99)
+    response = client.post("/api/imports/note", data={"text": "とっくに とっくに 벌써\n"})
+    assert response.status_code == 201
 
 
 @pytest.mark.parametrize(("name", "body", "code"), [

@@ -73,6 +73,10 @@ def enqueue(
     # 줄에서 차례가 오면 읽은 뒤 까닭을 남기고 후속 작업 없이 끝난다(`import_queue.start_next`)
     if reading.items == 0:
         raise Refused(422, "no_items", f"{note_format.LABELS[format]}로 읽은 항목이 없습니다. 형식이 맞는지 봐야 합니다")
+    # 읽힌 줄이 있어도 단어/읽기/뜻 꼴이 아니면(일본어 문장을 띄어 쓴 것, 표기에 일본어가 없는 것) 넣지 않는다.
+    # 명세 "v3 워크플로"의 "학습 노트가 아닌 입력은 넣지 않는다"
+    if reading.word_forms == 0:
+        raise Refused(422, "not_word_lines", "단어/읽기/뜻 꼴의 줄이 없습니다. 일본어 단어와 읽기, 뜻을 한 줄에 적어야 합니다")
     run = import_queue.register(
         session, text=text, note=note, source=source, format=format, mode=mode, words=reading.words,
         probabilities=probabilities, decided_by=decided_by, threshold=get_settings().format_threshold,
@@ -208,12 +212,15 @@ async def take_note(request: Request, session: Session, form: Any, limit: int) -
             raise Refused(400, "empty", "파일을 고르거나 글을 붙여넣어야 합니다")
         if not text.strip():
             raise Refused(400, "empty", "빈 글입니다")
+        # 가나도 한자도 없는 글(한국어, 영어 등)은 판별기에 묻기 전에 거절한다
+        if not note_format.has_japanese(text):
+            raise Refused(422, "no_japanese", "일본어(가나나 한자)가 없는 글입니다")
         # 판별기는 밖으로 부르는 일이라 이벤트 루프 밖에서 한다
         probabilities = await run_in_threadpool(note_format.classify, text)
         choice = note_format.decide(probabilities, get_settings().format_threshold)
         if choice == note_format.NOT_STUDY:
             share = round(probabilities[choice] * 100)
-            raise Refused(422, "not_study_note", f"일본어 학습 노트가 아닌 것으로 판별했습니다(확률 {share}%). 넣지 않습니다")
+            raise Refused(422, "not_study_note", f"일본어 학습 노트가 아닌 것으로 판별했습니다(확률 {share}%)")
         if choice is None:
             draft = import_queue.save_draft(text, note, source, mode, probabilities)
             return JSONResponse({"status": "ask", "draft": draft.id, "probabilities": probabilities})
