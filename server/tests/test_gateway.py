@@ -413,6 +413,13 @@ def test_instance_env_drops_gateway_and_lab_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("YOMORI_HERMES_STREAM_IDLE", "90")
     assert manager.worker_env(instance)["YOMORI_HERMES_STREAM_IDLE"] == "90"
     assert "YOMORI_HERMES_STREAM_IDLE" not in manager.server_env(tmp_path, 9001)
+    # luna 자리 모델은 관문의 설정이 있을 때만 작업꾼에 넘긴다. terra 자리(HEAVY)는 관문에 있어도 넘기지 않는다
+    assert "YOMORI_HERMES_MODEL" not in manager.worker_env(instance)
+    monkeypatch.setenv("YOMORI_HERMES_MODEL", "gpt-6-luna")
+    monkeypatch.setenv("YOMORI_HERMES_HEAVY_MODEL", "other-terra")
+    env = manager.worker_env(instance)
+    assert env["YOMORI_HERMES_MODEL"] == "gpt-6-luna" and "YOMORI_HERMES_HEAVY_MODEL" not in env
+    assert "YOMORI_HERMES_MODEL" not in manager.server_env(tmp_path, 9001)
 
 
 def test_settings_from_env(tmp_path):
@@ -899,7 +906,8 @@ def test_demo_is_read_only_and_marked_for_the_app(tmp_path):
         page = client.get("/").text
         # 앱이 쪽을 알고(화면 기억을 따로 둔다), 맨 위 띠가 붙는다. 처음 화면으로 가는 고리는 없다
         assert "window.yomoriSpace=\"demo\"" in page and "yomori-usage" in page and "data-yomori-home" not in page
-        assert "모든 방문자가 오늘 함께 쓴 양" in page
+        # 띠 문구: "사용량 제한 1M / 10M - 09:00 리셋". 가격과 무료 몫은 띠에 없다
+        assert "'사용량 제한 '" in page and "' 리셋'" in page and "정가" not in page and "무료 몫" not in page
         # 앱의 고정된 틀(구체, 관리)이 띠 밑에 놓이게 #root가 그 기준이 된다
         assert "margin-top:24px!important;transform:translate(0)" in page
         assert client.post("/api/kanji/明/confirm", headers=PUBLIC).json()["code"] == "read_only"

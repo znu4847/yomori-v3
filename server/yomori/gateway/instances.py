@@ -163,9 +163,11 @@ class Instances:
             # 작업꾼이 Hermes를 부르는 임시 폴더를 사용자 폴더 안에 둔다. Hermes 세션의 cwd로 누구의 것인지 안다(맨 위 띠의 가격)
             "TMPDIR": str(instance.folder / "tmp"),
         })
-        # Hermes 응답 스트림의 유휴 기준(작업꾼이 Hermes에 넘긴다). `YOMORI_*`는 위에서 빠지므로 이것만 넘긴다
-        if os.environ.get("YOMORI_HERMES_STREAM_IDLE"):
-            env["YOMORI_HERMES_STREAM_IDLE"] = os.environ["YOMORI_HERMES_STREAM_IDLE"]
+        # Hermes 응답 스트림의 유휴 기준(작업꾼이 Hermes에 넘긴다)과, `YOMORI_*`는 위에서 빠지므로 이 둘만 넘긴다.
+        # 운영자가 관문에 정한 작업꾼의 luna 자리 모델(명세 "v3 개요" 공개 실습: gpt-6-luna). terra 자리(`YOMORI_HERMES_HEAVY_MODEL`)는 넘기지 않는다
+        for name in ("YOMORI_HERMES_STREAM_IDLE", "YOMORI_HERMES_MODEL"):
+            if os.environ.get(name):
+                env[name] = os.environ[name]
         return env
 
     # 토큰

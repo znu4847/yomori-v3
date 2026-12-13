@@ -72,7 +72,8 @@ def only_allowed_models(answer: dict[str, Any], allowed: tuple[str, ...]) -> dic
     - 넣기에 정한 모델이 목록 밖이면 목록의 모델로 바꾸어 내준다. 공급자는 늘 기본값(없음)이다
     - 정한 모델이 없고 그 종류의 기본 모델(코드의 값)이 목록 안이면 모델을 비워 둔다. 작업꾼은 기본 모델로 부르고,
       Hermes가 잇달아 실패하면 내려가는 작업꾼의 안전장치가 그대로 돈다(모델을 정해 주면 그 실패를 세지 않는다).
-      관문은 작업꾼의 환경에서 모델을 바꾸는 변수(`YOMORI_HERMES_*MODEL`)를 뺀다
+      관문은 작업꾼의 환경에서 모델을 바꾸는 변수(`YOMORI_HERMES_*MODEL`)를 빼고, 운영자가 관문에 정한
+      `YOMORI_HERMES_MODEL`(luna 자리)만 넘긴다
     - 기본 모델이 목록 밖이면 목록의 모델을 정해 준다"""
     task = answer.get("task")
     if not allowed or task is None:

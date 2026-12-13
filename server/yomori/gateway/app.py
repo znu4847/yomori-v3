@@ -37,7 +37,8 @@ COOKIE = "yomori_gw"
 VIEW_COOKIE = "yomori_view"
 # 데모(읽기 전용 단어장 예시)와 내 단어장. 명세 "v3 개요"의 "공개 실습" 갈래 고르기(2026-12-14)
 SPACES = ("demo", "mine")
-# 맨 위 띠(명세 "v3 개요" 공개 실습): 모든 방문자(관리자 빼고)가 오늘 함께 쓴 토큰 / 하루 몫, 정가 기준 가격, 다시 채워지는 때.
+# 맨 위 띠(명세 "v3 개요" 공개 실습): "사용량 제한 1M / 10M - 09:00 리셋". 관리자 외 사용자 전체가 오늘 쓴 토큰 / 하루 몫,
+# 다시 채워지는 때. 가격과 무료 몫은 띠에 두지 않는다(관리 화면의 토큰 펼침에 있다). 좁은 화면에서도 같은 문구다.
 # 관문이 넘기는 화면(데모, 내 단어장)에 붙인다. 값은 /gw/usage에서 30초마다 받는다
 USAGE_BAR = (
     "<div id='yomori-usage' role='status' style='position:fixed;top:0;left:0;right:0;height:24px;z-index:2147483646;"
@@ -48,12 +49,8 @@ USAGE_BAR = (
     "<script>(function(){var el=document.getElementById('yomori-usage');"
     "function f(n){return n>=1e6?(n/1e6).toFixed(1).replace(/\\.0$/,'')+'M':n>=1e3?Math.round(n/1e3)+'k':String(n)}"
     "function load(){fetch('/gw/usage',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(u){"
-    "var price=u.price_usd==null?'\u2014':'$'+u.price_usd.toFixed(2)+(u.estimate?' (어림)':'');"
-    "var used=f(u.users_today)+' / '+f(u.users_daily)+' 토큰',wait=u.waiting?' \u00b7 오늘 몫을 다 써서 기다리는 중':'';"
-    "el.textContent='모든 방문자가 오늘 함께 쓴 양 '+used+' \u00b7 정가 '+price"
-    "+(u.free?' \u00b7 무료 몫':'')+' \u00b7 '+u.resets_at+'에 다시 채워짐'+wait;"
-    # 좁은 화면에서 넘치면 짧게 적는다
-    "if(el.scrollWidth>el.clientWidth)el.textContent='모든 방문자 오늘 '+used+' \u00b7 '+price+' \u00b7 '+u.resets_at+' 채움'+(u.waiting?' \u00b7 기다리는 중':'')"
+    "el.textContent='사용량 제한 '+f(u.users_today)+' / '+f(u.users_daily)+' - '+u.resets_at+' 리셋'"
+    "+(u.waiting?' \u00b7 기다리는 중':'');"
     "}).catch(function(){})}load();setInterval(load,30000)})();</script>"
 )
 STATE_COOKIE = "yomori_gw_state"
