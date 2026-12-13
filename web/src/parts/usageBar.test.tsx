@@ -10,6 +10,7 @@ import type { TokenUsage, UsageToday } from "../api/usage";
 import { costText } from "../api/usage";
 import { FAKE_RUN, FakeServer } from "../screens/admin/workflow/fake";
 import { forgetWorkflowMemory, WorkflowTab } from "../screens/admin/workflow/WorkflowTab";
+import { priceNote } from "./TokenBreakdown";
 import { priceText, resetText, UsageBar } from "./UsageBar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,6 +44,12 @@ describe("글", () => {
     expect(priceText(today({ paid: { ...LUNA, cost_usd: 1.5 } }))).toBe("무료 몫 정가 $0.0028 · 그 밖 $1.50");
     expect(priceText(today({ prices: false }))).toBe("가격 – (단가표 없음)");
     expect(priceText(today({ ...NONE, free_share: NONE }))).toBe("정가 $0");
+  });
+
+  it("가격의 덧말: 단가표가 없거나, 값이 없는 모델이 있거나, 어림이면", () => {
+    expect(priceNote(LUNA)).toBeNull();
+    expect(priceNote({ ...LUNA, cost_usd: null, unpriced_tokens: null })).toBe("단가표가 없어 가격을 매기지 않았다");
+    expect(priceNote({ ...LUNA, unpriced_tokens: 30 })).toBe("단가표에 없는 모델의 30 토큰은 가격에서 빠졌다");
   });
 
   it("다시 채워지는 때는 그 기기의 시각", () => {

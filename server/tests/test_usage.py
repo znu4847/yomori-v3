@@ -36,16 +36,25 @@ def today_clock(clock, monkeypatch):
 
 
 def test_read_usage_sums_main_and_auxiliary(tmp_path):
-    # 진짜 Hermes(oneshot `--usage-file`)의 꼴. 합계는 total_including_auxiliary 그대로다.
+    # 진짜 Hermes(oneshot `--usage-file`)의 꼴. input_tokens는 캐시를 담은 프롬프트 전체이고 합계는
+    # total_including_auxiliary 그대로다. 캐시를 뺀 입력은 합계에서 출력과 캐시를 빼서 셈한다.
     path = tmp_path / "usage.json"
     path.write_text(json.dumps({
-        "model": "gpt-5.6-luna", "input_tokens": 900, "output_tokens": 150, "cache_read_tokens": 3000,
+        "model": "gpt-5.6-luna", "input_tokens": 3900, "output_tokens": 150, "cache_read_tokens": 3000,
         "cache_write_tokens": 0, "reasoning_tokens": 40, "total_tokens": 4050,
         "auxiliary": {"input_tokens": 100, "output_tokens": 50, "cache_read_tokens": 0, "cache_write_tokens": 0,
                       "reasoning_tokens": 10, "total_tokens": 150},
         "total_including_auxiliary": {"total_tokens": 4200},
     }), encoding="utf-8")
     assert worker.read_usage(path) == (4200, {**KINDS, "model": "gpt-5.6-luna"})
+    # 2026-12-14에 시험 서버에서 받은 파일의 값(check_words). Hermes의 세션 기록은 같은 호출을 input 3으로 적었다
+    path.write_text(json.dumps({
+        "model": "gpt-5.6-luna", "input_tokens": 3804, "output_tokens": 46, "cache_read_tokens": 0,
+        "cache_write_tokens": 3801, "reasoning_tokens": 35, "total_tokens": 3850,
+        "total_including_auxiliary": {"total_tokens": 3850},
+    }), encoding="utf-8")
+    assert worker.read_usage(path) == (3850, {
+        "input": 3, "output": 46, "cache_read": 0, "cache_write": 3801, "reasoning": 35, "model": "gpt-5.6-luna"})
     # 종류가 없는 예전 꼴이면 합계만
     path.write_text(json.dumps({"total_including_auxiliary": {"total_tokens": 77}}), encoding="utf-8")
     assert worker.read_usage(path) == (77, None)
@@ -83,6 +92,7 @@ def test_old_worker_and_estimate_leave_kinds_empty(session, client):
 
 @pytest.mark.parametrize("bad", [
     [], {"input": 1}, {**KINDS, "output": -1}, {**KINDS, "reasoning": 1.5}, {**KINDS, "model": 3},
+    {**KINDS, "input": 1 << 70},
 ])
 def test_bad_usage_is_refused(session, client, bad):
     task = add_task(session)
@@ -107,6 +117,12 @@ def test_summarize_prices_kinds_and_estimates():
         "estimated": True, "cost_usd": round(luna + 5.0, 6), "unpriced_tokens": 30,
     }
     assert usage.summarize([known], None)["cost_usd"] is None
+    # 모두 단가가 없으면 $0이 아니라 모른다
+    assert usage.summarize([unknown], prices)["cost_usd"] is None
+    assert usage.summarize([], prices)["cost_usd"] == 0
+    # 무한대 같은 단가는 받지 않는다
+    bad = {"models": {"x": {"input": float("inf"), "cached_input": 0, "output": 1}}}
+    assert usage.parse_prices(bad) == {}
 
 
 def test_usage_today(session, client, today_clock, prices):
@@ -137,6 +153,7 @@ def test_usage_today(session, client, today_clock, prices):
     assert (body["paid"]["tokens"], body["paid"]["cost_usd"]) == (100_030, round(sol, 6))
     assert [(row["model"], row["free_share"], row["tokens"]) for row in body["models"]] == [
         ("gpt-5.6-sol", False, 100_000), ("gpt-5.6-luna", True, 4250), ("local-gemma", None, 30)]
+    assert body["models"][2]["cost_usd"] is None
     # 하루 한도는 예전처럼 합계만 센다
     assert client.get("/api/status").json()["tokens_today"] == 104_280
     # 넣기의 워크플로 머리에도 그 넣기의 토큰과 가격

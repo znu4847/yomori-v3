@@ -80,10 +80,10 @@ class HermesRun:
     usage: dict[str, Any] | None = None
 
 
-# 사용량 파일의 종류별 토큰 → 서버에 알리는 이름. Hermes의 입력은 캐시를 뺀 것이고 추론은 출력에 들어 있다.
+# 사용량 파일에서 더하는 종류 → 서버에 알리는 이름. 입력은 따로 셈한다(`read_usage`).
 USAGE_KINDS = {
-    "input_tokens": "input", "output_tokens": "output", "cache_read_tokens": "cache_read",
-    "cache_write_tokens": "cache_write", "reasoning_tokens": "reasoning",
+    "output_tokens": "output", "cache_read_tokens": "cache_read", "cache_write_tokens": "cache_write",
+    "reasoning_tokens": "reasoning",
 }
 
 
@@ -93,7 +93,12 @@ def read_tokens(usage_file: Path) -> int:
 
 def read_usage(usage_file: Path) -> tuple[int, dict[str, Any] | None]:
     """(합계, 종류와 모델). 합계는 예전처럼 `total_including_auxiliary.total_tokens`다(하루 한도가 바뀌지 않게).
-    종류는 본 호출의 값에 보조 호출(`auxiliary`, 제목 짓기 등)의 값을 더한 것이다. 모델은 본 호출의 모델이다.
+
+    출력, 캐시 읽기·쓰기, 추론은 본 호출의 값에 보조 호출(`auxiliary`, 제목 짓기 등)의 값을 더한 것이다.
+    입력은 캐시를 뺀 입력이고 합계에서 출력과 캐시 읽기·쓰기를 빼서 셈한다. 사용량 파일의 `input_tokens`는 캐시를
+    담은 프롬프트 전체다(2026-12-14에 확인: 파일은 input 3804, cache_write 3801, output 46, total 3850이고 같은 호출을
+    Hermes의 세션 기록은 input 3, cache_write 3801로 적었다. 그 전의 시도 181개도 합계 = 캐시 없는 입력 + 캐시 읽기
+    + 캐시 쓰기 + 출력이었다). 그래서 네 종류를 더하면 늘 합계다. 추론은 출력 안에 든다. 모델은 본 호출의 모델이다.
     종류가 하나라도 없거나 정수가 아니면 종류는 None이다."""
     try:
         usage = json.loads(usage_file.read_text(encoding="utf-8"))
@@ -104,7 +109,7 @@ def read_usage(usage_file: Path) -> tuple[int, dict[str, Any] | None]:
     try:
         total = int(usage["total_including_auxiliary"]["total_tokens"])
     except (KeyError, TypeError, ValueError):
-        total = 0
+        return 0, None
     auxiliary = usage.get("auxiliary") if isinstance(usage.get("auxiliary"), dict) else {}
     kinds: dict[str, Any] = {}
     for key, name in USAGE_KINDS.items():
@@ -112,6 +117,7 @@ def read_usage(usage_file: Path) -> tuple[int, dict[str, Any] | None]:
         if type(main) is not int or type(extra) is not int or main < 0 or extra < 0:
             return total, None
         kinds[name] = main + extra
+    kinds["input"] = max(0, total - kinds["output"] - kinds["cache_read"] - kinds["cache_write"])
     model_name = usage.get("model")
     kinds["model"] = model_name if isinstance(model_name, str) and model_name.strip() else None
     return total, kinds

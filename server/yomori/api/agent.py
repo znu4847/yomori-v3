@@ -11,6 +11,7 @@ from yomori.db import get_session, utc_now
 
 router = APIRouter(prefix="/api")
 AnyBody = Annotated[Any, Body()]
+MAX_COUNT = 1 << 53
 USAGE_SHAPE = "usage는 0 이상의 정수 input, output, cache_read, cache_write, reasoning과 문자열 model을 담은 객체다"
 
 
@@ -42,7 +43,10 @@ def usage_of(body: dict[str, Any]) -> dict[str, Any] | None | bool:
     value = body.get("usage")
     if value is None:
         return None
-    if not isinstance(value, dict) or not all(is_count(value.get(name)) for name in KINDS):
+    # 위로도 막는다: SQLite의 정수(64비트)를 넘는 값은 넣다가 500이 된다
+    if not isinstance(value, dict) or not all(
+        is_count(count := value.get(name)) and count < MAX_COUNT for name in KINDS
+    ):
         return False
     model = model_of(value)
     if model is False:

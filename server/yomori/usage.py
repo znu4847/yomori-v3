@@ -11,6 +11,7 @@ Hermes의 입력은 캐시를 뺀 것이고 추론은 출력에 들어 있어서
 `estimated`를 켠다. 모델의 단가가 없으면 그 토큰은 `unpriced_tokens`로 따로 센다.
 """
 import json
+import math
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -49,7 +50,7 @@ _cache: tuple[tuple[str, float], dict[str, Price] | None] | None = None
 
 
 def number(value: Any) -> bool:
-    return type(value) in (int, float) and value >= 0
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
 def parse_prices(data: Any) -> dict[str, Price]:
@@ -107,7 +108,8 @@ def cost_of(use: Use, price: Price) -> float:
 
 def summarize(uses: Iterable[Use], prices: dict[str, Price] | None) -> dict[str, Any]:
     """기록들의 합. `tokens`는 합계(하루 한도가 세는 값), 종류는 종류를 아는 기록만 더한 것이고, 종류를 모르는 기록이
-    하나라도 있으면 `estimated`다. `cost_usd`는 정가 기준 달러이고 단가표가 없으면 None이다."""
+    하나라도 있으면 `estimated`다. `cost_usd`는 정가 기준 달러이고, 단가표가 없거나 모든 토큰이 단가표에 없는
+    모델의 것이면 None이다."""
     total = {"tokens": 0, **{name: 0 for name in KINDS}}
     estimated = False
     cost, unpriced = 0.0, 0
@@ -123,9 +125,11 @@ def summarize(uses: Iterable[Use], prices: dict[str, Price] | None) -> dict[str,
                 unpriced += use.tokens
             else:
                 cost += cost_of(use, price)
+    # 값을 매긴 토큰이 하나도 없으면(모두 단가표에 없는 모델) 가격을 모른다. $0으로 적지 않는다
+    priced = prices is not None and not (total["tokens"] > 0 and unpriced == total["tokens"])
     return {
         **total, "estimated": estimated,
-        "cost_usd": round(cost, 6) if prices is not None else None,
+        "cost_usd": round(cost, 6) if priced else None,
         "unpriced_tokens": unpriced if prices is not None else None,
     }
 

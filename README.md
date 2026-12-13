@@ -185,6 +185,7 @@ cd server
 넣어 볼 노트는 [samples/](samples/README.md)에 있다. 옵시디언에 옮겨 적은 노트 4개(한자 28자)와, 틀린 곳을 일부러 넣은 시험 노트 하나(한자 3자)다. 시험 노트는 정답표가 있고 그중 하나(除雪 재설→제설)는 한국어 오타라 일본어를 몰라도 확인할 수 있다.
 
 토큰은 단어장마다 하루치를 센다. `YOMORI_TOKEN_PAUSE_AT`에 닿으면 큐가 멈추고 `YOMORI_TOKEN_LIMIT`이 하루 한도다.
+작업꾼은 시도마다 입력(캐시 뺀 것), 출력(추론 포함), 캐시 읽기·쓰기 토큰과 모델을 함께 알린다. 서버에 단가표(`YOMORI_PRICES`, 모양은 [deploy/prices.example.json](deploy/prices.example.json))를 주면 관리 화면 맨 위 띠(`GET /api/usage/today`)와 넣기의 워크플로가 정가 기준 가격을 보인다. 단가표가 없으면 토큰만 보인다.
 
 ## 비교 실험
 
