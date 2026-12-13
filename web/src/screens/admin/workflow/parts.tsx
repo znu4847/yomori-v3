@@ -71,7 +71,8 @@ export function newScrollMemory(): ScrollMemory {
 
 const BOTTOM_SLACK = 24;
 
-export function useFollow(memory: ScrollMemory, total: number, hold: boolean) {
+// onLeave: 사람이 맨 아래를 떠나 위로 올렸다(읽기 시작했다)
+export function useFollow(memory: ScrollMemory, total: number, hold: boolean, onLeave?: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(memory.bottom);
   const [seen, setSeen] = useState(memory.top === null ? total : memory.seen);
@@ -104,7 +105,7 @@ export function useFollow(memory: ScrollMemory, total: number, hold: boolean) {
     if (bottom) {
       setSeen(total);
       memory.seen = total;
-    }
+    } else onLeave?.();
   };
 
   const jump = () => {

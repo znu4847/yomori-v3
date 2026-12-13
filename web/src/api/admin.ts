@@ -3,7 +3,7 @@
 // 오류는 다른 화면과 같은 서버 error() 모양({code, message})을 fetchApi가 ApiError로 바꾼다.
 // 값이 null이면 화면은 `–`로 적는다. 어림값을 만들지 않는다.
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchApi } from "./fetch";
+import { ApiError, fetchApi } from "./fetch";
 
 export type ImportMode = "v2" | "A" | "B";
 export type NoteFormat = "kanji_card" | "vocab" | "expression";
@@ -152,7 +152,13 @@ export type EventPage = {
 // 서버가 한 번에 주는 기록의 수. 이만큼 왔으면 뒤에 더 있을 수 있다.
 export const EVENT_PAGE = 500;
 // 화면이 쥐고 있는 한 작업의 기록. after는 다음에 물을 자리다.
-export type TaskTrace = { task: EventPage["task"]; events: TaskEvent[]; after: number };
+// changedAt: 이 화면이 보는 동안 기록이 붙거나 작업의 상태가 바뀐 때(ms). 처음 받은 것은 치지 않는다.
+export type TaskTrace = { task: EventPage["task"]; events: TaskEvent[]; after: number; changedAt: number | null };
+
+// 끝난 작업도 마지막 변화(이 화면이 본 것이나 마지막 기록의 시각) 뒤 이만큼은 더 묻는다.
+// 서버는 호출 수 한도에 닿으면 Hermes가 도는 중에 작업을 실패로 굳히고, 작업꾼은 그 뒤의 기록(마지막 답 포함)을 올린다.
+// 서버의 응답에는 닫힌 시도의 작업꾼이 아직 올리는지 알 칸이 없어 시간으로 가른다.
+export const TAIL_MS = 30_000;
 
 export function isTaskFinished(status: TaskStatus) {
   return status === "done" || status === "failed";
@@ -160,7 +166,7 @@ export function isTaskFinished(status: TaskStatus) {
 
 // 받은 기록을 쥔 기록에 붙인다. seq는 바뀌지 않으므로 seq로 겹친 것을 버리고 seq 순서로 둔다.
 // 다음에 물을 자리는 서버가 준 next, 없으면 지금 가진 가장 큰 seq다. 뒤로 물러서지 않는다.
-export function mergeTrace(prior: TaskTrace | undefined, page: EventPage): TaskTrace {
+export function mergeTrace(prior: TaskTrace | undefined, page: EventPage, now = Date.now()): TaskTrace {
   const events = prior ? [...prior.events] : [];
   const seen = new Set(events.map((event) => event.seq));
   let sorted = true;
@@ -173,7 +179,21 @@ export function mergeTrace(prior: TaskTrace | undefined, page: EventPage): TaskT
   if (!sorted) events.sort((a, b) => a.seq - b.seq);
   const last = events.length ? events[events.length - 1].seq : 0;
   const after = Math.max(prior?.after ?? 0, page.next, last);
-  return { task: page.task, events, after };
+  const changed = prior !== undefined && (events.length > prior.events.length || prior.task.status !== page.task.status);
+  return { task: page.task, events, after, changedAt: changed ? now : prior?.changedAt ?? null };
+}
+
+// 이 기록을 더 물을까. 끝나지 않은 작업은 늘, 끝난 작업은 마지막 변화 뒤 TAIL_MS 동안
+export function traceLive(trace: TaskTrace, now = Date.now()) {
+  if (!isTaskFinished(trace.task.status)) return true;
+  const lastAt = Date.parse(trace.events[trace.events.length - 1]?.at ?? "");
+  const last = Math.max(trace.changedAt ?? -Infinity, Number.isNaN(lastAt) ? -Infinity : lastAt);
+  return now - last < TAIL_MS;
+}
+
+// 그런 작업이 없다(404)면 다시 묻지 않는다
+export function traceMissing(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 404;
 }
 
 export const tasksKey = (id: number) => ["imports", "tasks", id] as const;
@@ -193,23 +213,28 @@ export function taskTraceKey(taskId: number) {
 // 한 작업의 기록. 처음(새로고침 포함)에는 after=0으로 모두 받고, 그 뒤로는 가진 것 다음만 받는다.
 // 한 번에 EVENT_PAGE건까지 오므로, 꽉 찬 응답이면 이어서 다음 자리를 바로 묻는다(끝난 작업의 긴 기록).
 // 받다가 끊기면 쥔 기록과 자리를 그대로 두고 다음 간격에 같은 자리부터 다시 묻는다.
-export function useTaskTrace(taskId: number | null) {
+// running: 워크플로가 아직 돈다. 그동안은 끝난 작업의 기록도 계속 묻는다(작업꾼은 한 번에 작업 하나를 돌리므로,
+// 실패로 굳은 작업의 Hermes가 아직 돌면 워크플로도 끝나지 않았다). 워크플로가 끝난 뒤는 traceLive의 꼬리만큼.
+export function useTaskTrace(taskId: number | null, running = false) {
   const client = useQueryClient();
   return useQuery({
     queryKey: taskTraceKey(taskId ?? -1),
     queryFn: async ({ signal, queryKey }) => {
-      let trace = client.getQueryData<TaskTrace>(queryKey);
+      const before = client.getQueryData<TaskTrace>(queryKey);
+      let trace = before;
       for (;;) {
         const page = await fetchApi<EventPage>(`/tasks/${taskId}/events?after=${trace?.after ?? 0}`, { signal });
         trace = mergeTrace(trace, page);
-        if (page.events.length < EVENT_PAGE) return trace;
+        // 처음 받는 것은 여러 쪽에 걸쳐도 변화로 치지 않는다
+        if (page.events.length < EVENT_PAGE) return before ? trace : { ...trace, changedAt: null };
       }
     },
     enabled: taskId !== null,
-    // 끝난 작업의 기록은 더 붙지 않는다. 대기 중인 작업은 시작할 때까지 묻는다.
+    // 대기 중인 작업은 시작할 때까지, 끝난 작업은 워크플로가 도는 동안과 늦게 붙는 기록이 그칠 때까지 묻는다.
     refetchInterval: (query) => {
-      const task = query.state.data?.task;
-      return task && isTaskFinished(task.status) ? false : EVENT_POLL_MS;
+      if (traceMissing(query.state.error)) return false;
+      const trace = query.state.data;
+      return !trace || running || traceLive(trace) ? EVENT_POLL_MS : false;
     },
     // 다른 작업을 보다 돌아와도 쥔 기록에서 이어 받는다.
     staleTime: 0,

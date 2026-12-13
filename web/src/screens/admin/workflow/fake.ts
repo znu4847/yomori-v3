@@ -61,8 +61,10 @@ export class FakeServer {
   tasks: WorkflowTask[];
   events = new Map<number, TaskEvent[]>();
   waiting = new Map<number, boolean>();
-  // 작업의 마지막 시도 번호. 없으면 대기 중인 작업은 null, 그 밖은 1
-  attempts = new Map<number, number>();
+  // 작업의 마지막 시도 번호. 없으면 대기 중인 작업은 null, 그 밖은 1. null을 넣으면 시도의 기록이 없는 작업(흐름 기록 전)
+  attempts = new Map<number, number | null>();
+  // 기록을 물으면 404를 주는 작업
+  missingTasks = new Set<number>();
   requests: string[] = [];
   // 기록 요청 n개를 연결 실패로 돌려준다(끊김 시험)
   eventFailures = 0;
@@ -118,11 +120,11 @@ export class FakeServer {
     if (trace) {
       const id = Number(trace[1]);
       const task = this.task(id);
-      if (!task) return null;
+      if (!task || this.missingTasks.has(id)) return null;
       const after = Number(url.searchParams.get("after") ?? "0");
       const events = (this.events.get(id) ?? []).filter((item) => item.seq > after).slice(0, EVENT_PAGE);
       const last = events[events.length - 1]?.seq ?? after;
-      const attempt = this.attempts.get(id) ?? (task.status === "queued" ? null : 1);
+      const attempt = this.attempts.has(id) ? this.attempts.get(id) ?? null : task.status === "queued" ? null : 1;
       return {
         task: { id, status: task.status, waiting: this.waiting.get(id) ?? false, attempt },
         events: structuredClone(events),

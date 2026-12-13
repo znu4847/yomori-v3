@@ -3,7 +3,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Workflow, WorkflowResult, WorkflowStep } from "../../../api/admin";
-import { isActive, isTaskFinished, tasksKey, useTaskTrace, useWorkflow, useWorkflowTasks } from "../../../api/admin";
+import {
+  isActive, isTaskFinished, tasksKey, traceMissing, useTaskTrace, useWorkflow, useWorkflowTasks,
+} from "../../../api/admin";
 import { QueryError } from "../../../parts/Feedback";
 import { noteName } from "../tabs";
 import { CallDialog } from "./CallDialog";
@@ -173,11 +175,14 @@ function WorkflowBody({ runId }: { runId: number }) {
   const auto = autoTask(items, memory.auto);
   const selectedId = picked ?? auto;
   const selected = items.find((task) => task.id === selectedId);
-  const trace = useTaskTrace(selectedId);
+  const trace = useTaskTrace(selectedId, live);
   // 기록은 고른 작업만 묻는다. 보지 않는 사이에 끝난 작업은 작업 목록이 먼저 알 수 있다.
+  // 기록이 404가 되면(더 묻지 않는다) 생각 중 표시를 거둔다.
   const traceData = trace.data && selected && trace.data.task.status === "running" && isTaskFinished(selected.status)
     ? { ...trace.data, task: { ...trace.data.task, status: selected.status, waiting: false } }
-    : trace.data;
+    : trace.data && traceMissing(trace.error)
+      ? { ...trace.data, task: { ...trace.data.task, waiting: false } }
+      : trace.data;
 
   useEffect(() => {
     memory.auto = auto;
@@ -238,7 +243,7 @@ function WorkflowBody({ runId }: { runId: number }) {
     task: selected,
     trace: traceData,
     loading: trace.isPending || tasks.isPending,
-    failed: trace.isError,
+    error: trace.error,
   };
   const desktop = layout === "desktop";
   const showTable = desktop && expanded;
@@ -256,7 +261,7 @@ function WorkflowBody({ runId }: { runId: number }) {
       ? <>
         <TaskStrip tasks={items} selected={selectedId} onPick={pick} />
         <PhoneFlow key={selectedId ?? "none"} {...flowProps}
-          memory={flowMemory(memory, selectedId ?? -1)} onOpenCall={openCall} />
+          memory={flowMemory(memory, selectedId ?? -1)} onOpenCall={openCall} onRead={pin} />
       </>
       : showTable
         ? <FlowTable key={selectedId ?? "none"} {...flowProps} memory={tableMemory(memory, selectedId ?? -1)}
@@ -264,7 +269,7 @@ function WorkflowBody({ runId }: { runId: number }) {
         : <div className="wf-body">
           <TaskList tasks={items} selected={selectedId} loading={tasks.isPending} onPick={pick} />
           <FlowPanel key={selectedId ?? "none"} {...flowProps} memory={flowMemory(memory, selectedId ?? -1)}
-            onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} />
+            onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} onRead={pin} />
         </div>}
     {layout === "tablet" && !finished && <p className="wf-hints">
       <span>작업을 누르면 그 작업의 에이전트 흐름을 볼 수 있어요.</span><span>탭을 닫아도 작업은 계속됩니다.</span>

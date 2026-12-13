@@ -443,6 +443,10 @@ describe("완료 로그", () => {
     await click($(`[data-task="${SNOW_TASK}"]`));
     expect(afters()).toEqual([0, 500]);
     expect($$(".wf-flow .wf-ev")).toHaveLength(640);
+    // 여러 쪽에 걸친 처음 받기는 변화로 치지 않아, 끝난 넣기의 끝난 작업은 더 묻지 않는다
+    await tick(10000);
+    await settle();
+    expect(afters()).toEqual([0, 500]);
   });
 });
 
