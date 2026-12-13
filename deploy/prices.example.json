@@ -1,10 +1,11 @@
 {
   "_about": "yomori 단가표 예시. 100만 토큰당 달러(정가, Standard). 서버에 YOMORI_PRICES=<이 파일을 베낀 경로>를 준다. input은 캐시를 뺀 입력, cached_input은 캐시 읽기, cache_write는 캐시 쓰기(없으면 input으로 친다). free_share는 무료 몫(하루 10M)에 드는 모델인가. 값이 숫자가 아닌 모델은 가격 없이 토큰만 센다",
-  "_source": "https://developers.openai.com/api/docs/pricing 의 Standard 표, 짧은 맥락(입력 272K 이하). 2026-12-14에 읽음. cache_write는 그 표의 '30m write' 칸",
-  "_check": "확인 필요: 출시 글(https://openai.com/index/previewing-gpt-5-6-sol/, 2026-06-26)은 terra $2.50/$15, luna $1/$6로 적어 위 표와 다르다. 쓰기 전에 가격 페이지를 다시 보고 고친다. 긴 맥락(272K 초과)의 단가는 따로 다루지 않는다",
+  "_source": "OpenAI 모델 문서, 2026-12-14에 확인. luna: https://developers.openai.com/api/docs/models/gpt-5.6-luna , terra: https://developers.openai.com/api/docs/models/gpt-5.6-terra , sol: terra 문서의 비교 표. 다른 모델은 https://developers.openai.com/api/docs/models/all 에서 모델을 골라 본다",
+  "_cache_write": "캐시 쓰기는 문서에 숫자가 아니라 '캐시되지 않은 입력 단가의 1.25배'로 적혀 있다. luna 0.25, terra 2.5는 그것으로 셈한 값이다. sol 6.25는 비교 표의 값이다",
+  "_long_context": "프롬프트 입력이 272K 토큰을 넘으면 그 요청 전체에 입력 2배, 출력 1.5배다. 지금 작업은 닿지 않아 계산에 넣지 않는다",
   "models": {
-    "gpt-5.6-luna": {"input": 0.20, "cached_input": 0.02, "cache_write": 0.25, "output": 1.20, "free_share": true},
-    "gpt-5.6-terra": {"input": 2.00, "cached_input": 0.20, "cache_write": 2.50, "output": 12.00, "free_share": true},
-    "gpt-5.6-sol": {"input": 5.00, "cached_input": 0.50, "cache_write": 6.25, "output": 30.00, "free_share": false}
+    "gpt-5.6-luna": {"input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 1.2, "free_share": true},
+    "gpt-5.6-terra": {"input": 2.0, "cached_input": 0.2, "cache_write": 2.5, "output": 12.0, "free_share": true},
+    "gpt-5.6-sol": {"input": 5.0, "cached_input": 0.5, "cache_write": 6.25, "output": 30.0, "free_share": false}
   }
 }
