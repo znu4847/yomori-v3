@@ -270,7 +270,7 @@ function WorkflowBody({ runId }: { runId: number }) {
       <span>작업을 누르면 그 작업의 에이전트 흐름을 볼 수 있어요.</span><span>탭을 닫아도 작업은 계속됩니다.</span>
     </p>}
     {dialogCall && traceData && <CallDialog workflow={run} task={selected} events={traceData.events}
-      view={callView(dialogCall, traceData.events, traceData.task.status)}
+      view={callView(dialogCall, traceData.events, traceData.task)}
       final={traceData.events.find((event) => event.type === "final") ?? null} onClose={closeCall} />}
   </div>;
 }

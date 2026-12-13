@@ -200,6 +200,20 @@ describe("흐름 확대", () => {
     expect($(".wf-state-missing .wf-out")?.textContent).toBe("개별 응답 기록 없음");
   });
 
+  it("서버에 닿지 않은 호출의 결과는 서버의 말을 함께 적는다(표와 상세 창)", async () => {
+    const live = new FakeServer("running");
+    live.push(SNOW_TASK, {
+      type: "result", at: null, tokens: null, call_id: "c4", tool: "add_example",
+      text: '{"error": "validation error"}', message: "서버에 이 호출의 기록이 없다",
+    });
+    await mount(live);
+    await click(button("흐름 확대"));
+    expect($(".wf-trow-call:last-of-type .wf-out-note")?.textContent).toBe("서버에 이 호출의 기록이 없다");
+    expect($$(".wf-out-note")).toHaveLength(1);
+    await click($(".wf-trow-call:last-of-type .wf-trow-button"));
+    expect($(".wf-box-note")?.textContent).toBe("서버에 이 호출의 기록이 없다");
+  });
+
   it("펼침 단추는 확대로 치지 않고, 흐름 칸을 누르면 확대한다. 돌아오면 작업과 읽던 자리가 그대로", async () => {
     await mount();
     await click($('[data-task="35"]'));
@@ -418,6 +432,17 @@ describe("완료 로그", () => {
     await tick(10000);
     await settle();
     expect(afters().length).toBe(before);
+  });
+
+  it("끝난 작업의 기록이 한 번에 다 오지 않으면 next로 이어 받아 모두 보인다", async () => {
+    const done = new FakeServer("done");
+    const many = Array.from({ length: 640 }, (_, index) => ({ type: "speech" as const, at: null, tokens: null, text: `말 ${index}` }));
+    done.events.set(SNOW_TASK, []);
+    done.push(SNOW_TASK, ...many);
+    await mount(done);
+    await click($(`[data-task="${SNOW_TASK}"]`));
+    expect(afters()).toEqual([0, 500]);
+    expect($$(".wf-flow .wf-ev")).toHaveLength(640);
   });
 });
 

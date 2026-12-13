@@ -4,15 +4,26 @@ import type { EventPage, TaskEvent, TaskTrace } from "../../../api/admin";
 import { statusText } from "../importList";
 import { FakeServer, SNOW_FINAL, SNOW_TASK, snowEvents } from "./fake";
 import {
-  argumentsJson, autoTask, callView, count, duration, followUp, shortValue, tableRows, tokenText, workflowBadge,
+  argumentEntries, argumentsJson, autoTask, callView, count, duration, followUp, shortValue, tableRows, tokenText, workflowBadge,
 } from "./trace";
 
-function page(events: TaskEvent[], next: number | null, status: EventPage["task"]["status"] = "running"): EventPage {
-  return { task: { id: SNOW_TASK, status, waiting: false }, events, next };
+type Status = EventPage["task"]["status"];
+
+function page(events: TaskEvent[], next: number, status: Status = "running"): EventPage {
+  return { task: { id: SNOW_TASK, status, waiting: false, attempt: 1 }, events, next };
 }
 
-function trace(events: TaskEvent[], status: EventPage["task"]["status"] = "running"): TaskTrace {
-  return { task: { id: SNOW_TASK, status, waiting: false }, events, after: events.length };
+// 작업의 머리. 도는 중이면 작업꾼이 알리고 있다(waiting)
+function head(status: Status, waiting = status === "running", attempt: number | null = 1): TaskTrace["task"] {
+  return { id: SNOW_TASK, status, waiting, attempt };
+}
+
+function trace(events: TaskEvent[], status: Status = "running"): TaskTrace {
+  return { task: head(status), events, after: events.length };
+}
+
+function ev(seq: number, type: TaskEvent["type"], extra: Partial<TaskEvent> = {}): TaskEvent {
+  return { seq, type, at: null, tokens: null, attempt: 1, ...extra };
 }
 
 describe("기록 이어 받기", () => {
@@ -25,8 +36,8 @@ describe("기록 이어 받기", () => {
     held = mergeTrace(held, page([all[8], all[6], all[7]], 9));
     expect(held.events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(held.after).toBe(9);
-    // 새 것이 없어 next가 비어도 가진 자리에서 다시 묻는다
-    held = mergeTrace(held, page([], null));
+    // 새 것이 없으면 서버는 보낸 after를 next로 돌려준다
+    held = mergeTrace(held, page([], 9));
     expect(held.after).toBe(9);
   });
 });
@@ -36,25 +47,65 @@ describe("응답 상태", () => {
   const call = (seq: number) => events.find((event) => event.seq === seq)!;
 
   it("결과 수신, 서버 거절, 응답 대기, 기록 없음", () => {
-    expect(callView(call(2), events, "running").state).toBe("received");
-    expect(callView(call(7), events, "running").state).toBe("refused");
-    expect(callView(call(9), events, "running").state).toBe("waiting");
-    expect(callView(call(9), events, "done").state).toBe("missing");
+    expect(callView(call(2), events, head("running")).state).toBe("received");
+    expect(callView(call(7), events, head("running")).state).toBe("refused");
+    expect(callView(call(9), events, head("running")).state).toBe("waiting");
+    expect(callView(call(9), events, head("done")).state).toBe("missing");
     // 실패로 끝난 작업도 결과가 없으면 기록 없음이다
-    expect(callView(call(9), events, "failed").state).toBe("missing");
+    expect(callView(call(9), events, head("failed")).state).toBe("missing");
+  });
+
+  it("도는 중이어도 작업꾼이 알리지 않거나 지난 시도의 호출이면 기록 없음이다", () => {
+    expect(callView(call(9), events, head("running", false)).state).toBe("missing");
+    expect(callView(call(9), events, head("running", true, 2)).state).toBe("missing");
+    expect(callView(call(9), events, head("running", true, null)).state).toBe("missing");
   });
 
   it("같은 도구를 여러 번 불러도 call_id로 결과를 잇는다", () => {
     const repeated: TaskEvent[] = [
-      { seq: 1, type: "call", at: null, tokens: null, call_id: "a", tool: "add_example", arguments: { word: "積雪", text: "一" } },
-      { seq: 2, type: "call", at: null, tokens: null, call_id: "b", tool: "add_example", arguments: { word: "積雪", text: "二" } },
-      { seq: 3, type: "result", at: null, tokens: null, call_id: "b", text: "두 번째" },
-      { seq: 4, type: "refused", at: null, tokens: null, call_id: "a", message: "첫 번째 거절" },
+      ev(1, "call", { call_id: "a", tool: "add_example", arguments: { word: "積雪", text: "一" } }),
+      ev(2, "call", { call_id: "b", tool: "add_example", arguments: { word: "積雪", text: "二" } }),
+      ev(3, "result", { call_id: "b", text: "두 번째" }),
+      ev(4, "refused", { call_id: "a", message: "첫 번째 거절" }),
     ];
-    expect(callView(repeated[0], repeated, "running")).toMatchObject({ state: "refused", reply: { seq: 4 } });
-    expect(callView(repeated[1], repeated, "running")).toMatchObject({ state: "received", reply: { seq: 3 } });
+    expect(callView(repeated[0], repeated, head("running"))).toMatchObject({ state: "refused", reply: { seq: 4 } });
+    expect(callView(repeated[1], repeated, head("running"))).toMatchObject({ state: "received", reply: { seq: 3 } });
     const { rows } = tableRows(trace(repeated));
     expect(rows.map((row) => row.kind)).toEqual(["call", "call"]);
+  });
+
+  it("다시 시도한 작업이 같은 call_id를 써도 시도마다 따로 잇는다", () => {
+    const retried: TaskEvent[] = [
+      ev(1, "call", { call_id: "c1", tool: "read_card", arguments: {} }),
+      ev(2, "error", { message: "시간이 다 되었다" }),
+      ev(3, "call", { call_id: "c1", tool: "read_card", arguments: {}, attempt: 2 }),
+      ev(4, "result", { call_id: "c1", text: "雪", attempt: 2 }),
+    ];
+    const task = head("running", true, 2);
+    expect(callView(retried[0], retried, task)).toMatchObject({ state: "missing", reply: null });
+    expect(callView(retried[2], retried, task)).toMatchObject({ state: "received", reply: { seq: 4 } });
+    const { rows } = tableRows({ task, events: retried, after: 4 });
+    expect(rows.map((row) => (row.kind === "call" ? `call:${row.view.state}` : row.event.type)))
+      .toEqual(["call:missing", "error", "call:received"]);
+  });
+
+  it("한 시도 안에서 call_id를 다시 쓰면 답은 그 앞의 가장 늦은 호출의 것이다", () => {
+    const reused: TaskEvent[] = [
+      ev(1, "call", { call_id: "x", tool: "read_card", arguments: {} }),
+      ev(2, "result", { call_id: "x", text: "처음" }),
+      ev(3, "call", { call_id: "x", tool: "read_card", arguments: {} }),
+      ev(4, "result", { call_id: "x", text: "두 번째" }),
+    ];
+    expect(callView(reused[0], reused, head("running"))).toMatchObject({ reply: { seq: 2 } });
+    expect(callView(reused[2], reused, head("running"))).toMatchObject({ reply: { seq: 4 } });
+  });
+
+  it("JSON이 아닌 인자는 받은 글 그대로 보이고 칸으로 나누지 않는다", () => {
+    expect(argumentsJson("word=積雪")).toBe("word=積雪");
+    expect(argumentEntries("word=積雪")).toEqual([]);
+    expect(argumentEntries({ word: "積雪" })).toEqual([["word", "積雪"]]);
+    const plain = [ev(1, "call", { tool: "read_card", arguments: "?" }), ev(2, "call", { tool: "add_example", arguments: "!" })];
+    expect(followUp(plain[0], plain)).toBe("이후 add_example 호출이 이어졌습니다.");
   });
 
   it("거절 뒤의 다음 호출까지 이어 보이고, 거절은 작업을 실패로 만들지 않는다", () => {
@@ -67,7 +118,7 @@ describe("응답 상태", () => {
   });
 
   it("끝난 작업은 마지막 답을 따로 두고, 잇지 못한 결과는 한 줄로 남긴다", () => {
-    const orphan: TaskEvent = { seq: 11, type: "result", at: null, tokens: null, call_id: "zz", text: "주인 없는 결과" };
+    const orphan = ev(11, "result", { call_id: "zz", text: "주인 없는 결과" });
     const { rows, final } = tableRows(trace([...events, SNOW_FINAL, orphan], "done"));
     expect(final?.seq).toBe(10);
     expect(rows[rows.length - 1]).toMatchObject({ kind: "span", number: 7, event: { seq: 11 } });

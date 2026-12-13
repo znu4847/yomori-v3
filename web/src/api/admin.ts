@@ -133,17 +133,24 @@ export type TaskEvent = {
   type: EventType;
   at: string | null;
   tokens: number | null;
+  // 몇 번째 시도의 기록인가. 작업꾼이 작업을 다시 받아 가면 는다.
+  attempt: number;
   text?: string | null;
   call_id?: string | null;
   tool?: string | null;
-  arguments?: Record<string, unknown> | null;
+  // 보통 객체다. Hermes가 넘긴 인자가 JSON이 아니면 그 글이다.
+  arguments?: Record<string, unknown> | string | null;
   message?: string | null;
 };
+// waiting: 작업이 도는 중이고 작업꾼이 최근(20초 안)에 알렸다. attempt: 마지막 시도의 번호(없으면 null)
 export type EventPage = {
-  task: { id: number; status: TaskStatus; waiting: boolean };
+  task: { id: number; status: TaskStatus; waiting: boolean; attempt: number | null };
   events: TaskEvent[];
-  next: number | null;
+  // 이 응답의 마지막 기록의 seq. 기록이 없으면 보낸 after
+  next: number;
 };
+// 서버가 한 번에 주는 기록의 수. 이만큼 왔으면 뒤에 더 있을 수 있다.
+export const EVENT_PAGE = 500;
 // 화면이 쥐고 있는 한 작업의 기록. after는 다음에 물을 자리다.
 export type TaskTrace = { task: EventPage["task"]; events: TaskEvent[]; after: number };
 
@@ -165,7 +172,7 @@ export function mergeTrace(prior: TaskTrace | undefined, page: EventPage): TaskT
   }
   if (!sorted) events.sort((a, b) => a.seq - b.seq);
   const last = events.length ? events[events.length - 1].seq : 0;
-  const after = Math.max(prior?.after ?? 0, page.next ?? last, last);
+  const after = Math.max(prior?.after ?? 0, page.next, last);
   return { task: page.task, events, after };
 }
 
@@ -184,15 +191,19 @@ export function taskTraceKey(taskId: number) {
 }
 
 // 한 작업의 기록. 처음(새로고침 포함)에는 after=0으로 모두 받고, 그 뒤로는 가진 것 다음만 받는다.
+// 한 번에 EVENT_PAGE건까지 오므로, 꽉 찬 응답이면 이어서 다음 자리를 바로 묻는다(끝난 작업의 긴 기록).
 // 받다가 끊기면 쥔 기록과 자리를 그대로 두고 다음 간격에 같은 자리부터 다시 묻는다.
 export function useTaskTrace(taskId: number | null) {
   const client = useQueryClient();
   return useQuery({
     queryKey: taskTraceKey(taskId ?? -1),
     queryFn: async ({ signal, queryKey }) => {
-      const prior = client.getQueryData<TaskTrace>(queryKey);
-      const page = await fetchApi<EventPage>(`/tasks/${taskId}/events?after=${prior?.after ?? 0}`, { signal });
-      return mergeTrace(client.getQueryData<TaskTrace>(queryKey), page);
+      let trace = client.getQueryData<TaskTrace>(queryKey);
+      for (;;) {
+        const page = await fetchApi<EventPage>(`/tasks/${taskId}/events?after=${trace?.after ?? 0}`, { signal });
+        trace = mergeTrace(trace, page);
+        if (page.events.length < EVENT_PAGE) return trace;
+      }
     },
     enabled: taskId !== null,
     // 끝난 작업의 기록은 더 붙지 않는다. 대기 중인 작업은 시작할 때까지 묻는다.

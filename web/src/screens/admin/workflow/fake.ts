@@ -1,6 +1,7 @@
-// 서버의 워크플로 API가 생기기 전에 쓰는 가짜 응답. 시험과 하네스(workflow-harness.html)만 쓴다.
+// 서버의 워크플로 API를 흉내 낸 가짜 응답. 시험과 하네스(workflow-harness.html)만 쓴다.
 // 값은 시안의 예(#15 0364~0370.md, 雪 카드의 read_card, propose_fix 除雪→제설, check_examples 積雪 거절,
 // add_example 積雪)다. 앱은 이것을 싣지 않는다.
+import { EVENT_PAGE } from "../../../api/admin";
 import type {
   EventPage, TaskEvent, TaskList, TaskStatus, Workflow, WorkflowStep, WorkflowTask,
 } from "../../../api/admin";
@@ -10,7 +11,7 @@ export const SNOW_TASK = 35;
 const CARDS = ["冷", "蔵", "庫", "雪", "氷", "凍", "霜"];
 
 function event(seq: number, type: TaskEvent["type"], extra: Partial<TaskEvent> = {}): TaskEvent {
-  return { seq, type, at: null, tokens: null, ...extra };
+  return { seq, type, at: null, tokens: null, attempt: 1, ...extra };
 }
 
 // 雪 카드의 기록. 시안 10~13의 순서다. 마지막 add_example은 답을 기다린다.
@@ -60,6 +61,8 @@ export class FakeServer {
   tasks: WorkflowTask[];
   events = new Map<number, TaskEvent[]>();
   waiting = new Map<number, boolean>();
+  // 작업의 마지막 시도 번호. 없으면 대기 중인 작업은 null, 그 밖은 1
+  attempts = new Map<number, number>();
   requests: string[] = [];
   // 기록 요청 n개를 연결 실패로 돌려준다(끊김 시험)
   eventFailures = 0;
@@ -96,11 +99,11 @@ export class FakeServer {
     if (status !== "running") this.waiting.set(id, false);
   }
 
-  push(taskId: number, ...added: Omit<TaskEvent, "seq">[]) {
+  push(taskId: number, ...added: (Omit<TaskEvent, "seq" | "attempt"> & { attempt?: number })[]) {
     const list = this.events.get(taskId) ?? [];
     for (const item of added) {
       const seq = (list[list.length - 1]?.seq ?? 0) + 1;
-      list.push({ ...item, seq } as TaskEvent);
+      list.push({ attempt: this.attempts.get(taskId) ?? 1, ...item, seq } as TaskEvent);
     }
     this.events.set(taskId, list);
   }
@@ -117,10 +120,11 @@ export class FakeServer {
       const task = this.task(id);
       if (!task) return null;
       const after = Number(url.searchParams.get("after") ?? "0");
-      const events = (this.events.get(id) ?? []).filter((item) => item.seq > after);
+      const events = (this.events.get(id) ?? []).filter((item) => item.seq > after).slice(0, EVENT_PAGE);
       const last = events[events.length - 1]?.seq ?? after;
+      const attempt = this.attempts.get(id) ?? (task.status === "queued" ? null : 1);
       return {
-        task: { id, status: task.status, waiting: this.waiting.get(id) ?? false },
+        task: { id, status: task.status, waiting: this.waiting.get(id) ?? false, attempt },
         events: structuredClone(events),
         next: last,
       } satisfies EventPage;

@@ -951,6 +951,17 @@
   white-space: pre-line;
 }
 
+.wf-out-note,
+.wf-box-note {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--admin-status-error-fg);
+  font-size: 13px;
+  font-weight: var(--admin-weight-medium);
+}
+
+.wf-box-note { margin: 8px 0 0; }
+
 .wf-out-refused { color: var(--admin-status-error-fg); font-weight: var(--admin-weight-medium); }
 .wf-out-waiting { color: var(--admin-status-running-fg); }
 .wf-out-missing { color: var(--admin-text); }
@@ -1282,7 +1293,11 @@
 }
 
 .wf-more {
+  align-self: stretch;
+  width: 100%;
   height: 48px;
+  padding: 0 16px;
+  text-align: center;
   border: 0;
   border-bottom: 1px solid var(--admin-border);
   background: none;

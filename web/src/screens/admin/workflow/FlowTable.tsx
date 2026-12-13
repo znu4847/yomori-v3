@@ -4,7 +4,7 @@ import { isTaskFinished } from "../../../api/admin";
 import { FlowEmpty, traceBadge } from "./Flow";
 import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
 import type { ScrollMemory } from "./parts";
-import { CALL_STATE, callCount, eventText, shortValue, tableRows } from "./trace";
+import { argumentEntries, CALL_STATE, callCount, eventText, resultNote, shortValue, tableRows } from "./trace";
 import type { CallView, TableRow } from "./trace";
 
 const SPAN_LABEL: Record<string, string> = {
@@ -16,7 +16,13 @@ function number(value: number) {
 }
 
 function Output({ view }: { view: CallView }) {
-  if (view.state === "received") return <span className="wf-out">{eventText(view.reply!)}</span>;
+  if (view.state === "received") {
+    const note = resultNote(view.reply);
+    return <>
+      {note && <span className="wf-out-note">{note}</span>}
+      <span className="wf-out">{eventText(view.reply!)}</span>
+    </>;
+  }
   if (view.state === "refused") return <span className="wf-out wf-out-refused">{eventText(view.reply!)}</span>;
   if (view.state === "waiting") return <span className="wf-out wf-out-waiting">도구 응답을 기다리는 중</span>;
   return <span className="wf-out wf-out-missing">개별 응답 기록 없음</span>;
@@ -35,7 +41,7 @@ function Row({ row, onOpenCall }: { row: TableRow; onOpenCall: (seq: number) => 
     </li>;
   }
   const { call, state } = row.view;
-  const args = Object.entries(call.arguments ?? {});
+  const args = argumentEntries(call.arguments);
   return <li className={`wf-trow wf-trow-call wf-state-${state}`} data-seq={call.seq}>
     <button type="button" className="wf-trow-button" data-call-seq={call.seq}
       aria-label={`${call.tool ?? "도구"} 호출 상세, ${CALL_STATE[state].text}`} onClick={() => onOpenCall(call.seq)}>
