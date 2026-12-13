@@ -25,6 +25,9 @@ class Settings:
     # 공개 데모(명세 "v3 개요"의 "공개 데모"): 켜면 /api 아래의 GET·HEAD 아닌 요청을 403 `read_only`로 막고,
     # 노트 넣기의 줄도 돌리지 않는다. 기본은 꺼짐이다
     read_only: bool = False
+    # 관문 아래의 사용자 인스턴스(`docs/login.md`): 비어 있지 않으면 작업꾼에게 이 목록의 모델로만 작업을 내준다.
+    # 넣기에 정한 모델이나 종류의 기본 모델이 목록 밖이면 목록의 기본(`gpt-5.6-luna`가 있으면 그것)으로 바꾸고, 공급자는 기본값으로 둔다
+    allowed_models: tuple[str, ...] = ()
 
     @property
     def database_path(self) -> Path:
@@ -83,4 +86,7 @@ def get_settings() -> Settings:
         format_threshold=threshold_value(os.environ.get("YOMORI_FORMAT_THRESHOLD", "")),
         note_max_bytes=positive(os.environ.get("YOMORI_NOTE_MAX_BYTES", ""), "YOMORI_NOTE_MAX_BYTES", 256 * 1024),
         read_only=read_only_env(),
+        allowed_models=tuple(
+            name.strip() for name in os.environ.get("YOMORI_ALLOWED_MODELS", "").split(",") if name.strip()
+        ),
     )

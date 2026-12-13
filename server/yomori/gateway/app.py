@@ -1,0 +1,329 @@
+"""관문: 로그인, 세션 쿠키, 사용자→인스턴스 프록시, 쓰기 한도. 설계는 `docs/login.md`.
+
+요청 하나의 길: 세션 쿠키 → 사용자 → 넘기는 요청인가(`policy`) → 한도 → 그 사용자의 인스턴스(없으면 띄운다)
+→ 127.0.0.1의 그 포트로 넘긴다. 어느 인스턴스로 갈지는 쿠키로만 정한다. 경로나 본문으로 다른 사용자를 고를 길이 없다.
+"""
+import html
+import json
+import logging
+import re
+import threading
+import time
+from collections import deque
+from contextlib import asynccontextmanager
+from datetime import date
+from urllib.parse import quote
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
+
+from yomori.gateway import policy
+from yomori.gateway.config import GatewaySettings
+from yomori.gateway.google import Flow, LoginFailed, read_client
+from yomori.gateway.instances import Busy, Instances
+from yomori.gateway.store import Full, Store
+
+log = logging.getLogger("yomori.gateway")
+
+COOKIE = "yomori_gw"
+STATE_COOKIE = "yomori_gw_state"
+DEV_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+
+# 넘기지 않는 머리글. 관문의 쿠키와 인증 머리글은 인스턴스에 가지 않는다
+DROP_REQUEST = frozenset({
+    "host", "cookie", "authorization", "proxy-authorization", "connection", "keep-alive", "transfer-encoding", "te",
+    "upgrade", "content-length", "accept-encoding", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+    "x-real-ip", "forwarded",
+})
+DROP_RESPONSE = frozenset({
+    "connection", "keep-alive", "transfer-encoding", "content-length", "content-encoding", "set-cookie", "server",
+    "date",
+})
+
+
+def error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"code": code, "message": message})
+
+
+class Limits:
+    """사용자마다 1분의 쓰기 수와 하루의 노트 수. 관문의 메모리에만 둔다(다시 띄우면 처음부터 센다)."""
+
+    def __init__(self, settings: GatewaySettings) -> None:
+        self.settings = settings
+        self.lock = threading.Lock()
+        self.writes: dict[int, deque[float]] = {}
+        self.notes: dict[int, tuple[date, int]] = {}
+
+    def write(self, user_id: int, now: float) -> bool:
+        with self.lock:
+            window = self.writes.setdefault(user_id, deque())
+            while window and now - window[0] > 60:
+                window.popleft()
+            if len(window) >= self.settings.writes_per_minute:
+                return False
+            window.append(now)
+            return True
+
+    def note(self, user_id: int, today: date) -> bool:
+        with self.lock:
+            day, count = self.notes.get(user_id, (today, 0))
+            if day != today:
+                count = 0
+            if count >= self.settings.notes_per_day:
+                return False
+            self.notes[user_id] = (today, count + 1)
+            return True
+
+
+# 명세 "v3 워크플로"의 "토큰": 무료 몫의 조건은 API 입력과 출력을 OpenAI와 공유하는 것이다. 로그인할 때 알린다
+DATA_SHARING_NOTICE = (
+    "이 실습의 에이전트는 OpenAI의 데이터 공유 프로그램으로 받는 무료 몫으로 돈다. "
+    "넣은 노트와 에이전트가 모델과 주고받는 내용(API 입력과 출력)은 OpenAI에 공유되고 모델 학습에 쓰일 수 있다. "
+    "남에게 보이면 안 되는 내용은 넣지 않는다. 로그인하면 이에 동의한 것으로 본다."
+)
+
+
+def login_page(settings: GatewaySettings, google: bool, message: str = "") -> str:
+    parts = ["<!doctype html><html lang='ko'><head><meta charset='utf-8'>",
+             "<meta name='viewport' content='width=device-width,initial-scale=1'><title>yomori 로그인</title>",
+             "<style>body{font-family:sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem}"
+             "button,input{font-size:1rem;padding:.5rem}form{margin:1rem 0}</style></head><body>",
+             "<h1>yomori</h1><p>로그인하면 빈 단어장에서 시작한다. 넣은 노트와 기록은 다시 들어와도 이어진다.</p>",
+             f"<p id='data-sharing'><strong>알림</strong> {html.escape(DATA_SHARING_NOTICE)}</p>"]
+    if message:
+        parts.append(f"<p role='alert'>{html.escape(message)}</p>")
+    if google:
+        parts.append("<form method='get' action='/auth/google/start'><button>Google로 로그인</button></form>")
+    if settings.dev_login_enabled:
+        parts.append("<form method='post' action='/auth/dev'><label>개발용 로그인(이름) "
+                     "<input name='name' pattern='[a-z0-9][a-z0-9-]{0,31}' required></label> <button>들어가기</button></form>")
+    if not google and not settings.dev_login_enabled:
+        parts.append("<p>지금은 로그인을 받지 않는다.</p>")
+    parts.append("</body></html>")
+    return "".join(parts)
+
+
+def create_gateway(
+    settings: GatewaySettings, *, google_exchange=None, pump_seconds: float = 5.0,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    store = Store(settings.database)
+    instances = Instances(settings, store)
+    client_info = read_client(settings.google_env_file, settings.public_url)
+    flow = Flow(client_info, google_exchange) if client_info else None
+    limits = Limits(settings)
+    store.keep_admins(settings.admin_subs)
+    origins = ({settings.public_url} if settings.public else
+               {f"http://127.0.0.1:{settings.port}", f"http://localhost:{settings.port}"})
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        stop = threading.Event()
+        await run_in_threadpool(instances.recover)
+
+        def pump() -> None:
+            while not stop.wait(pump_seconds):
+                try:
+                    instances.pump()
+                except Exception:
+                    log.exception("작업꾼과 정리를 돌리다 오류가 났다")
+
+        thread = threading.Thread(target=pump, name="gateway-pump", daemon=True)
+        thread.start()
+        app.state.http = httpx.AsyncClient(transport=transport, timeout=120, follow_redirects=False)
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join(10)
+            await app.state.http.aclose()
+            await run_in_threadpool(instances.shutdown)
+            store.close()
+
+    app = FastAPI(title="yomori gateway", lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
+    app.state.store, app.state.instances, app.state.limits = store, instances, limits
+
+    def session_user(request: Request):
+        user = store.session_user(request.cookies.get(COOKIE))
+        # 개발용 로그인으로 만든 세션은 공개 모드에서 받지 않는다
+        if user is not None and user.provider == "dev" and not settings.dev_login_enabled:
+            return None
+        return user
+
+    def set_session(response: Response, user) -> None:
+        token = store.open_session(user, settings.session_days)
+        response.set_cookie(COOKIE, token, max_age=settings.session_days * 86400, httponly=True,
+                            secure=settings.public, samesite="lax", path="/")
+
+    def origin_ok(request: Request) -> bool:
+        origin = request.headers.get("origin")
+        if origin is None:
+            # 브라우저는 POST에 Origin을 싣는다. 공개 모드에서는 없으면 막는다(개발에서는 curl과 시험을 위해 받는다)
+            return not settings.public
+        return origin in origins
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login(request: Request):
+        if session_user(request) is not None:
+            return RedirectResponse("/", status_code=303)
+        return HTMLResponse(login_page(settings, flow is not None))
+
+    @app.post("/auth/dev")
+    async def dev_login(request: Request):
+        if not settings.dev_login_enabled:
+            return error(404, "not_found", "그런 주소가 없다")
+        if not origin_ok(request):
+            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+        form = await request.form()
+        name = form.get("name")
+        if not isinstance(name, str) or not DEV_NAME.fullmatch(name):
+            return HTMLResponse(login_page(settings, flow is not None, "이름은 영소문자, 숫자, -로 32자까지"), 400)
+        try:
+            user = store.user("dev", name, settings.max_users, admin=f"dev:{name}" in settings.admin_subs)
+        except Full:
+            return HTMLResponse(login_page(settings, flow is not None, "실습 인원이 다 찼다"), 403)
+        response = RedirectResponse("/", status_code=303)
+        set_session(response, user)
+        return response
+
+    @app.get("/auth/google/start")
+    def google_start():
+        if flow is None:
+            return error(404, "not_found", "Google 로그인이 꺼져 있다")
+        url, state = flow.start()
+        response = RedirectResponse(url, status_code=303)
+        response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, secure=settings.public,
+                            samesite="lax", path="/auth/google")
+        return response
+
+    @app.get("/auth/google/callback")
+    async def google_callback(request: Request, state: str | None = None, code: str | None = None):
+        if flow is None:
+            return error(404, "not_found", "Google 로그인이 꺼져 있다")
+        try:
+            subject, email = await run_in_threadpool(flow.finish, state, request.cookies.get(STATE_COOKIE), code)
+            admin = f"google:{subject}" in settings.admin_subs or (email is not None and email in settings.admin_emails)
+            user = store.user("google", subject, settings.max_users, admin=admin)
+        except LoginFailed as exc:
+            return HTMLResponse(login_page(settings, True, f"로그인하지 못했다: {exc}"), 400)
+        except Full:
+            return HTMLResponse(login_page(settings, True, "실습 인원이 다 찼다"), 403)
+        response = RedirectResponse("/", status_code=303)
+        response.delete_cookie(STATE_COOKIE, path="/auth/google")
+        set_session(response, user)
+        return response
+
+    @app.post("/auth/logout")
+    def logout(request: Request):
+        if not origin_ok(request):
+            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+        store.close_session(request.cookies.get(COOKIE))
+        response = RedirectResponse("/login", status_code=303)
+        response.delete_cookie(COOKIE, path="/")
+        return response
+
+    @app.get("/auth/me")
+    async def me(request: Request):
+        user = session_user(request)
+        if user is None:
+            return error(401, "login_required", "로그인한다")
+        used = await run_in_threadpool(instances.tokens_used, user.id)
+        daily = await run_in_threadpool(instances.daily, instances.admin_ids())
+        answer = {"user": user.id, "provider": user.provider, "admin": user.admin, "tokens_used": used,
+                  "token_budget": settings.user_token_budget,
+                  # 하루 몫에 닿았으면 작업은 9시(UTC 0시)까지 기다렸다가 이어서 돈다
+                  "waiting_for_reset": daily["reason"] is not None and not user.admin, "resets_at": "09:00",
+                  "data_sharing": DATA_SHARING_NOTICE}
+        if user.admin:
+            # 관리자가 설정 파일의 YOMORI_ADMIN_SUBS에 옮겨 적을 수 있게(관문을 다시 띄워도 관리자로 남는다)
+            answer["subject"] = f"{user.provider}:{user.subject}"
+        return answer
+
+    @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+    async def forward(request: Request, path: str):
+        full = "/" + path
+        method = request.method
+        api = policy.under(full, "/api")
+        user = session_user(request)
+        if user is None:
+            if not api and method in policy.READ_METHODS:
+                return RedirectResponse("/login", status_code=303)
+            return error(401, "login_required", "로그인한다")
+        if not policy.allowed(method, full, user.admin):
+            return error(403, "forbidden", "실습에서는 쓸 수 없는 주소다")
+        body = b""
+        if method not in policy.READ_METHODS:
+            if not origin_ok(request):
+                return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+            if not user.admin and not limits.write(user.id, time.monotonic()):
+                return error(429, "too_many_writes", "잠시 뒤에 다시 한다")
+            length = request.headers.get("content-length", "")
+            if length.isdigit() and int(length) > settings.max_body_bytes:
+                return error(413, "too_large", "보낸 것이 너무 크다")
+            # 길이를 알리지 않고(chunked) 보내도 상한을 넘으면 거기서 멈춘다
+            chunks, size = [], 0
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > settings.max_body_bytes:
+                    return error(413, "too_large", "보낸 것이 너무 크다")
+                chunks.append(chunk)
+            body = b"".join(chunks)
+            # 아래에서 폼을 다시 읽을 수 있게(starlette는 읽어 둔 본문을 다시 쓴다)
+            request._body = body
+            if policy.starts_import(method, full) and not user.admin:
+                refused = await check_start(request, full, body, user.id)
+                if refused is not None:
+                    return refused
+        try:
+            instance = await run_in_threadpool(instances.ensure, user.id, user.admin)
+        except Busy:
+            return error(503, "busy", "단어장 자리가 다 찼다. 잠시 뒤에 다시 한다")
+        try:
+            url = instance.url + quote(full, safe="/") + (f"?{request.url.query}" if request.url.query else "")
+            headers = {name: value for name, value in request.headers.items() if name.lower() not in DROP_REQUEST}
+            try:
+                answer = await app.state.http.request(method, url, content=body, headers=headers)
+            except httpx.HTTPError:
+                return error(502, "instance_unreachable", "단어장 서버에 닿지 못했다")
+        finally:
+            instances.release(instance)
+        kept = {name: value for name, value in answer.headers.items() if name.lower() not in DROP_RESPONSE}
+        # 인스턴스가 127.0.0.1의 절대 주소로 돌려보내면 관문의 경로로 바꾼다(안쪽 주소를 밖에 보이지 않는다)
+        for name in [name for name in kept if name.lower() == "location"]:
+            if kept[name].startswith(instance.url):
+                kept[name] = kept[name][len(instance.url):] or "/"
+            elif kept[name].startswith("http://127.0.0.1") or kept[name].startswith("http://localhost"):
+                del kept[name]
+        return Response(answer.content, status_code=answer.status_code, headers=kept)
+
+    async def check_start(request: Request, full: str, body: bytes, user_id: int) -> JSONResponse | None:
+        reason = await run_in_threadpool(instances.over_budget, user_id)
+        if reason == "user_budget":
+            return error(429, "budget", "이 계정의 실습 토큰을 다 썼다")
+        if reason == "total_cap":
+            return error(429, "budget", "실습 전체의 토큰 상한에 닿았다. 다음 회차를 기다린다")
+        if policy.is_note(request.method, full):
+            mode = (await request.form()).get("mode") or "v2"
+        else:
+            try:
+                parsed = json.loads(body or b"null")
+            except ValueError:
+                parsed = None
+            mode = parsed.get("mode") if isinstance(parsed, dict) else None
+        if mode is not None and mode not in settings.allowed_modes:
+            allowed = ", ".join(settings.allowed_modes)
+            return error(403, "mode_not_allowed", f"실습에서 고를 수 있는 방식은 {allowed}다")
+        if policy.is_note(request.method, full) and not limits.note(user_id, date.today()):
+            return error(429, "too_many_notes", f"노트는 하루 {settings.notes_per_day}개까지 넣는다")
+        return None
+
+    return app
+
+
+def app_from_env() -> FastAPI:
+    from yomori.gateway.config import from_env
+
+    return create_gateway(from_env())
+

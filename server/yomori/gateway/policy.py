@@ -1,0 +1,63 @@
+"""관문이 인스턴스로 넘기는 요청. 넘기는 것만 적는다(나머지는 403).
+
+- 작업꾼과 MCP 도구의 주소(`/api/agent/tasks/*`의 쓰기, `/api/tools/*`)는 관문을 지나지 않는다. 작업꾼과 MCP 서버는
+  호스트에서 인스턴스의 127.0.0.1 포트로 바로 부른다
+- 실험실(`/api/lab/*`)과 모델·공급자를 고르는 넣기(`POST /api/imports`, `/api/imports/upload`)는 넘기지 않는다.
+  실습의 넣기는 화면의 노트 넣기(`/api/imports/note`)뿐이고 모델은 작업꾼의 기본값이다
+- 판정(`/api/experiment/judgments`)과 노트 고침의 동기화(`/api/fixes/applied`)도 실습의 몫이 아니라 넘기지 않는다
+"""
+import re
+
+READ_METHODS = frozenset({"GET", "HEAD"})
+
+WRITES = [re.compile(pattern) for pattern in (
+    r"/api/imports/note",
+    r"/api/imports/note/[A-Za-z0-9_-]{1,100}/format",
+    r"/api/imports/\d{1,12}/cancel",
+    r"/api/kanji/[^/]{1,8}/confirm",
+    r"/api/words/\d{1,12}/confirm",
+    r"/api/fixes/\d{1,12}/apply",
+    r"/api/fixes/\d{1,12}/confirm",
+)]
+
+# 넣기를 새로 시작하는(토큰을 쓰게 하는) 주소. 예산과 하루 수를 본다
+STARTS = [re.compile(r"/api/imports/note"), re.compile(r"/api/imports/note/[A-Za-z0-9_-]{1,100}/format")]
+NOTE = re.compile(r"/api/imports/note")
+
+READ_DENIED = ("/api/lab", "/api/tools", "/api/agent/tasks/claim")
+
+# 관리자만: 모델과 공급자를 골라 넣기(유료 몫의 모델을 시험할 때), 판정
+ADMIN_WRITES = [re.compile(pattern) for pattern in (
+    r"/api/imports", r"/api/imports/upload", r"/api/experiment/judgments",
+)]
+
+
+def safe_path(path: str) -> bool:
+    """`..`, `.`, 빈 마디, 역슬래시가 없는 경로만. 관문이 본 경로와 인스턴스가 받는 경로가 같게."""
+    if not path.startswith("/") or "\\" in path or "\x00" in path:
+        return False
+    parts = path.split("/")[1:]
+    return all(part not in (".", "..") for part in parts) and "" not in parts[:-1]
+
+
+def under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def allowed(method: str, path: str, admin: bool = False) -> bool:
+    if not safe_path(path):
+        return False
+    api = under(path, "/api")
+    if method in READ_METHODS:
+        return not any(under(path, prefix) for prefix in READ_DENIED)
+    if not api or method != "POST":
+        return False
+    return any(pattern.fullmatch(path) for pattern in WRITES + (ADMIN_WRITES if admin else []))
+
+
+def starts_import(method: str, path: str) -> bool:
+    return method == "POST" and any(pattern.fullmatch(path) for pattern in STARTS)
+
+
+def is_note(method: str, path: str) -> bool:
+    return method == "POST" and NOTE.fullmatch(path) is not None
