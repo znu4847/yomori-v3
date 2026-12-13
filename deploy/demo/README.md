@@ -21,13 +21,13 @@ Tailscale Funnel로 관문(`python -m yomori.gateway`) 하나를 인터넷에 �
 YOMORI_GW_ROOT=<데이터>/public
 YOMORI_GW_SOCKET=<데이터>/public/run/gateway.sock
 YOMORI_GW_PUBLIC_URL=https://yomori-demo.<tailnet>.ts.net
-YOMORI_GW_EXAMPLE_DIR=<데이터>/demo                 # 단어장 예시
+YOMORI_GW_EXAMPLE_DIR=<데이터>/demo                 # 데모(읽기 전용)
 YOMORI_GW_DICTIONARY=<데이터>/demo/jmdict.sqlite3
 YOMORI_GW_WEB_DIR=<사본>/web/dist
 YOMORI_GW_GOOGLE_ENV=/nonexistent/google-oauth.env  # Google 로그인은 하지 않는다(v4)
 YOMORI_GW_CONFIG=/nonexistent/gateway.env
 YOMORI_GW_SHARED_DATABASES=<개인용 단어장>:<실험실 단어장들>  # 하루 몫을 함께 센다
-YOMORI_GW_START=1                                   # 처음부터 시작(0이면 "준비 중")
+YOMORI_GW_START=1                                   # 내 단어장(0이면 메뉴에 "준비 중")
 YOMORI_GW_MCP_REGISTER=1
 YOMORI_GW_SEED=<시드 단어장>/yomori.sqlite3
 YOMORI_GW_PRACTICE_NOTES=<연습 노트 폴더>
@@ -66,7 +66,7 @@ systemctl --user stop yomori-public-gateway
 
 ## 데이터
 
-"단어장 예시"는 저장소 밖의 데모 폴더(기본 `~/dev/yomori-v3-data/demo`)를 관문이 `YOMORI_READ_ONLY=1` 서버로 `127.0.0.1:8809`에 띄워 보인다(`YOMORI_GW_EXAMPLE_DIR`). 관문도 그 서버로는 GET·HEAD만 넘긴다. 예전 컨테이너는 같은 폴더를 `/data`에 `:ro`로 붙였다(`YOMORI_DEMO_DATA`).
+"데모"는 저장소 밖의 데모 폴더(기본 `~/dev/yomori-v3-data/demo`)를 관문이 `YOMORI_READ_ONLY=1` 서버로 `127.0.0.1:8809`에 띄워 보인다(`YOMORI_GW_EXAMPLE_DIR`). 관문도 그 서버로는 GET·HEAD만 넘긴다. 예전 컨테이너는 같은 폴더를 `/data`에 `:ro`로 붙였다(`YOMORI_DEMO_DATA`).
 
 ```
 <데모 폴더>/

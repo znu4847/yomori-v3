@@ -61,19 +61,18 @@ class GatewaySettings:
     # 이메일은 Google의 확인된 이메일과 견주기만 하고 저장하지 않는다. `admin_subs`는 `google:<sub>`, `dev:<이름>`
     admin_emails: frozenset[str] = field(default_factory=frozenset, repr=False)
     admin_subs: frozenset[str] = field(default_factory=frozenset, repr=False)
-    # 공개 실습(명세 "v3 개요"의 "범위 확장"): 첫 화면에서 "단어장 예시"와 "처음부터 시작"을 고른다.
+    # 공개 실습(명세 "v3 개요"의 "공개 실습"): 앱의 메뉴에서 "데모"와 "내 단어장"을 고른다.
     # 단어장 예시: 이 폴더(yomori.sqlite3, jmdict.sqlite3)를 읽기 전용 서버로 127.0.0.1:`example_port`에 띄워 보인다
     example_dir: Path | None = None
     example_port: int = 8809
-    # 처음부터 시작: 켜면 id 코드를 발급해 빈 단어장을 준다(Google 로그인 대신). 코드는 쿠키에 `id_days`일 둔다
+    # 내 단어장: 켜면 처음 고를 때 id 코드를 발급해 시드 단어장을 준다(로그인 대신). 코드는 쿠키에만 `id_days`일 둔다(화면에 보이지 않는다)
     start_enabled: bool = False
     id_days: int = 180
-    # 남용 막기: 한 IP가 한 시간에 만드는 id, 모두가 한 시간에 만드는 id, 한 IP가 한 시간에 넣어 보는 코드
+    # 남용 막기: 한 IP가 한 시간에 만드는 id, 모두가 한 시간에 만드는 id
     ids_per_ip_hour: int = 3
     # id 코드 사용자의 자리(로그인 사용자의 `max_users`와 따로 센다). 차면 새 id를 만들지 않는다
     max_code_users: int = 100
     ids_per_hour: int = 30
-    code_tries_per_ip_hour: int = 20
     # 고를 수 있는 연습 노트(저장소 밖의 폴더, 설정으로만 준다): 이 폴더의 .md 노트, 함께 보일 안내 문서,
     # 먼저 넣어 보라고 앞에 둘 노트(파일 이름에서 .md를 뺀 것), 넣을 형식
     practice_notes: Path | None = None
@@ -95,8 +94,9 @@ class GatewaySettings:
     note_max_bytes: int = 8 * 1024
     # 관문이 받는 요청 본문의 상한(바이트)
     max_body_bytes: int = 256 * 1024
-    # 실습에서 고를 수 있는 넣기 방식(2026-12-14 관리 세션): v2와 A. B는 지금 한자 카드 전용이라 뺀다(`docs/login.md`)
-    allowed_modes: tuple[str, ...] = ("v2", "A")
+    # 실습에서 고를 수 있는 넣기 방식(명세 "v3 개요" 공개 실습, 2026-12-14 znu): 단계별 · 도구 없음(v2), 단계별 · 사전 찾기(A),
+    # 에이전트(agent, 서버가 형식을 정한 뒤 B나 C로 바꿔 적는다). B와 C를 직접 보내는 것은 받지 않는다(`docs/login.md`)
+    allowed_modes: tuple[str, ...] = ("v2", "A", "agent")
     writes_per_minute: int = 30
     notes_per_day: int = 5
     # 새 사용자를 이만큼까지만 받는다(실습 인원)
@@ -207,7 +207,7 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         allowed_models=models,
         admin_emails=frozenset(word.lower() for word in words(env.get("YOMORI_ADMIN_EMAILS", ""))),
         admin_subs=frozenset(words(env.get("YOMORI_ADMIN_SUBS", ""))),
-        allowed_modes=tuple(m.strip() for m in env.get("YOMORI_GW_MODES", "v2,A").split(",") if m.strip()),
+        allowed_modes=tuple(m.strip() for m in env.get("YOMORI_GW_MODES", "v2,A,agent").split(",") if m.strip()),
         fence_seconds=number("YOMORI_GW_FENCE_SECONDS", 900),
         writes_per_minute=number("YOMORI_GW_WRITES_PER_MINUTE", 30),
         notes_per_day=number("YOMORI_GW_NOTES_PER_DAY", 5),

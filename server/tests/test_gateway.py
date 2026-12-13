@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from yomori.gateway import policy
-from yomori.gateway.app import COOKIE, STATE_COOKIE, Limits, create_gateway
+from yomori.gateway.app import COOKIE, STATE_COOKIE, Limits, create_gateway, space_script, with_gateway_parts
 from yomori.gateway.config import GatewaySettings, from_env
 from yomori.gateway.google import LoginFailed, check_claims
 from yomori.gateway.instances import Busy, Instance, Instances
@@ -148,9 +148,19 @@ def test_cookie_is_not_forwarded_and_writes_need_same_origin(gateway):
 
 
 def test_mode_b_is_refused_for_users_and_v2_is_the_default(gateway):
-    _settings, _app, client = gateway
+    settings, _app, client = gateway
     alice = login(client, "alice")
-    assert client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "B"}).status_code == 403
+    # 실습에서 고르는 방식은 셋(명세 "v3 개요" 공개 실습). 에이전트는 서버가 형식을 정한 뒤 B나 C로 바꿔 적는다
+    assert settings.allowed_modes == ("v2", "A", "agent")
+    assert from_env({}).allowed_modes == ("v2", "A", "agent")
+    assert from_env({"YOMORI_GW_MODES": "v2, A"}).allowed_modes == ("v2", "A")
+    # 관문은 agent를 통과시킨다(그 뒤는 인스턴스가 정한다). B와 C를 직접 보내는 것은 사용자에게 막는다
+    through = client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": "agent"})
+    assert through.status_code != 403 or through.json().get("code") != "mode_not_allowed"
+    for direct in ("B", "C"):
+        assert client.post("/api/imports/note", headers=alice, data={"text": CARD, "mode": direct}).status_code == 403
+        format_answer = client.post("/api/imports/note/1/format", headers=alice, json={"format": "vocab", "mode": direct})
+        assert format_answer.json()["code"] == "mode_not_allowed"
     asked = client.post("/api/imports/note", headers=alice, data={"text": CARD})  # 방식을 적지 않으면 v2
     draft = asked.json()["draft"]
     refused = client.post(f"/api/imports/note/{draft}/format", headers=alice, json={"format": "kanji_card", "mode": "B"})
@@ -631,6 +641,10 @@ def test_admin_from_settings_is_exempt_and_may_choose_models(tmp_path):
         # 관리자는 v2도, 하루 노트 수를 넘어서도 넣는다
         for _ in range(2):
             assert client.post("/api/imports/note", headers=boss, data={"text": CARD, "mode": "v2"}).status_code == 200
+        # 관리자는 실습이 받지 않는 방식(B, C)도 지금처럼 고른다
+        for direct in ("B", "C"):
+            answer = client.post("/api/imports/note", headers=boss, data={"text": CARD, "mode": direct})
+            assert answer.status_code != 403 or answer.json().get("code") != "mode_not_allowed"
         # 모델을 고르는 넣기는 관리자만 관문을 지난다(작업꾼과 도구의 주소는 관리자도 막는다)
         assert client.post("/api/imports", headers=alice, json={"mode": "B", "model": "x"}).status_code == 403
         assert client.post("/api/imports", headers=boss, json={"mode": "B", "model": "x"}).status_code != 403
@@ -857,19 +871,24 @@ def example_settings(tmp_path: Path, **changes) -> GatewaySettings:
                         public_url="https://example.ts.net", **changes)
 
 
-def test_landing_shows_two_choices_and_start_is_not_ready_yet(tmp_path):
+def test_first_visit_goes_straight_to_the_demo_and_start_is_not_ready_yet(tmp_path):
     settings = example_settings(tmp_path)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        page = client.get("/").text
-        assert "단어장 예시" in page and "처음부터 시작" in page and "준비 중" in page
-        assert "/start" not in page
-        assert client.post("/start").status_code in (401, 404, 405)
-        # 고르기 전에는 API에 닿지 않는다
-        assert client.get("/api/status").status_code == 401
-        assert client.get("/assets/x.js", follow_redirects=False).headers["location"] == "/"
+        # 따로 된 첫 화면은 없다. 처음 온 사람은 데모(읽기 전용)로 바로 들어간다
+        page = client.get("/")
+        assert page.status_code == 200 and "window.yomoriSpace=\"demo\"" in page.text
+        assert client.get("/api/status").json()["read_only"] is True
+        for old in ("/choose", "/welcome", "/continue"):
+            moved = client.get(old, follow_redirects=False)
+            assert moved.status_code == 303 and moved.headers["location"] == "/"
+        # 앱의 메뉴가 쓰는 것: 지금 쪽과 내 단어장이 있는지
+        assert client.get("/gw/space").json() == {"space": "demo", "has_mine": False, "start": False}
+        assert client.post("/start", headers=PUBLIC).status_code == 404
+        # 내 단어장이 없으면 그쪽으로 바꿀 수 없다
+        assert client.post("/gw/space", headers=PUBLIC, json={"space": "mine"}).status_code == 409
 
 
-def test_example_is_read_only_and_marked_with_a_home_link(tmp_path):
+def test_demo_is_read_only_and_marked_for_the_app(tmp_path):
     settings = example_settings(tmp_path)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
         chosen = client.get("/example", follow_redirects=False)
@@ -877,17 +896,13 @@ def test_example_is_read_only_and_marked_with_a_home_link(tmp_path):
         cookie = chosen.headers["set-cookie"]
         assert "yomori_view=example" in cookie and "HttpOnly" in cookie and "Secure" in cookie
         assert client.get("/api/status").json()["read_only"] is True
-        page = client.get("/")
-        assert "data-yomori-home" in page.text and page.text.index("data-yomori-home") < page.text.index("</body>")
-        origin = {"origin": "https://example.ts.net"}
-        assert client.post("/api/kanji/明/confirm", headers=origin).json()["code"] == "read_only"
+        page = client.get("/").text
+        # 앱이 쪽을 알고(화면 기억을 따로 둔다), 맨 위 띠가 붙는다. 처음 화면으로 가는 고리는 없다
+        assert "window.yomoriSpace=\"demo\"" in page and "yomori-usage" in page and "data-yomori-home" not in page
+        assert "모든 방문자가 오늘 함께 쓴 양" in page
+        assert client.post("/api/kanji/明/confirm", headers=PUBLIC).json()["code"] == "read_only"
         assert client.get("/api/lab/runs").status_code == 403
         assert client.get("/api/tools/x").status_code == 403
-        # 처음 화면으로 돌아가면 고른 것을 지운다
-        back = client.get("/choose")
-        assert "단어장 예시" in back.text and 'yomori_view=""' in back.headers["set-cookie"]
-        client.cookies.clear()
-        assert client.get("/api/status").status_code == 401
         # 예시 서버는 관문과 함께 내려간다
         process = client.app.state.example.process
     assert process.poll() is not None
@@ -913,14 +928,28 @@ def test_broken_example_folder_fails_fast_and_is_not_created(tmp_path):
     assert not (settings.example_dir / "yomori.sqlite3").exists()
 
 
-def test_home_link_only_on_whole_html(tmp_path):
+def test_gateway_parts_only_on_whole_html(tmp_path):
     settings = example_settings(tmp_path)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        client.get("/example")
         partial = client.get("/", headers={"range": "bytes=0-9"})
-        assert "data-yomori-home" not in partial.text
-        whole = client.get("/").text
-        assert "data-yomori-home" in whole and "var ok=" not in whole  # 단어장 예시에는 넣기가 없다
+        assert "yomoriSpace" not in partial.text and "yomori-usage" not in partial.text
+        whole = client.get("/")
+        assert "yomoriSpace" in whole.text and "var no=" not in whole.text  # 데모에는 넣기가 없다
+        # 데모와 내 단어장은 같은 index.html을 낸다. 고친 화면은 받아 두지 않고, 304로 다른 쪽 것을 다시 쓰지 않는다
+        assert whole.headers["cache-control"] == "no-store"
+        assert "etag" not in whole.headers and "last-modified" not in whole.headers
+        again = client.get("/", headers={"accept": "text/html", "if-none-match": '"x"',
+                                         "if-modified-since": "Mon, 01 Jan 2035 00:00:00 GMT"})
+        assert again.status_code == 200 and "yomoriSpace" in again.text
+
+
+def test_space_script_goes_before_the_app_in_head():
+    page = b"<html><head><script type=module src=/a.js></script></head><body><div id=root></div></body></html>"
+    out = with_gateway_parts(page, "text/html", head=space_script("mine"), tail=b"<!--t-->")
+    assert out.index(b"yomoriSpace") < out.index(b"</head>") < out.index(b"yomori-usage") < out.index(b"<!--t-->")
+    assert out.count(b"yomoriSpace") == 1
+    with pytest.raises(AssertionError):
+        space_script("x")
 
 
 # 처음부터 시작(id 코드)
@@ -936,58 +965,66 @@ def start(client: TestClient, headers: dict[str, str] | None = None):
     return client.post("/start", headers={**PUBLIC, **(headers or {})}, follow_redirects=False)
 
 
-def test_start_gives_an_id_code_cookie_and_an_own_empty_vocabulary(tmp_path):
+def test_start_gives_an_id_cookie_without_showing_the_code(tmp_path):
     settings = start_settings(tmp_path)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        landing = client.get("/").text
-        assert "/start" in landing and "OpenAI" in landing and "jev" in landing and "6,000,000" in landing
-        assert client.post("/start", follow_redirects=False).status_code == 403  # Origin 없음
+        assert client.post("/start").status_code == 403  # Origin 없음
         answer = start(client)
-        assert answer.status_code == 303 and answer.headers["location"] == "/welcome"
-        cookie = answer.headers["set-cookie"]
-        assert "yomori_id=" in cookie and "HttpOnly" in cookie and "Secure" in cookie and "samesite=lax" in cookie.lower()
-        assert f"Max-Age={settings.id_days * 86400}" in cookie
+        assert answer.status_code == 201 and answer.json() == {"space": "mine"}
+        cookies = answer.headers.get_list("set-cookie")
+        id_cookie = next(c for c in cookies if c.startswith("yomori_id="))
+        assert "HttpOnly" in id_cookie and "Secure" in id_cookie and "samesite=lax" in id_cookie.lower()
+        assert f"Max-Age={settings.id_days * 86400}" in id_cookie
+        assert any(c.startswith("yomori_view=mine") for c in cookies)
         code = client.cookies["yomori_id"]
         assert re.fullmatch(r"([A-HJ-NP-Z2-9]{5}-){3}[A-HJ-NP-Z2-9]{5}", code)
-        assert code in client.get("/welcome").text
+        # 코드는 쿠키에만 있다. 관문의 응답 본문에는 나오지 않는다
+        assert code not in answer.text and code not in client.get("/auth/me").text
         me = client.get("/auth/me").json()
         assert me["provider"] == "code" and me["admin"] is False
         status = client.get("/api/status").json()
         assert status["read_only"] is False and status["queue_length"] == 0
         # 다시 눌러도 새 id를 만들지 않는다
-        assert start(client).headers["location"] == "/welcome"
+        assert start(client).status_code == 200
         assert len(client.app.state.store.users()) == 1
         # 관문은 코드를 그대로 두지 않는다(해시만)
         raw = code.replace("-", "")
         assert raw.encode() not in settings.database.read_bytes()
-        # 첫 화면에 내 코드와 이어서 가기가 보인다
-        assert code in client.get("/choose").text
-        # 잊으면 이 브라우저는 다시 처음이다
-        assert client.post("/forget", headers=PUBLIC, follow_redirects=False).status_code == 303
-        client.cookies.delete("yomori_id")
+        # 코드로 이어 하기는 없다
+        assert client.post("/continue", data={"code": code}, headers=PUBLIC).status_code != 303
+        # 맞지 않는 코드의 쿠키는 아무도 아니다(내 단어장이 없는 사람이라 API는 닿지 않는다)
+        client.cookies.clear()
+        client.cookies.set("yomori_id", "ABCDE-FGHJK-LMNPQ-RSTUV")
         assert client.get("/api/status").status_code == 401
 
 
-def test_code_continues_in_another_browser_and_wrong_codes_are_limited(tmp_path):
-    settings = start_settings(tmp_path, code_tries_per_ip_hour=3)
-    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as first:
-        start(first)
-        code = first.cookies["yomori_id"]
-        user = first.get("/auth/me").json()["user"]
-        # 다른 브라우저(같은 관문에 쿠키 없이). 관문을 다시 띄우지 않는다
-        second = TestClient(first.app, base_url="https://example.ts.net")
-        typed = code.replace("-", "").lower()
-        answer = second.post("/continue", data={"code": typed}, headers=PUBLIC, follow_redirects=False)
-        assert answer.status_code == 303
-        assert second.get("/auth/me").json()["user"] == user
-        stranger = TestClient(first.app, base_url="https://example.ts.net")
-        wrong = "ABCDE-FGHJK-LMNPQ-RSTUV"
-        assert stranger.post("/continue", data={"code": wrong}, headers=PUBLIC).status_code == 404
-        assert stranger.post("/continue", data={"code": "x"}, headers=PUBLIC).status_code == 404
-        assert stranger.post("/continue", data={"code": code}, headers=PUBLIC).status_code == 429
-        # 모양이 맞지 않는 쿠키는 아무도 아니다
-        stranger.cookies.set("yomori_id", wrong)
-        assert stranger.get("/api/status").status_code == 401
+def test_menu_switches_between_demo_and_my_vocabulary(tmp_path):
+    settings = example_settings(tmp_path, start_enabled=True, dev_login=False)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        assert client.get("/gw/space").json() == {"space": "demo", "has_mine": False, "start": True}
+        assert start(client).status_code == 201
+        # 시작하면 내 단어장이다
+        assert client.get("/gw/space").json() == {"space": "mine", "has_mine": True, "start": True}
+        assert client.get("/api/status").json()["read_only"] is False
+        assert "window.yomoriSpace=\"mine\"" in client.get("/").text
+        # 데모로 바꾸면 읽기 전용, 다시 내 단어장으로(안내 없이)
+        assert client.post("/gw/space", headers=PUBLIC, json={"space": "demo"}).json() == {"space": "demo"}
+        assert client.get("/api/status").json()["read_only"] is True
+        assert client.get("/gw/space").json()["space"] == "demo"
+        assert client.post("/gw/space", headers=PUBLIC, json={"space": "mine"}).status_code == 200
+        assert client.get("/api/status").json()["read_only"] is False
+        # 마지막에 고른 쪽이 남는다(쿠키는 id와 같이 오래)
+        assert client.cookies["yomori_view"] == "mine"
+        # 잘못된 값, 다른 곳에서 온 요청, 큰 본문
+        assert client.post("/gw/space", headers=PUBLIC, json={"space": "lab"}).status_code == 400
+        assert client.post("/gw/space", headers={"origin": "https://evil.example"}, json={"space": "demo"}).status_code == 403
+        assert client.post("/gw/space", headers=PUBLIC, content=b"x" * 5000).status_code == 413
+
+
+def test_space_is_not_offered_without_the_public_practice(tmp_path):
+    with TestClient(create_gateway(settings_for(tmp_path), pump_seconds=3600)) as client:
+        assert client.get("/gw/space").status_code == 404
+        assert client.get("/gw/practice").status_code == 404
 
 
 def test_one_ip_cannot_make_many_ids(tmp_path):
@@ -998,10 +1035,10 @@ def test_one_ip_cannot_make_many_ids(tmp_path):
             forwarded = f"{spoof}, {ip}" if spoof else ip
             return start(client, {"x-forwarded-for": forwarded}).status_code
 
-        assert [fresh("203.0.113.1"), fresh("203.0.113.1")] == [303, 303]
+        assert [fresh("203.0.113.1"), fresh("203.0.113.1")] == [201, 201]
         # 앞에 다른 값을 꾸며 넣어도 tailscaled가 붙인 마지막 값으로 센다
         assert fresh("203.0.113.1", spoof="198.51.100.9") == 429
-        assert [fresh("203.0.113.2"), fresh("203.0.113.3")] == [303, 303]
+        assert [fresh("203.0.113.2"), fresh("203.0.113.3")] == [201, 201]
         # 모두 합친 한도
         assert fresh("203.0.113.4") == 429
         assert len(client.app.state.store.users()) == 4
@@ -1024,24 +1061,30 @@ def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
     settings = start_settings(tmp_path, notes_per_day=1, practice_notes=notes, practice_guide=guide,
                               practice_first="연습 B")
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        assert client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC).status_code == 401
+        assert client.post("/start/sample", json={"sample": 0}, headers=PUBLIC).status_code == 401
+        # 시작 전에 앱이 보이는 안내: 노트가 가는 곳(OpenAI, jev), 한도, 실습 노트 안내
+        info = client.get("/gw/practice").json()
+        assert "OpenAI" in info["notice"] and "jev" in info["notice"] and "6,000,000" in info["limits"]
+        # 먼저 넣을 노트가 맨 앞, 안내 문서(확인해 볼 것, 바깥 고리만 고리로)
+        assert [note["name"] for note in info["notes"]] == ["연습 B", "연습 A"] and info["notes"][0]["first"]
+        assert "硬い" in info["notes"][0]["text"]
+        html_guide = info["guide_html"]
+        assert "<h3>확인해 볼 것</h3>" in html_guide and "<strong>연습 B</strong>" in html_guide
+        assert "href='https://example.org/x'" in html_guide and "notes/x.md" not in html_guide
+        assert "javascript:" not in html_guide
         start(client)
         user = client.get("/auth/me").json()["user"]
-        page = client.get("/welcome").text
-        # 먼저 넣을 노트가 맨 앞, 안내 문서(확인해 볼 것, 바깥 고리만 고리로)를 함께 보인다
-        assert page.index("연습 B 넣기") < page.index("연습 A 넣기") and "硬い" in page
-        assert "<h3>확인해 볼 것</h3>" in page and "<strong>연습 B</strong>" in page
-        assert "href='https://example.org/x'" in page and "notes/x.md" not in page and "javascript:" not in page
-        answer = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
-        assert answer.status_code == 303 and answer.headers["location"] == "/?view=admin", answer.text
+        answer = client.post("/start/sample", json={"sample": 0, "request_key": "k1"}, headers=PUBLIC)
+        assert answer.status_code == 201 and isinstance(answer.json()["id"], int), answer.text
         # 판별기 키가 없어 형식을 물었고, 관문이 연습 노트의 형식(어휘)으로 정해 넣기가 섰다
         assert count_runs(settings, user) == 1
         with sqlite3.connect(database(settings, user)) as connection:
             assert connection.execute("SELECT format, mode, note, source FROM run").fetchall() == [("vocab", "v2", "연습 B.md", "file")]
         # 하루 노트 수를 넘으면 넣지 않는다
-        again = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
-        assert again.status_code == 429 and "하루" in again.text
-        assert client.post("/start/sample", data={"sample": "9"}, headers=PUBLIC).status_code == 400
+        again = client.post("/start/sample", json={"sample": 0}, headers=PUBLIC)
+        assert again.status_code == 429 and "하루" in again.json()["message"]
+        for wrong in (9, -1, "0", True, None):
+            assert client.post("/start/sample", json={"sample": wrong}, headers=PUBLIC).status_code == 400
         assert database(settings, user).is_file()
 
 
@@ -1049,10 +1092,10 @@ def test_start_is_refused_when_users_are_full(tmp_path):
     # id 코드 사용자의 자리는 로그인 사용자와 따로 센다
     settings = start_settings(tmp_path, max_users=0, max_code_users=1)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        assert start(client).status_code == 303
+        assert start(client).status_code == 201
         client.cookies.clear()
         full = start(client)
-        assert full.status_code == 503 and "자리가 다 찼다" in full.text
+        assert full.status_code == 503 and "자리가 다 찼다" in full.json()["message"]
 
 
 def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
@@ -1142,8 +1185,9 @@ def test_usage_bar_counts_all_users_today_and_prices_from_hermes_sessions(tmp_pa
                               web_dir=web)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
         start(client)
-        # 내 단어장 화면에는 받는 방식(v2, A)만 남기는 스크립트가 붙는다. B 단추는 숨는다
-        assert 'var ok=["v2", "A"]' in client.get("/").text
+        # 내 단어장 화면에는 받지 않는 방식(B, C)의 단추를 숨기는 스크립트가 붙는다
+        page = client.get("/").text
+        assert 'var no=["B", "C", "단어 에이전트", "카드 에이전트"]' in page
         user = client.get("/auth/me").json()["user"]
         assert client.get("/api/status").status_code == 200  # 인스턴스(단어장)를 띄운다
         with sqlite3.connect(database(settings, user)) as connection:
@@ -1182,7 +1226,8 @@ def test_ip_keys_group_ipv6_by_64_and_forms_before_login_stay_small(tmp_path):
     assert ip_key("::ffff:203.0.113.7") == "203.0.113.7" and ip_key("203.0.113.7") == "203.0.113.7"
     settings = start_settings(tmp_path)
     with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
-        big = client.post("/continue", data={"code": "x" * 5000}, headers=PUBLIC)
+        start(client)
+        big = client.post("/start/sample", content=b"{" + b" " * 5000 + b"}", headers={**PUBLIC, "content-type": "application/json"})
         assert big.status_code == 413
 
 
