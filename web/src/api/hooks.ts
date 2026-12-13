@@ -37,10 +37,25 @@ export function useWordDetail(id: number, summary = false) {
     },
     refetchOnMount: !summary,
     // 불가로 멈춘 단어는 다시 시도하기 전에는 바뀌지 않는다.
+    // "단어장에 넣기"로 시작한 넣기가 끝나면 그 줄이 관련어로 바뀐다. 넣는 동안 다시 받는다
     refetchInterval: (query) => {
-      const processing = query.state.data?.processing;
-      return processing && processing.status !== "불가" ? 3000 : false;
+      const data = query.state.data;
+      const processing = data?.processing;
+      const importing = data && [...data.outside.similar, ...data.outside.opposite].some((row) => row.importing);
+      return (processing && processing.status !== "불가") || importing ? 3000 : false;
     },
+  });
+}
+
+// 단어장에 없는 말 하나를 노트 한 줄로 넣는다(명세 "화면/v3 단어 상세"). 넣기의 목록도 다시 받는다
+export function useImportOutside(wordId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (outsideId: number) => fetchApi<unknown>(`/words/${wordId}/outside/${outsideId}/import`, { method: "POST" }),
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: ["words", "detail", wordId] }),
+      client.invalidateQueries({ queryKey: ["imports"] }),
+    ]),
   });
 }
 

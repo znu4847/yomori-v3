@@ -15,7 +15,7 @@ const word: WordData = {
   id: 7, surface: "勘案", reading: "かんあん", pos: "명사", source: "책", source_memo: null,
   glosses: [{ gloss: "감안", written_by: "옮겨 적음" }], needs_review: false, review_note: null, fixes: [],
   processing: null, pattern: null, examples: [], similar: [], kanji: [], other_readings: [], same_reading: [],
-  relations: { 동의: [], 유의: [], 반의: [] },
+  relations: { 동의: [], 유의: [], 반의: [] }, outside: { similar: [], opposite: [] },
 };
 
 function renderWord(data: WordData) {
