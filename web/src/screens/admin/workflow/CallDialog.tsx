@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { TaskEvent, Workflow, WorkflowTask } from "../../../api/admin";
 import { noteName } from "../tabs";
 import { Badge } from "./parts";
-import { argumentEntries, argumentsJson, CALL_STATE, clock, eventText, followUp, fullValue, resultNote, tokensLabel } from "./trace";
+import { argumentEntries, argumentsJson, CALL_STATE, clock, eventNote, eventText, followUp, fullValue, tokensLabel } from "./trace";
 import type { CallView } from "./trace";
 
 export function CallDialog({ workflow, task, view, events, final, onClose }: {
@@ -64,9 +64,10 @@ export function CallDialog({ workflow, task, view, events, final, onClose }: {
         <div className="wf-box">
           <h4>호출 원문</h4>
           <p className="wf-raw"><span className="wf-tool">{call.tool ?? "–"}</span> {argumentsJson(call.arguments)}</p>
+          {eventNote(call) && <p className="wf-box-note">{eventNote(call)}</p>}
         </div>
         {state === "received" && <div className="wf-box wf-box-done"><h4>출력</h4><p className="wf-raw-text">{eventText(reply!)}</p>
-          {resultNote(reply) && <p className="wf-box-note">{resultNote(reply)}</p>}</div>}
+          {eventNote(reply) && <p className="wf-box-note">{eventNote(reply)}</p>}</div>}
         {state === "refused" && <div className="wf-box wf-box-error"><h4>서버 거절 사유</h4><p className="wf-raw-text">{eventText(reply!)}</p></div>}
         {state === "waiting" && <div className="wf-box wf-box-running"><h4>출력</h4><p>도구 응답을 기다리는 중</p></div>}
         {state === "missing" && <>

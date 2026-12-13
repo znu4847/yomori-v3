@@ -145,13 +145,20 @@ export type TableRow =
   | { kind: "call"; number: number; view: CallView }
   | { kind: "span"; number: number; event: TaskEvent };
 
+// 작업의 마지막 답: 마지막 시도의 것. 다시 시도하는 중이면 앞 시도의 답을 쓰지 않는다(그 답은 기록의 한 줄로 남는다).
+export function finalOf(trace: TaskTrace): TaskEvent | null {
+  const finals = trace.events.filter((event) => event.type === "final"
+    && (trace.task.attempt === null || event.attempt === trace.task.attempt));
+  return finals[finals.length - 1] ?? null;
+}
+
 export function tableRows(trace: TaskTrace): { rows: TableRow[]; final: TaskEvent | null } {
   const replies = replyMap(trace.events);
   const linked = new Set([...replies.values()].map((event) => event.seq));
   const rows: TableRow[] = [];
-  let final: TaskEvent | null = null;
+  const final = finalOf(trace);
   for (const event of trace.events) {
-    if (event.type === "final") { final = event; continue; }
+    if (event === final) continue;
     if (linked.has(event.seq)) continue;
     const number = rows.length + 1;
     if (event.type === "call") rows.push({ kind: "call", number, view: viewOf(event, replies.get(event.seq) ?? null, trace.task) });
@@ -178,9 +185,9 @@ export function followUp(call: TaskEvent, events: TaskEvent[]): string | null {
 
 export type Arguments = TaskEvent["arguments"];
 
-// 인자의 이름과 값. 인자가 JSON이 아닌 글이면 없다(그 글은 argumentsJson이 그대로 보인다).
+// 인자의 이름과 값. 인자가 객체가 아니면(글, 목록, 수) 없다(그 값은 argumentsJson이 그대로 보인다).
 export function argumentEntries(args: Arguments): [string, unknown][] {
-  return args !== null && typeof args === "object" ? Object.entries(args) : [];
+  return args !== null && typeof args === "object" && !Array.isArray(args) ? Object.entries(args) : [];
 }
 
 // 인자 JSON 한 줄. 원문 그대로 적되 읽기 쉽게 띄운다. JSON이 아닌 인자는 받은 글 그대로다.
@@ -213,10 +220,11 @@ export function fullValue(value: unknown): string {
   return shortValue(value);
 }
 
-// 결과에 붙은 서버의 말. 서버에 닿지 않은 호출(MCP 층이 인자를 받지 않음)이면 "서버에 이 호출의 기록이 없다"이고,
-// 그때 글은 Hermes가 받은 것(대개 오류)이다.
-export function resultNote(event: TaskEvent | null) {
-  return event?.type === "result" && event.message ? event.message : null;
+// 호출과 결과에 붙은 서버의 말.
+// 결과: 서버에 닿지 않은 호출(MCP 층이 인자를 받지 않음)이면 "서버에 이 호출의 기록이 없다"이고, 그때 글은 Hermes가 받은 것(대개 오류)이다.
+// 호출: Hermes의 기록과 잇지 못해 서버의 기록만으로 붙인 호출이면 "Hermes의 기록에서 이 호출을 찾지 못했다"이다.
+export function eventNote(event: TaskEvent | null) {
+  return (event?.type === "result" || event?.type === "call") && event.message ? event.message : null;
 }
 
 export function eventText(event: TaskEvent) {

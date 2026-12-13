@@ -4,11 +4,11 @@ import { isTaskFinished } from "../../../api/admin";
 import { FlowEmpty, traceBadge } from "./Flow";
 import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
 import type { ScrollMemory } from "./parts";
-import { argumentEntries, CALL_STATE, callCount, eventText, resultNote, shortValue, tableRows } from "./trace";
+import { argumentEntries, CALL_STATE, callCount, eventNote, eventText, shortValue, tableRows } from "./trace";
 import type { CallView, TableRow } from "./trace";
 
 const SPAN_LABEL: Record<string, string> = {
-  prompt: "지시문", speech: "에이전트의 말", result: "결과", refused: "서버 거절", error: "오류",
+  prompt: "지시문", speech: "에이전트의 말", result: "결과", refused: "서버 거절", error: "오류", final: "마지막 답",
 };
 
 function number(value: number) {
@@ -17,7 +17,7 @@ function number(value: number) {
 
 function Output({ view }: { view: CallView }) {
   if (view.state === "received") {
-    const note = resultNote(view.reply);
+    const note = eventNote(view.reply);
     return <>
       {note && <span className="wf-out-note">{note}</span>}
       <span className="wf-out">{eventText(view.reply!)}</span>
@@ -37,7 +37,8 @@ function Row({ row, onOpenCall }: { row: TableRow; onOpenCall: (seq: number) => 
         <span className="wf-span-label">{SPAN_LABEL[event.type] ?? event.type}</span>
         <TimeTokens event={event} inline />
       </span>
-      <span className="wf-tcell wf-tcell-wide">{eventText(event)}</span>
+      <span className="wf-tcell wf-tcell-wide">
+        {eventNote(event) && <span className="wf-out-note">{eventNote(event)}</span>}{eventText(event)}</span>
     </li>;
   }
   const { call, state } = row.view;
@@ -49,6 +50,7 @@ function Row({ row, onOpenCall }: { row: TableRow; onOpenCall: (seq: number) => 
         <span className="wf-num wf-num-call">{number(row.number)}</span>
         <span className="wf-tool wf-tool-lg">{call.tool ?? "–"}</span>
         <TimeTokens event={call} inline />
+        {eventNote(call) && <span className="wf-out-note">{eventNote(call)}</span>}
       </span>
       <span className="wf-tcell wf-tcell-input">
         {args.length === 0 && <span className="wf-arg"><span className="wf-arg-name">인자 없음</span></span>}

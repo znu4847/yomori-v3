@@ -14,7 +14,7 @@ import { Badge, newScrollMemory, useLayout, useNow } from "./parts";
 import type { Layout, ScrollMemory } from "./parts";
 import { TaskList, TaskStrip } from "./TaskList";
 import {
-  ago, autoTask, callView, count, DASH, duration, formatName, fraction, modeName, stepFill, tokenText, workflowBadge,
+  ago, autoTask, callView, count, DASH, duration, finalOf, formatName, fraction, modeName, stepFill, tokenText, workflowBadge,
 } from "./trace";
 import "../../../styles/admin-tokens.css";
 import "../../../styles/admin-workflow.css";
@@ -271,6 +271,6 @@ function WorkflowBody({ runId }: { runId: number }) {
     </p>}
     {dialogCall && traceData && <CallDialog workflow={run} task={selected} events={traceData.events}
       view={callView(dialogCall, traceData.events, traceData.task)}
-      final={traceData.events.find((event) => event.type === "final") ?? null} onClose={closeCall} />}
+      final={finalOf(traceData)} onClose={closeCall} />}
   </div>;
 }

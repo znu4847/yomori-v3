@@ -4,7 +4,8 @@ import type { EventPage, TaskEvent, TaskTrace } from "../../../api/admin";
 import { statusText } from "../importList";
 import { FakeServer, SNOW_FINAL, SNOW_TASK, snowEvents } from "./fake";
 import {
-  argumentEntries, argumentsJson, autoTask, callView, count, duration, followUp, shortValue, tableRows, tokenText, workflowBadge,
+  argumentEntries, argumentsJson, autoTask, callView, count, duration, eventNote, finalOf, followUp, shortValue, tableRows, tokenText,
+  workflowBadge,
 } from "./trace";
 
 type Status = EventPage["task"]["status"];
@@ -89,6 +90,32 @@ describe("응답 상태", () => {
       .toEqual(["call:missing", "error", "call:received"]);
   });
 
+  it("다시 시도하는 중이면 앞 시도의 마지막 답을 작업의 답으로 쓰지 않고 한 줄로 남긴다", () => {
+    const events: TaskEvent[] = [
+      ev(1, "final", { text: "앞 시도의 답" }),
+      ev(2, "error", { message: "답이 JSON이 아니다" }),
+      ev(3, "call", { call_id: "c1", tool: "read_card", arguments: {}, attempt: 2 }),
+    ];
+    const running = { task: head("running", true, 2), events, after: 3 };
+    expect(finalOf(running)).toBeNull();
+    const { rows, final } = tableRows(running);
+    expect(final).toBeNull();
+    expect(rows.map((row) => (row.kind === "call" ? "call" : row.event.type))).toEqual(["final", "error", "call"]);
+    const done = { task: head("done", false, 2), events: [...events, ev(4, "final", { text: "새 답", attempt: 2 })], after: 4 };
+    expect(finalOf(done)?.seq).toBe(4);
+    expect(tableRows(done).rows.map((row) => (row.kind === "call" ? "call" : row.event.type))).toEqual(["final", "error", "call"]);
+    // 시도의 기록이 없는 옛 작업은 마지막 답 그대로
+    expect(finalOf({ task: head("done", false, null), events, after: 3 })?.seq).toBe(1);
+  });
+
+  it("서버의 말: 서버에 닿지 않은 결과와 서버의 기록만으로 붙인 호출", () => {
+    expect(eventNote(ev(1, "result", { text: "{}", message: "서버에 이 호출의 기록이 없다" }))).toBe("서버에 이 호출의 기록이 없다");
+    expect(eventNote(ev(2, "call", { tool: "add_example", message: "Hermes의 기록에서 이 호출을 찾지 못했다" })))
+      .toBe("Hermes의 기록에서 이 호출을 찾지 못했다");
+    expect(eventNote(ev(3, "refused", { message: "거절" }))).toBeNull();
+    expect(eventNote(ev(4, "result", { text: "{}" }))).toBeNull();
+  });
+
   it("한 시도 안에서 call_id를 다시 쓰면 답은 그 앞의 가장 늦은 호출의 것이다", () => {
     const reused: TaskEvent[] = [
       ev(1, "call", { call_id: "x", tool: "read_card", arguments: {} }),
@@ -104,6 +131,10 @@ describe("응답 상태", () => {
     expect(argumentsJson("word=積雪")).toBe("word=積雪");
     expect(argumentEntries("word=積雪")).toEqual([]);
     expect(argumentEntries({ word: "積雪" })).toEqual([["word", "積雪"]]);
+    // 객체가 아닌 JSON(목록, 수)도 칸으로 나누지 않고 JSON 그대로
+    expect(argumentEntries(["積雪", "除雪"])).toEqual([]);
+    expect(argumentsJson(["積雪", "除雪"])).toBe('["積雪", "除雪"]');
+    expect(argumentsJson(5)).toBe("5");
     const plain = [ev(1, "call", { tool: "read_card", arguments: "?" }), ev(2, "call", { tool: "add_example", arguments: "!" })];
     expect(followUp(plain[0], plain)).toBe("이후 add_example 호출이 이어졌습니다.");
   });

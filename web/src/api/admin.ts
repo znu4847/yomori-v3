@@ -138,8 +138,8 @@ export type TaskEvent = {
   text?: string | null;
   call_id?: string | null;
   tool?: string | null;
-  // 보통 객체다. Hermes가 넘긴 인자가 JSON이 아니면 그 글이다.
-  arguments?: Record<string, unknown> | string | null;
+  // 보통 객체다. Hermes가 넘긴 인자가 JSON이 아니면 그 글이고, 객체가 아닌 JSON(목록, 수)일 수도 있다.
+  arguments?: Record<string, unknown> | unknown[] | string | number | boolean | null;
   message?: string | null;
 };
 // waiting: 작업이 도는 중이고 작업꾼이 최근(20초 안)에 알렸다. attempt: 마지막 시도의 번호(없으면 null)
