@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, null, select, update
@@ -66,6 +67,8 @@ class Draft:
     probabilities: dict[str, float] | None
     created: float = field(default_factory=time.monotonic)
     run_id: int | None = None
+    # 같은 초안의 등록을 하나씩 한다. 초안 전체의 잠금은 짧게만 쥔다
+    lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 drafts: dict[str, Draft] = {}
@@ -128,6 +131,42 @@ def note_file(run: Run) -> str:
     return f"{UPLOADS}/{FOLDERS[run.format]}/{stem}.md"
 
 
+@dataclass
+class Placed:
+    """노트 폴더에 둔 노트. 넣다가 실패하면 놓기 전으로 되돌린다. 그래야 다음 넣기가 실패한 노트를 읽지 않는다."""
+    before: dict[Path, str | None]
+
+    def undo(self) -> None:
+        for path, text in self.before.items():
+            try:
+                if text is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_text(text, encoding="utf-8")
+            except OSError:
+                log.exception("노트를 되돌리지 못했다: %s", path.name)
+
+
+def place_note(notes_dir: Path, run: Run) -> Placed:
+    """노트를 `.uploads/<형식 폴더>/`에 둔다. 같은 이름은 덮어쓰고, 다른 형식 폴더에 있던 같은 이름은 지운다
+    (노트 하나는 한 형식으로만 읽는다)."""
+    target = notes_dir / note_file(run)
+    name = target.name
+    paths = [notes_dir / UPLOADS / folder / name for folder in FOLDERS.values()]
+    before = {path: (path.read_text(encoding="utf-8") if path.is_file() else None) for path in paths}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    placed = Placed(before)
+    try:
+        for path in paths:
+            if path != target:
+                path.unlink(missing_ok=True)
+        target.write_text(run.note_text or "", encoding="utf-8")
+    except OSError:
+        placed.undo()
+        raise
+    return placed
+
+
 def start_next(session: Session, settings: Settings | None = None) -> Run | None:
     """줄의 맨 앞 것을 시작한다. 시작한(오류로 끝난 것도) 넣기, 시작하지 않았으면 None이다."""
     # 줄이 비었거나 앞 넣기가 돌고 있으면 잠금을 쥐지 않는다. 그 사이에 온 노트 폴더의 넣기가 잠금 때문에 막히지 않게 한다
@@ -152,15 +191,16 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
         if claimed != 1:
             return None
         settings = settings or get_settings()
+        placed: Placed | None = None
         try:
             if not settings.notes_dir.is_dir():
                 raise RuntimeError(f"노트 폴더가 없다: {settings.notes_dir}")
-            path = settings.notes_dir / note_file(run)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(run.note_text or "", encoding="utf-8")
+            placed = place_note(settings.notes_dir, run)
             run_import(session, settings, run=run)
         except Exception as exc:
             log.warning("넣기 #%s를 넣다가 오류가 났다: %s", run.id, exc)
+            if placed is not None:
+                placed.undo()
             session.rollback()
             run = session.get(Run, run.id)
             if run.report is None or not run.report.get("error"):
@@ -171,13 +211,23 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
         import_lock.release()
 
 
-def recover(session: Session) -> None:
+def recover(session: Session, settings: Settings | None = None) -> None:
     """서버가 뜰 때 한 번. 줄에서 시작했지만 넣기를 마치지 못한(실행 기록에 결과가 없는) 넣기를 오류로 둔다.
 
     같은 서버 안에서 넣기는 잠금을 쥐고 하므로, 뜰 때 결과가 없는 것은 앞의 서버가 넣다가 멈춘 것이다.
+    그 넣기가 노트 폴더에 둔 노트는 지운다(다음 넣기가 읽지 않게). 그 사이에 바뀐 파일이면 두고, 덮어쓴 앞의 노트는 되살리지 못한다.
     """
+    settings = settings or get_settings()
     for run in session.scalars(select(Run).where(Run.queue == "started", Run.report.is_(None))):
         run.report = {"error": INTERRUPTED}
+        if run.format is None:
+            continue
+        path = settings.notes_dir / note_file(run)
+        try:
+            if path.is_file() and path.read_text(encoding="utf-8") == (run.note_text or ""):
+                path.unlink()
+        except OSError:
+            log.exception("넣다가 멈춘 노트를 지우지 못했다: %s", path.name)
     session.commit()
 
 
@@ -222,6 +272,13 @@ class QueueRunner:
 
 # 상태와 요약
 
+def latest_started(session: Session) -> int | None:
+    """가장 늦게 시작한 넣기의 id. 줄의 넣기는 id가 작아도 늦게 시작할 수 있어 시작한 때의 차례로 본다."""
+    return session.scalar(
+        select(Run.id).where(Run.started_at.is_not(None)).order_by(Run.started_at.desc(), Run.id.desc()).limit(1)
+    )
+
+
 def status(session: Session, run: Run) -> tuple[str, str | None]:
     """(상태, 오류의 까닭 한 줄). queued, running, done, error, canceled.
 
@@ -237,8 +294,7 @@ def status(session: Session, run: Run) -> tuple[str, str | None]:
     if run.report is None:
         # 넣는 중이다. 같은 서버 안의 넣기는 잠금을 쥐고 하고 한 번에 하나다. 잠금이 없거나 더 늦은 넣기가 있으면
         # 넣다가 멈춘 것이다(노트 폴더의 넣기는 `recover`가 고치지 않는다).
-        newest = session.scalar(select(func.max(Run.id)).where(Run.started_at.is_not(None)))
-        if import_lock.locked() and newest == run.id:
+        if import_lock.locked() and latest_started(session) == run.id:
             return "running", None
         return "error", "넣기가 끝나지 않고 멈췄다"
     return ("running" if active_tasks(session, run) else "done"), None

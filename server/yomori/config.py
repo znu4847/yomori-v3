@@ -33,6 +33,19 @@ class Settings:
         return self.data_dir / "jmdict"
 
 
+def threshold_value(text: str) -> float | None:
+    """`YOMORI_FORMAT_THRESHOLD`. 비었으면 None, 0과 1 사이의 수가 아니면 무엇이 틀렸는지 알린다."""
+    if not text.strip():
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not 0 <= value <= 1:
+        raise ValueError(f"YOMORI_FORMAT_THRESHOLD는 0과 1 사이의 수다(받은 값: {text!r})")
+    return value
+
+
 def get_settings() -> Settings:
     data_dir = Path(os.environ.get("YOMORI_DATA_DIR", DEFAULT_DATA_DIR)).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -44,5 +57,5 @@ def get_settings() -> Settings:
         token_limit=int(os.environ.get("YOMORI_TOKEN_LIMIT", "10000000")),
         token_pause_at=int(os.environ.get("YOMORI_TOKEN_PAUSE_AT", "5000000")),
         provisional_readings=os.environ.get("YOMORI_PROVISIONAL_READINGS", "1") != "0",
-        format_threshold=float(threshold) if (threshold := os.environ.get("YOMORI_FORMAT_THRESHOLD", "").strip()) else None,
+        format_threshold=threshold_value(os.environ.get("YOMORI_FORMAT_THRESHOLD", "")),
     )

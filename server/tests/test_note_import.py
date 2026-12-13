@@ -535,3 +535,71 @@ def test_jev_request_shape(tmp_path, monkeypatch):
         raise TimeoutError
     monkeypatch.setattr(note_format.OPENER, "open", slow)
     assert note_format.jev(CARD, key) is None
+
+
+# 리뷰에서 나온 것
+
+def test_queued_run_importing_after_a_later_folder_run_is_running_and_latest(session, client, judged, notes, decided, monkeypatch):
+    judged.answer = probs(kanji_card=0.99)
+    write(notes, "0002.md", CARD_2)
+    run_id = put_file(client, "0001.md", CARD).json()["id"]
+    folder_id = client.post("/api/imports", json={}).json()["id"]
+    assert folder_id > run_id
+    finish(session, session.get(Run, folder_id))
+    seen = {}
+    real = import_queue.run_import
+
+    def spy(session_, settings, mode="v2", *, run=None, **kwargs):
+        seen["status"] = import_queue.status(session_, run)
+        return real(session_, settings, mode, run=run, **kwargs)
+    monkeypatch.setattr(import_queue, "run_import", spy)
+    assert import_queue.start_next(session).id == run_id
+    assert seen["status"] == ("running", None)
+    assert client.get("/api/imports/latest").json()["id"] == run_id
+
+
+def test_a_failed_note_is_taken_back_out_of_the_notes_folder(session, client, judged, notes, decided, monkeypatch):
+    judged.answer = probs(kanji_card=0.99)
+    write(notes, ".uploads/카드/0001.md", "예전 글")
+    put_file(client, "0001.md", CARD)
+    put_file(client, "0003.txt", CARD_2)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("멈춤")
+    monkeypatch.setattr(import_queue, "run_import", broken)
+    import_queue.start_next(session)
+    import_queue.start_next(session)
+    assert (notes / ".uploads/카드/0001.md").read_text(encoding="utf-8") == "예전 글"
+    assert not (notes / ".uploads/카드/0003.md").exists()
+
+
+def test_same_name_in_another_format_replaces_the_old_one(session, client, judged, notes, decided):
+    write(notes, ".uploads/어휘/노트.md", VOCAB)
+    judged.answer = probs(kanji_card=0.99)
+    put_file(client, "노트.md", CARD)
+    import_queue.start_next(session)
+    assert (notes / ".uploads/카드/노트.md").is_file() and not (notes / ".uploads/어휘/노트.md").exists()
+
+
+def test_recover_takes_out_the_note_of_an_interrupted_run(session, notes):
+    stuck = Run(source="file", note="0001.md", format="kanji_card", note_text=CARD, queue="started", queued_at=utc_now())
+    changed = Run(source="file", note="0002.md", format="kanji_card", note_text=CARD_2, queue="started", queued_at=utc_now())
+    session.add_all([stuck, changed])
+    session.commit()
+    write(notes, ".uploads/카드/0001.md", CARD)
+    write(notes, ".uploads/카드/0002.md", "그 뒤에 바뀐 글")
+    import_queue.recover(session)
+    assert not (notes / ".uploads/카드/0001.md").exists()
+    assert (notes / ".uploads/카드/0002.md").is_file()
+    assert stuck.report == changed.report == {"error": import_queue.INTERRUPTED}
+
+
+@pytest.mark.parametrize("value", ["80%", "1.5", "-0.1"])
+def test_a_bad_threshold_says_what_is_wrong(monkeypatch, value):
+    monkeypatch.setenv("YOMORI_FORMAT_THRESHOLD", value)
+    with pytest.raises(ValueError, match="YOMORI_FORMAT_THRESHOLD"):
+        get_settings()
+
+
+def test_jev_does_not_follow_redirects():
+    assert note_format.NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://elsewhere") is None

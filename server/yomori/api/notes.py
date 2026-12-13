@@ -126,12 +126,13 @@ def choose_format(
     mode = body.get("mode")
     if mode is not None and mode not in values.AGENT_MODES:
         return error(400, "bad_mode", "방식은 v2, A, B 가운데 하나다")
-    # 같은 초안을 두 번 불러도 워크플로는 하나다. 등록까지 초안의 잠금을 쥔다
+    # 같은 초안을 두 번 불러도 워크플로는 하나다. 등록까지 그 초안의 잠금을 쥔다
     with import_queue.drafts_lock:
         import_queue.drop_old_drafts(import_queue.time.monotonic())
         draft = import_queue.drafts.get(draft_id)
-        if draft is None:
-            return error(404, "not_found", "그런 초안이 없거나 지났다. 노트를 다시 넣는다")
+    if draft is None:
+        return error(404, "not_found", "그런 초안이 없거나 지났다. 노트를 다시 넣는다")
+    with draft.lock:
         if draft.run_id is not None:
             run = session.get(Run, draft.run_id)
             if run is not None:

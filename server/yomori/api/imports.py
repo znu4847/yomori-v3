@@ -93,9 +93,10 @@ def start_import(
 
 @router.get("/latest", response_model=None)
 def latest_import(session: Annotated[Session, Depends(get_session)]) -> dict[str, Any] | JSONResponse:
-    # v3 노트 넣기: 줄에 서 있거나 취소한, 시작하지 않은 넣기는 뺀다
+    # v3 노트 넣기: 줄에 서 있거나 취소한, 시작하지 않은 넣기는 뺀다. 줄의 넣기는 id가 작아도 늦게 시작할 수 있어
+    # 시작한 때의 차례로 본다
     return details(session, session.scalar(
-        select(Run).where(Run.started_at.is_not(None)).order_by(Run.id.desc()).limit(1)
+        select(Run).where(Run.started_at.is_not(None)).order_by(Run.started_at.desc(), Run.id.desc()).limit(1)
     ))
 
 

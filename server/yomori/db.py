@@ -44,7 +44,9 @@ class UTCDateTime(TypeDecorator):
 
 def make_engine(settings: Settings | None = None) -> Engine:
     settings = settings or get_settings()
-    engine = create_engine(URL.create("sqlite", database=str(settings.database_path)))
+    # 넣기는 노트를 다 넣을 때까지 쓰기 트랜잭션 하나를 쥔다. 그동안 온 다른 쓰기(노트 받기, 취소, 작업의 결과)가
+    # 기본값(5초) 만에 "database is locked"로 실패하지 않게 더 기다린다
+    engine = create_engine(URL.create("sqlite", database=str(settings.database_path)), connect_args={"timeout": 30})
 
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection, _record):

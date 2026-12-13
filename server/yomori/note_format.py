@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import URLError
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from yomori.importer.parse import (
     CARD, EXPRESSIONS, UPLOADS, VOCABULARY, Notes, read_card_file, read_expressions, read_vocabulary,
@@ -56,7 +56,16 @@ CRITERIA = {
     ),
     NOT_STUDY: "Anything else: not a Japanese study note (a diary, code, a shopping list, other languages)",
 }
-OPENER = build_opener()
+
+
+class NoRedirect(HTTPRedirectHandler):
+    """넘겨주기를 따르지 않는다. 따르면 키가 든 머리가 다른 곳으로 간다. 넘겨주면 답이 없는 것으로 친다."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+OPENER = build_opener(NoRedirect)
 
 
 def read_key(path: Path = JEV_KEY_FILE) -> str | None:
