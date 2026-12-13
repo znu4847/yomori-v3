@@ -10,7 +10,7 @@ import { AdminLayout, RunTabView, TabBar } from "./AdminPage";
 import { ImportTable, makeSender, NewImportPanel } from "./ImportTab";
 import { cellText, elapsedText, startedText, statusText, tokenText } from "./importList";
 import {
-  B_ONLY, canRun, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
+  B_ONLY, canRun, NOTE_MAX_BYTES, pasteProblem, TOO_LARGE, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
 import { cancelMessage, RunTab, WaitingView } from "./RunTab";
@@ -250,6 +250,21 @@ describe("새로 넣기: 입력", () => {
     expect(apply(checking, { type: "fileChecked", file: new File(["y"], "b.md"), problem: null }).checking).toBe(true);
   });
 
+  it("상한을 넘는 파일이나 글은 실행을 끄고 까닭을 보인다", async () => {
+    const big = new File([new Uint8Array(NOTE_MAX_BYTES + 1)], "0364~0370.md");
+    expect(await fileProblem(big)).toBe(TOO_LARGE);
+    expect(await fileProblem(new File([new Uint8Array(NOTE_MAX_BYTES).fill(0x61)], "0364~0370.md"))).toBeNull();
+    // 상한은 글자 수가 아니라 UTF-8 바이트다(かな 한 글자는 3바이트)
+    const kana = "あ".repeat(Math.floor(NOTE_MAX_BYTES / 3) + 1);
+    expect(pasteProblem(kana)).toBe(TOO_LARGE);
+    expect(pasteProblem("あ".repeat(Math.floor(NOTE_MAX_BYTES / 3)))).toBeNull();
+    const form = pasted(kana);
+    expect(canRun(form)).toBe(false);
+    const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
+    expect(html).toContain(TOO_LARGE);
+    expect(render(<NewImportPanel form={pasted()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />)).not.toContain('role="alert"');
+  });
+
   it("붙여넣은 글이 비었거나 공백만 있으면 실행을 끈다", () => {
     expect(canRun(pasted(""))).toBe(false);
     expect(canRun(pasted("  \n\t "))).toBe(false);
@@ -369,7 +384,7 @@ describe("새로 넣기: 서버의 판별", () => {
     const it = sender(pasted("우유\n달걀"));
     await it.run.run();
     expect(it.opened).toEqual([]);
-    expect(it.form().phase).toEqual({ kind: "reject", message: "일본어 학습 노트가 아니다(장보기 목록으로 보인다)." });
+    expect(it.form().phase).toEqual({ kind: "reject", code: "not_study_note", message: "일본어 학습 노트가 아니다(장보기 목록으로 보인다)." });
     expect(it.form().text).toBe("우유\n달걀");
     const html = render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
     expect(html).toContain("jev · 거절");
@@ -401,15 +416,32 @@ describe("새로 넣기: 서버의 판별", () => {
     expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d9", choosing: null });
   });
 
+  it("형식 등록의 404라도 초안이 지난 것(not_found)이 아니면 물음을 두고 까닭을 보인다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(404, { detail: "Not Found" })));
+    const it = sender(apply(pasted(), { type: "ask", draft: "d3", probabilities: null }));
+    await it.run.choose("vocab");
+    expect(it.form().phase).toMatchObject({ kind: "ask", draft: "d3", choosing: null, error: "불러오지 못했다" });
+  });
+
   it("no_items도 거절이고, 다른 오류는 서버의 글을 보인다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(422, { code: "no_items", message: "넣을 항목이 없다." })));
     const it = sender(pasted());
     await it.run.run();
-    expect(it.form().phase).toEqual({ kind: "reject", message: "넣을 항목이 없다." });
+    expect(it.form().phase).toEqual({ kind: "reject", code: "no_items", message: "넣을 항목이 없다." });
+    expect(render(<NewImportPanel form={it.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />))
+      .toContain("읽기 · 거절");
     vi.stubGlobal("fetch", vi.fn(async () => json(400, { code: "bad_file", message: "UTF-8 파일이 아니다." })));
     const other = sender(pasted());
     await other.run.run();
     expect(other.form().phase).toEqual({ kind: "error", message: "UTF-8 파일이 아니다." });
+    // 서버의 상한(413)도 까닭으로 보이고, 글은 남긴다
+    vi.stubGlobal("fetch", vi.fn(async () => json(413, { code: "too_large", message: "노트가 너무 크다. 1MB까지 받는다" })));
+    const large = sender(pasted("とっくに"));
+    await large.run.run();
+    expect(large.form().phase).toEqual({ kind: "error", message: "노트가 너무 크다. 1MB까지 받는다" });
+    expect(large.form().text).toBe("とっくに");
+    expect(render(<NewImportPanel form={large.form()} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />))
+      .toContain("노트가 너무 크다. 1MB까지 받는다");
   });
 });
 
