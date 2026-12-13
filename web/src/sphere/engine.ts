@@ -18,7 +18,7 @@ export type EngineEvents = {
   tapGraph(node: GraphNode): void;
 };
 
-type Colors = { ink: string; prov: string; blue: string; line: string; panel: string; sub: string; glow: string; font: string };
+type Colors = { ink: string; blue: string; line: string; panel: string; sub: string; glow: string; font: string };
 
 // 손을 떼고 이만큼 지나면 혼자 돈다
 const IDLE_SPIN = 2500;
@@ -37,16 +37,15 @@ export type EngineOptions = { webgl: boolean; meter: HTMLElement | null };
 export class SphereEngine {
   private ctx: CanvasRenderingContext2D;
   private gl: GlRenderer | null = null;
-  private colors: Colors = { ink: "#fff", prov: "#888", blue: "#7aa2ff", line: "#444", panel: "#111", sub: "#999", glow: "transparent", font: "sans-serif" };
+  private colors: Colors = { ink: "#fff", blue: "#7aa2ff", line: "#444", panel: "#111", sub: "#999", glow: "transparent", font: "sans-serif" };
   private chars: string[] = [];
-  private registered: boolean[] = [];
   private points = new Float32Array(0);
   private PX = new Float32Array(0);
   private PY = new Float32Array(0);
   private PZ = new Float32Array(0);
   private PS = new Float32Array(0);
   private order: number[] = [];
-  private atlas: { ink: HTMLCanvasElement; prov: HTMLCanvasElement; cols: number } | null = null;
+  private atlas: { ink: HTMLCanvasElement; cols: number } | null = null;
   private w = 0;
   private h = 0;
   private dpr = 1;
@@ -120,12 +119,10 @@ export class SphereEngine {
 
   // ---------- React 쪽에서 부르는 것 ----------
 
-  setKanji(chars: readonly string[], registered: readonly boolean[]) {
-    const same = chars.length === this.chars.length && chars.every((c, i) => c === this.chars[i])
-      && registered.every((r, i) => r === this.registered[i]);
+  setKanji(chars: readonly string[]) {
+    const same = chars.length === this.chars.length && chars.every((c, i) => c === this.chars[i]);
     if (same) return;
     this.chars = [...chars];
-    this.registered = [...registered];
     const n = chars.length;
     this.points = spherePoints(n);
     this.PX = new Float32Array(n);
@@ -213,7 +210,6 @@ export class SphereEngine {
     const get = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
     this.colors = {
       ink: get("--sphere-ink", "#eef1f8"),
-      prov: get("--sphere-prov", "#7d8bab"),
       blue: get("--sphere-blue", "#7aa2ff"),
       line: get("--sphere-line", "rgba(255,255,255,.14)"),
       panel: get("--sphere-node", "rgba(16,20,34,.94)"),
@@ -230,14 +226,13 @@ export class SphereEngine {
     } else {
       this.atlas = this.chars.length ? {
         ink: this.buildAtlas(this.colors.ink),
-        prov: this.buildAtlas(this.colors.prov),
         cols: Math.ceil(Math.sqrt(this.chars.length)),
       } : null;
     }
     this.dirty = true;
   }
 
-  // 2D 한자 판: 모든 한자를 한 번만 그려 둔 그림. 색마다 하나다(등록, 임시).
+  // 2D 한자 판: 모든 한자를 한 번만 그려 둔 그림. 카드가 있든 없든 같은 색이다.
   private buildAtlas(color: string) {
     const cols = Math.ceil(Math.sqrt(this.chars.length));
     const c = document.createElement("canvas");
@@ -253,10 +248,10 @@ export class SphereEngine {
 
   private paintColors() {
     if (!this.gl) return;
-    const ink = hexColor(this.colors.ink), prov = hexColor(this.colors.prov), blue = hexColor(this.colors.blue);
+    const ink = hexColor(this.colors.ink), blue = hexColor(this.colors.blue);
     this.gl.setColors((i): { rgb: Rgb; strong: boolean } => {
       const strong = i === this.sel || this.related.has(i);
-      return { rgb: strong ? blue : this.registered[i] ? ink : prov, strong };
+      return { rgb: strong ? blue : ink, strong };
     });
   }
 
@@ -550,7 +545,7 @@ export class SphereEngine {
         if (a < 0.004) continue;
         const k = this.PS[i] / 20;
         ctx.globalAlpha = a;
-        ctx.fillStyle = strong ? colors.blue : this.registered[i] ? colors.ink : colors.prov;
+        ctx.fillStyle = strong ? colors.blue : colors.ink;
         ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * this.PX[i], dpr * this.PY[i]);
         ctx.fillText(this.chars[i], 0, 0);
         this.perf.drawn++;
@@ -582,7 +577,7 @@ export class SphereEngine {
         ctx.globalAlpha = a;
         // 미리 그려 둔 한자 판에서 한 칸을 떼어 붙인다. 글자를 매번 새로 그리는 것보다 훨씬 싸다
         const size = this.PS[i] / GLYPH;
-        ctx.drawImage(this.registered[i] ? this.atlas.ink : this.atlas.prov, (i % cols) * CELL, Math.floor(i / cols) * CELL,
+        ctx.drawImage(this.atlas.ink, (i % cols) * CELL, Math.floor(i / cols) * CELL,
           CELL, CELL, this.PX[i] - size / 2, this.PY[i] - size / 2, size, size);
       }
       ctx.textAlign = "center";

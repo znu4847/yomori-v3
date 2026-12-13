@@ -5,7 +5,6 @@
 export type GraphColors = {
   ink: string;
   sub: string;
-  prov: string;
   blue: string;
   line: string;
   panel: string;
@@ -14,7 +13,7 @@ export type GraphColors = {
 };
 
 export const DARK: GraphColors = {
-  ink: "#eef1f8", sub: "#9aa3b8", prov: "#7d8bab", blue: "#7aa2ff", line: "rgba(255,255,255,.14)",
+  ink: "#eef1f8", sub: "#9aa3b8", blue: "#7aa2ff", line: "rgba(255,255,255,.14)",
   panel: "rgba(16,20,34,.94)", glow: "rgba(122,162,255,.16)", font: "sans-serif",
 };
 

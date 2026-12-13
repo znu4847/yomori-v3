@@ -45,9 +45,10 @@ describe("한자 상세의 한자 관계", () => {
     ]);
     expect(html.match(/<h2[^>]*>([^<]+)</g)?.map((title) => title.replace(/.*>/, "").replace("<", "")))
       .toEqual(["형태가 비슷한 한자", "구성 요소가 같은 한자"]);
-    // 누를 수 있는 한자가 여섯이고 임시 한자는 점선이다.
+    // 누를 수 있는 한자가 여섯이고 카드가 없는 한자(晴)도 같은 칸이다.
     expect(html.match(/<button[^>]*kanji-tile/g)).toHaveLength(6);
-    expect(html).toContain('class="kanji-tile provisional"');
+    expect(html).toContain('<button type="button" class="kanji-tile"><span lang="ja">晴</span></button>');
+    expect(html).not.toContain("provisional");
     // 소리 부분과 뜻 부분에만 말이 붙는다.
     expect(html.match(/small-tag">([^<]+)/g)?.map((tag) => tag.replace(/.*>/, ""))).toEqual(["뜻", "소리"]);
   });

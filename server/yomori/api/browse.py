@@ -18,7 +18,7 @@ from yomori.config import get_settings
 from yomori.db import get_session, utc_now
 from yomori.importer.expressions import similar_key
 from yomori.models import (
-    Category, Example, Intake, Kanji, KanjiReading, Memo, MemoLink, ReviewState, Word, WordCategory,
+    Category, Example, Intake, Kanji, KanjiReading, Memo, MemoLink, ReviewState, Task, Word, WordCategory,
     WordKanji, WordRelation,
 )
 
@@ -85,6 +85,21 @@ def _filled_by(readings) -> str | None:
     return "에이전트" if "에이전트" in found else next(iter(found), None)
 
 
+# 한자의 뜻과 음훈을 채우는 작업. 화면은 이것이 대기나 진행 중일 때만 그 칸에 "처리 중"을 보인다.
+KANJI_INFO_TASKS = {"meaning": "kanji_meaning", "readings": "kanji_readings"}
+
+
+def _kanji_processing(session: Session, char: str) -> dict[str, bool]:
+    """그 한자의 뜻과 음훈 작업이 대기나 진행 중인가. 작업의 `target["kanji"]`에 그 글자가 든 것을 본다."""
+    rows = session.execute(
+        select(Task.kind, Task.target).where(
+            Task.kind.in_(KANJI_INFO_TASKS.values()), Task.status.in_(("대기", "진행 중")),
+        )
+    ).all()
+    busy = {kind for kind, target in rows if char in (target or {}).get("kanji", ())}
+    return {key: kind in busy for key, kind in KANJI_INFO_TASKS.items()}
+
+
 @router.get("/kanji")
 def list_kanji(session: DatabaseSession):
     kanji = session.scalars(select(Kanji).order_by(*kanji_order)).all()
@@ -130,6 +145,7 @@ def kanji_detail(char: str, session: DatabaseSession):
         "on": on,
         "kun": kun,
         "readings_filled_by": _filled_by(readings),
+        "processing": _kanji_processing(session, kanji.char),
         "word_count": len({word.id for word, _, _ in words}),
         "groups": [
             {"reading_type": kind, "words": word_cards(session, list(by_type[kind].values()))}

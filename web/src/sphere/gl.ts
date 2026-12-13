@@ -100,7 +100,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       colors = new Float32Array(count * 24);
       buffer("aCol", colors, 4, g.DYNAMIC_DRAW);
 
-      // 흰 글자 판. 색은 꼭짓점마다 따로 준다(등록, 임시, 파랑).
+      // 흰 글자 판. 색은 꼭짓점마다 따로 준다(흰색, 파랑).
       // 알파 한 채널만 둔다(RGBA의 1/4). 4096 캔버스를 한 번에 만들면 아이폰 사파리의 캔버스 한도에 걸릴 수 있어 띠로 나눠 올린다.
       g.bindTexture(g.TEXTURE_2D, texture);
       g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);

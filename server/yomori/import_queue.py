@@ -39,14 +39,15 @@ PASTE_NOTE = "붙여넣은 글"
 INTERRUPTED = "넣는 도중 서버가 멈췄다"
 
 
-# 단계. 명세 "v3 워크플로": 형식과 상관없이 읽기 → 검사 → 합치기 → 임시 한자 → 관련어 → 예문.
+# 단계. 명세 "v3 워크플로": 형식과 상관없이 읽기 → 검사 → 합치기 → 한자 정보 → 관련어 → 예문.
+# "한자 정보"는 예전의 "임시 한자"다(2026-12-13 이름만 바꿨다). 키 `provisional`은 관리 화면과 맞춰 그대로 둔다.
 # 읽기는 작업이 없다(서버가 노트를 읽어 단어장에 넣는다). 나머지는 그 넣기의 작업을 종류로 나눠 센다.
 # 방식 B의 `card_agent`는 카드 한 장의 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에 모두 넣어 센다.
 STEPS = (
     ("read", "읽기", ()),
     ("check", "검사", ("check_words", "reading_type", "card_agent")),
     ("merge", "합치기", ("merge_glosses",)),
-    ("provisional", "임시 한자", ("kanji_meaning", "kanji_readings")),
+    ("provisional", "한자 정보", ("kanji_meaning", "kanji_readings")),
     ("relate", "관련어", ("relate", "recheck_relations", "card_agent")),
     ("example", "예문", ("example", "card_agent")),
 )

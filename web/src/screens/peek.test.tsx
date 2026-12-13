@@ -31,7 +31,7 @@ function render(node: ReactNode, fill: (client: QueryClient) => void = () => und
 
 const kanji = (extra: Partial<KanjiData> = {}): KanjiData => ({
   char: "説", status: "등록", book_id: "1322", meaning: "말씀 설", needs_review: false, review_note: null, fixes: [],
-  on: ["せつ", "ぜい"], kun: [{ surface: "説く", reading: "とく" }], readings_filled_by: null, word_count: 12, groups: [], same_on: [], radical: null, similar: [], same_part: [], same_sound: [],
+  on: ["せつ", "ぜい"], kun: [{ surface: "説く", reading: "とく" }], readings_filled_by: null, processing: { meaning: false, readings: false }, word_count: 12, groups: [], same_on: [], radical: null, similar: [], same_part: [], same_sound: [],
   ...extra,
 });
 
@@ -230,7 +230,7 @@ describe("한자 카드", () => {
   const body = (data: KanjiData | undefined, error: Error | null = null) =>
     renderToStaticMarkup(<PeekBody char={data?.char ?? "説"} data={data} error={error} retry={() => undefined} />);
 
-  it("부수가 있으면 한 줄로 보인다. 임시 한자도 같다", () => {
+  it("부수가 있으면 한 줄로 보인다. 카드가 없는 한자도 같다", () => {
     expect(body(kanji({ radical: "言" }))).toContain('<p class="radical-line small"><span class="reading-badge">부수</span><span lang="ja">言</span></p>');
     expect(body(kanji({ status: "임시", radical: "言" }))).toContain('<span lang="ja">言</span></p>');
     expect(body(kanji())).not.toContain("부수");
@@ -248,55 +248,31 @@ describe("한자 카드", () => {
     expect(html).not.toContain("kanji-tile-dot");
   });
 
-  it("임시 한자는 임시라는 표시와 뜻만 보인다", () => {
-    const html = body(kanji({ status: "임시", book_id: null, on: [], kun: [], word_count: 2 }));
-    expect(html).toContain("kanji-tile provisional");
-    expect(html).toContain('<p class="kanji-meaning">말씀 설</p><span class="small-tag">임시</span>');
-    expect(html).not.toContain("ID ");
-    expect(html).not.toContain("단어 ");
-    expect(html).not.toContain("readings");
-    // 뜻이 아직 없으면 그 자리에 처리 중이라고 적는다.
-    expect(body(kanji({ status: "임시", book_id: null, meaning: null }))).toContain('<p class="kanji-meaning">처리 중</p>');
-  });
-
-  // 35에서 임시 한자에 채운 음훈. 한자 상세와 같은 말로 출처를 단다(37).
-  const tags = (html: string) => html.match(/small-tag">([^<]+)/g)?.map((tag) => tag.replace(/.*>/, ""));
-
-  it("상용한자표에서 채운 임시 한자는 음과 훈을 작게 보이고 출처를 단다", () => {
+  // 명세 "v3 한자 상세" 빈 값 · 오류: 카드 유무에 따른 차이가 없다. 단어의 수는 늘 보이고 책 번호는 있을 때만이다.
+  it("카드가 없는 한자도 같은 모양이고 단어의 수를 보인다", () => {
     const html = body(kanji({
-      char: "圧", status: "임시", book_id: null, meaning: "누를 압", word_count: 3,
-      on: ["あつ"], kun: [], readings_filled_by: "사전",
+      char: "圧", status: "임시", book_id: null, meaning: "누를 압", word_count: 3, on: ["あつ"], kun: [], readings_filled_by: "사전",
     }));
-    expect(html).toContain("kanji-tile provisional");
-    expect(tags(html)).toEqual(["임시", "상용한자표에서 채운 음훈"]);
-    expect(html).toContain('<div class="readings small">');
-    expect(html).toContain("<span>あつ</span>");
-    expect(html).not.toContain('class="reading-line kun"');
+    expect(html).toBe(body(kanji({
+      char: "圧", status: "등록", book_id: null, meaning: "누를 압", word_count: 3, on: ["あつ"], kun: [], readings_filled_by: null,
+    })));
+    expect(html).toContain('<span class="kanji-tile"><span lang="ja">圧</span></span>');
+    expect(html).toContain("단어 3");
     expect(html).not.toContain("ID ");
-    expect(html).not.toContain("단어 ");
-  });
-
-  it("에이전트가 채운 임시 한자는 에이전트가 채운 음훈이라고 단다", () => {
-    const html = body(kanji({
-      char: "孟", status: "임시", book_id: null, meaning: "맏 맹",
-      on: ["もう"], kun: [{ surface: "孟", reading: "かしら" }], readings_filled_by: "에이전트",
-    }));
-    expect(tags(html)).toEqual(["임시", "에이전트가 채운 음훈"]);
     expect(html).toContain('<div class="readings small">');
-    expect(html).toContain('<span class="kun-reading">かしら</span>');
+    for (const gone of ["provisional", "임시", "small-tag", "채운 음훈"]) expect(html).not.toContain(gone);
   });
 
-  it("음훈을 채우지 않은 임시 한자는 전과 같다", () => {
-    const html = body(kanji({ status: "임시", book_id: null, on: [], kun: [], readings_filled_by: null }));
-    expect(tags(html)).toEqual(["임시"]);
-    expect(html).not.toContain("readings");
-    expect(html).not.toContain("채운 음훈");
-  });
-
-  it("등록 한자에는 출처의 꼬리표가 없다", () => {
-    const html = body(kanji({ readings_filled_by: "사전" }));
-    expect(html).not.toContain("small-tag");
-    expect(html).toContain('<div class="readings small">');
+  it("빈 칸은 그 칸의 작업이 대기나 진행 중일 때만 처리 중이다", () => {
+    const empty = { status: "임시" as const, book_id: null, meaning: null, on: [], kun: [] };
+    const quiet = body(kanji(empty));
+    expect(quiet).not.toContain("처리 중");
+    expect(quiet).not.toContain("kanji-meaning");
+    expect(quiet).not.toContain("readings");
+    expect(body(kanji({ ...empty, processing: { meaning: true, readings: false } })))
+      .toContain('<p class="kanji-meaning">처리 중</p>');
+    expect(body(kanji({ ...empty, meaning: "맏 맹", processing: { meaning: false, readings: true } })))
+      .toContain('<p class="readings-pending small">음훈 처리 중</p>');
   });
 
   it("확인 필요가 있는 한자는 한자 칸에 점을 찍는다", () => {

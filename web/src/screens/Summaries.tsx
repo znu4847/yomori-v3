@@ -3,7 +3,7 @@ import { useKanjiDetail, useWordDetail } from "../api/hooks";
 import type { WordCell } from "../api/types";
 import { Glosses } from "../parts/DetailParts";
 import { QueryError } from "../parts/Feedback";
-import { Readings } from "../parts/Readings";
+import { KanjiReadings, kanjiMeaning } from "../parts/Readings";
 import { isKanaOnly, kanjiItem, wordItem } from "../parts/WordList";
 import type { DetailProps } from "../registry";
 import { useApp, useNav } from "../state/app";
@@ -46,9 +46,9 @@ export function KanjiSummary({ item, nodeId }: DetailProps) {
   return <article className="summary">
     <button type="button" className="kanji-summary-heading" onClick={() => nav.goTo(nodeId)}>
       <span className="summary-kanji" lang="ja">{data.char}</span>
-      <span>{data.meaning || (data.status === "임시" ? "처리 중" : "")}</span>
+      <span>{kanjiMeaning(data)}</span>
     </button>
-    <Readings on={data.on} kun={data.kun} small />
+    <KanjiReadings data={data} small />
     <section className="summary-section">
       <h2 className="section-title">단어</h2>
       <div className="pill-list summary-words">

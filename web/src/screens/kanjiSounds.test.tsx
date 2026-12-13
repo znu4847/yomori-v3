@@ -23,11 +23,11 @@ describe("한자 상세의 소리가 비슷한 한자", () => {
     }]);
     expect(html).toContain("소리가 비슷한 한자");
     expect(html).toContain('<span lang="ja">青</span><span class="same-sound-readings" lang="ja">セイ・<wbr/>ショウ</span>');
-    // 단어장의 한자 둘(임시는 점선)이 먼저이고 사전에만 있는 한자가 흐리게 뒤에 온다.
+    // 단어장의 한자 둘(카드가 없는 것도 같은 칸)이 먼저이고 사전에만 있는 한자가 흐리게 뒤에 온다.
     const tiles = [...html.matchAll(/<button[^>]*class="([^"]+)"[^>]*><span lang="ja">(.)<\/span>/g)]
       .map(([, className, char]) => [char, className]);
     expect(tiles).toEqual([
-      ["青", "kanji-tile"], ["情", "kanji-tile provisional"], ["晴", "kanji-tile dictionary-only"],
+      ["青", "kanji-tile"], ["情", "kanji-tile"], ["晴", "kanji-tile dictionary-only"],
     ]);
     // 눌리지 않고 탭 키로도 들르지 않는다.
     expect(html).toContain('aria-disabled="true" tabindex="-1" aria-label="晴, 단어장에 없다"');

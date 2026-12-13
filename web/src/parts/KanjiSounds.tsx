@@ -29,8 +29,8 @@ export function KanjiSounds({ groups, open }: { groups: SameSound[]; open?: Open
         </span>
       </span>
       <div className="same-on-tiles">
-        {kanji.map(({ char, status, has_review }) =>
-          <KanjiTile key={char} char={char} status={status} hasReview={has_review}
+        {kanji.map(({ char, has_review }) =>
+          <KanjiTile key={char} char={char} hasReview={has_review}
             onClick={() => openKanji(char, "kanji_same_sound")} />)}
         {others.map((char) => <DictionaryTile key={char} char={char} />)}
       </div>

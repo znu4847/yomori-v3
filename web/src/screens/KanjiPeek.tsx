@@ -6,7 +6,7 @@ import type { KanjiDetail } from "../api/types";
 import { QueryError } from "../parts/Feedback";
 import { AllRelations, RadicalLine } from "../parts/KanjiRelations";
 import { KanjiTile } from "../parts/KanjiTile";
-import { Readings, readingsFilledTag } from "../parts/Readings";
+import { KanjiReadings, kanjiMeaning } from "../parts/Readings";
 import { kanjiItem } from "../parts/WordList";
 import { liftAbove, settle } from "../parts/lift";
 import type { OpenKanji } from "../parts/openKanji";
@@ -40,35 +40,26 @@ export function swipeCloses(down: number, speed: number) {
   return down >= 56 || (down >= 16 && speed >= 0.5);
 }
 
-// 한자, 뜻, ID, 단어의 수, 음과 훈, 부수. 임시 한자는 ID와 단어의 수 대신 임시라는 표시를 단다.
-// 35에서 채운 음훈이 있으면 그것도 보이고 "임시" 옆에 어디서 채웠는지 단다(37).
+// 한자, 뜻, 책 번호(있을 때만), 단어의 수, 음과 훈, 부수. 카드가 있든 없든 같은 모양이다(명세 "v3 한자 상세").
 export function PeekBody({ char, data, error, retry }: {
   char: string;
   data: KanjiDetail | undefined;
   error: Error | null;
   retry: () => void;
 }) {
-  const provisional = data?.status === "임시";
-  const filledTag = provisional ? readingsFilledTag(data.readings_filled_by) : null;
+  const meaning = data && kanjiMeaning(data);
   return <div className="kanji-peek-body">
-    <KanjiTile char={char} status={data?.status ?? "등록"} hasReview={data?.needs_review} />
+    <KanjiTile char={char} hasReview={data?.needs_review} />
     <div className="kanji-peek-info">
       {error
         ? <QueryError error={error} retry={retry} missing="없는 한자다" />
         : data && <>
           <div className="kanji-title">
-            <p className="kanji-meaning">{data.meaning || (provisional ? "처리 중" : null)}</p>
-            {provisional
-              ? <>
-                <span className="small-tag">임시</span>
-                {filledTag && <span className="small-tag">{filledTag}</span>}
-              </>
-              : <>
-                {data.book_id && <span className="kanji-id">ID {data.book_id}</span>}
-                <span className="kanji-id">단어 {data.word_count}</span>
-              </>}
+            {meaning && <p className="kanji-meaning">{meaning}</p>}
+            {data.book_id && <span className="kanji-id">ID {data.book_id}</span>}
+            <span className="kanji-id">단어 {data.word_count}</span>
           </div>
-          {(!provisional || data.on.length > 0 || data.kun.length > 0) && <Readings on={data.on} kun={data.kun} small />}
+          <KanjiReadings data={data} small />
           <RadicalLine radical={data.radical} small />
         </>}
     </div>

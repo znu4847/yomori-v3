@@ -46,17 +46,9 @@
   line-height: 1;
 }
 
-.kanji-tile.provisional {
-  border: var(--provisional-stroke) dashed var(--provisional-line);
-}
-
 .kanji-tile.selected {
   border: var(--strong-stroke) solid var(--blue);
   background: var(--blue-soft);
-}
-
-.kanji-tile.provisional.selected {
-  border-style: dashed;
 }
 
 .kanji-tile-dot {

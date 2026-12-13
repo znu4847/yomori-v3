@@ -9,10 +9,6 @@
   background: var(--kanji-heading-bg);
 }
 
-.kanji-heading.provisional {
-  border: var(--strong-stroke) dashed var(--provisional-outline);
-}
-
 .kanji-character {
   flex: none;
   font-size: var(--font-88);
@@ -44,20 +40,14 @@
   font-size: var(--font-14);
 }
 
-.provisional-copy {
-  display: grid;
-  gap: var(--s6);
-  color: var(--secondary);
+/* 음훈 칸의 작업이 대기나 진행 중일 때만 음과 훈 대신 보인다. */
+.readings-pending {
+  color: var(--muted);
   font-size: var(--font-15);
 }
 
-.provisional-copy .muted {
+.readings-pending.small {
   font-size: var(--font-13);
-}
-
-/* 임시 한자에 채운 음훈이 있으면 그 아래에 띄운다(35). */
-.readings + .provisional-copy {
-  margin-top: var(--s12);
 }
 
 .kanji-words {

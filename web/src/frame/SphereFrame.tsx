@@ -145,7 +145,7 @@ export function SphereFrame() {
   }, []);
 
   useEffect(() => {
-    engineRef.current?.setKanji(items.map((cell) => cell.char), items.map((cell) => cell.status === "등록"));
+    engineRef.current?.setKanji(items.map((cell) => cell.char));
   }, [items]);
 
   const rolledTo = useRef<{ char: string | null; list: Map<string, number> | null }>({ char: null, list: null });
@@ -170,8 +170,8 @@ export function SphereFrame() {
   }, [currentId, face]);
 
   // ---------- 되돌아보기 ----------
-  // 지나온 길이 비면 지금 고른 한자 하나로 시작한다. 고른 것도 없으면 맨 앞의 등록 한자다
-  const seed = selected ?? items.find((cell) => cell.status === "등록")?.char ?? items[0]?.char ?? null;
+  // 지나온 길이 비면 지금 고른 한자 하나로 시작한다. 고른 것도 없으면 맨 앞의 한자다
+  const seed = selected ?? items[0]?.char ?? null;
   const branchChars = useMemo(() => graphOpen ? branchKanji(trail, seed) : [], [graphOpen, trail, seed]);
   const branchDetails = useQueries({
     queries: branchChars.map((char) => ({

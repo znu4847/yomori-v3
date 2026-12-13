@@ -46,9 +46,9 @@ export function ComponentKanjiList({ items, onSelect, summary = false }: {
   summary?: boolean;
 }) {
   return <div className={summary ? "component-kanji-list summary-cards" : "component-kanji-list"}>
-    {items.map(({ char, meaning, status, reading_type }, index) => <button className="component-kanji" type="button"
+    {items.map(({ char, meaning, reading_type }, index) => <button className="component-kanji" type="button"
       key={`${char}-${index}`} onClick={() => onSelect(char)}>
-      <KanjiTile char={char} status={status} />
+      <KanjiTile char={char} />
       <span className="component-kanji-info">
         {meaning && <span className="component-meaning">{meaning}</span>}
         {!summary && reading_type !== "모름" && <span className={"component-reading-type " + readingColors[reading_type]}>
