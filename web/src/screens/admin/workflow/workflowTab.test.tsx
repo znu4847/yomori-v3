@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FAKE_RUN, FakeServer, SNOW_FINAL, SNOW_TASK } from "./fake";
 import type { FakeScene } from "./fake";
+import { FoldParts } from "./Flow";
 import { forgetWorkflowMemory, WorkflowTab } from "./WorkflowTab";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -417,7 +419,10 @@ describe("완료 로그", () => {
     expect($(".wf-ev-final")?.textContent).toContain("마지막 답");
     expect($(".wf-thinking")).toBeNull();
     expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
-    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드방식 Bgpt-5.6-luna19분 전 시작19분38만 토큰");
+    expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드카드 에이전트gpt-5.6-luna19분 전 시작19분38만 토큰");
+    // 방식은 서버의 이름표로 적고, 한 줄 설명은 머리 아래와 마우스를 올린 때에 있다
+    expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다");
+    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "카드 에이전트")?.title).toContain("에이전트 하나가 맡는다");
     // 데스크톱은 요약이 단계 줄(B는 에이전트가 한 일)의 자리에 들고, 확대하면 돌아온다. 토큰 줄은 늘 있다
     expect($(".wf-work")).toBeNull();
     expect($(".wf-tokens")).not.toBeNull();
@@ -492,8 +497,8 @@ function groupedServer(scene: FakeScene = "running") {
     { type: "call", at: null, tokens: null, call_id: "c2", tool: "check_example", arguments: { word_id: 1 }, response: 2 },
     { type: "call", at: null, tokens: null, call_id: "c3", tool: "check_example", arguments: { word_id: 2 }, response: 2 },
     { type: "call", at: null, tokens: null, call_id: "c4", tool: "check_examples", arguments: {}, response: 2 },
-    { type: "result", at: null, tokens: null, call_id: "c2", text: "{}", response: 2 },
-    { type: "result", at: null, tokens: null, call_id: "c3", text: "{}", response: 2 },
+    { type: "result", at: null, tokens: null, call_id: "c2", text: '{"passes": true, "reasons": []}', response: 2 },
+    { type: "result", at: null, tokens: null, call_id: "c3", text: '{"passes": false, "reasons": ["읽기가 다르다"]}', response: 2 },
     { type: "refused", at: null, tokens: null, call_id: "c4", message: "그런 도구가 없다", response: 2 },
   );
   return grouped;
@@ -570,7 +575,7 @@ describe("모델 응답별 묶음", () => {
     media("tablet");
     await mount(groupedServer());
     const fold = $<HTMLButtonElement>(".wf-fold-calls");
-    expect(fold?.textContent).toContain("check_example× 2 · 2개 통과");
+    expect(fold?.textContent).toContain("check_example× 2 · 통과 1 · 불통과 1");
     expect(fold?.getAttribute("aria-expanded")).toBe("false");
     expect($('.wf-ev-open[data-call-seq="5"]')).toBeNull();
     await click(fold);
@@ -590,10 +595,10 @@ describe("모델 응답별 묶음", () => {
       "응답 1 · –:–:– · 도구 1개 · 5,215 토큰", "응답 2 · –:–:– · 도구 3개 · 5,798 토큰"]);
     expect($$(".wf-tgroup .wf-tt")).toHaveLength(0);
     const fold = $<HTMLButtonElement>(".wf-trow-fold .wf-trow-button");
-    expect(fold?.textContent).toContain("2개 통과");
+    expect(fold?.textContent).toContain("통과 1 · 불통과 1");
     await click(fold);
     expect($$(".wf-trow.is-nested").map((row) => row.querySelector(".wf-num")?.textContent)).toEqual(["04.1", "04.2"]);
-    expect($(".wf-trow-fold .wf-trow-button")?.getAttribute("aria-label")).toBe("check_example 2번 호출, 2개 통과, 접기");
+    expect($(".wf-trow-fold .wf-trow-button")?.getAttribute("aria-label")).toBe("check_example 2번 호출, 통과 1 · 불통과 1, 접기");
     // 작업 목록으로 돌아갔다 다시 확대해도 편 것이 남는다
     await click(button("작업 목록 보기"));
     await click(button("흐름 확대"));
@@ -618,5 +623,17 @@ describe("모델 응답별 묶음", () => {
     await mount(grouped);
     expect($$(".wf-flow-phone .wf-resp-head").map((head) => head.textContent?.split(" · ")[0])).toEqual(["응답 1", "응답 2", "응답 3"]);
     expect(button("이전 기록 1개 보기 ›")).not.toBeNull();
+  });
+});
+
+describe("접은 호출의 거절", () => {
+  it("거절만 빨갛게 적고, 사이의 점은 빨갛지 않다", () => {
+    const base = { at: null, tokens: null, attempt: 1 };
+    const call = (seq: number) => ({ ...base, seq, type: "call" as const, call_id: `c${seq}`, tool: "add_example" });
+    const html = renderToStaticMarkup(<FoldParts tool="add_example" views={[
+      { call: call(1), reply: { ...base, seq: 11, type: "result", call_id: "c1", text: '{"example_id": 3, "count": 1}' }, state: "received" },
+      { call: call(2), reply: { ...base, seq: 12, type: "refused", call_id: "c2", message: "이미 셋이다" }, state: "refused" },
+    ]} />);
+    expect(html).toBe('<span>넣음 1</span><span aria-hidden="true"> · </span><span class="wf-fold-refused">거절 1</span>');
   });
 });

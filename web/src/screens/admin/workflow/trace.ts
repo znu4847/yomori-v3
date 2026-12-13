@@ -35,10 +35,6 @@ export function formatName(format: NoteFormat | null) {
   return format ? FORMAT_NAMES[format] ?? format : DASH;
 }
 
-export function modeName(mode: string | null) {
-  return mode ? `방식 ${mode}` : `방식 ${DASH}`;
-}
-
 export type Tone = "running" | "done" | "waiting" | "error" | "muted";
 
 export function currentStep(steps: WorkflowStep[]) {
@@ -298,13 +294,50 @@ export function tableItems(trace: TaskTrace): { items: FlowItem[]; final: TaskEv
   return { items, final };
 }
 
-// 접은 호출의 요약: "9개 통과", "8개 통과 · 1개 거절". 통과는 서버가 받아 결과를 돌려준 것이다(거절이 아니다)
-const FOLD_STATE: Record<CallState, string> = { received: "통과", refused: "거절", waiting: "응답 대기", missing: "기록 없음" };
+// 접은 호출의 요약. 서버의 거절과 도구의 판정을 나눈다(명세 "워크플로 탭", 2026-12-14).
+// - 도구의 판정은 결과에 있는 것만 읽는다: check_example은 passes로 "통과 7 · 불통과 2", add_example은 넣은 예문의
+//   번호(example_id)가 있으면 "넣음 3". 판정이 없는 결과(그 밖의 도구, 읽지 못한 결과)는 "결과 9"다
+// - 거절이 있으면 "거절 1"을 더한다(화면은 빨갛게). 없으면 적지 않는다
+// - 답이 아직 없는 호출은 "응답 대기 n", 기록이 없는 호출은 "기록 없음 n"
+export type FoldPart = { text: string; refused?: boolean };
 
-export function foldSummary(views: CallView[]) {
-  const order: CallState[] = ["received", "refused", "waiting", "missing"];
-  return order.map((state) => [state, views.filter((view) => view.state === state).length] as const)
-    .filter(([, n]) => n > 0).map(([state, n]) => `${n}개 ${FOLD_STATE[state]}`).join(" · ");
+function resultOf(view: CallView): Record<string, unknown> | null {
+  if (view.state !== "received" || !view.reply?.text) return null;
+  try {
+    const value: unknown = JSON.parse(view.reply.text);
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+type Verdict = "통과" | "불통과" | "넣음" | "결과";
+
+function verdictOf(tool: string, view: CallView): Verdict {
+  const result = resultOf(view);
+  if (tool === "check_example" && typeof result?.passes === "boolean") return result.passes ? "통과" : "불통과";
+  if (tool === "add_example" && result && typeof result.example_id === "number") return "넣음";
+  return "결과";
+}
+
+export function foldParts(tool: string, views: CallView[]): FoldPart[] {
+  const verdicts = new Map<Verdict, number>();
+  for (const view of views) {
+    if (view.state !== "received") continue;
+    const verdict = verdictOf(tool, view);
+    verdicts.set(verdict, (verdicts.get(verdict) ?? 0) + 1);
+  }
+  const parts: FoldPart[] = (["통과", "불통과", "넣음", "결과"] as const)
+    .filter((verdict) => verdicts.has(verdict)).map((verdict) => ({ text: `${verdict} ${verdicts.get(verdict)}` }));
+  const counted = (state: CallState) => views.filter((view) => view.state === state).length;
+  if (counted("waiting")) parts.push({ text: `응답 대기 ${counted("waiting")}` });
+  if (counted("missing")) parts.push({ text: `기록 없음 ${counted("missing")}` });
+  if (counted("refused")) parts.push({ text: `거절 ${counted("refused")}`, refused: true });
+  return parts;
+}
+
+export function foldSummary(tool: string, views: CallView[]) {
+  return foldParts(tool, views).map((part) => part.text).join(" · ");
 }
 
 // 묶음 머리: "응답 3 · 12:01:02 · 도구 9개 · 5,215 토큰". 응답마다의 입력·출력·캐시는 기록에 없어 총만 적는다.

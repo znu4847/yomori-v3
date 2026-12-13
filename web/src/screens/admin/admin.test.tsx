@@ -10,7 +10,7 @@ import { AdminLayout, RunTabView, TabBar } from "./AdminPage";
 import { ImportTable, makeSender, NewImportPanel } from "./ImportTab";
 import { cellText, elapsedText, startedText, statusText, tokenText } from "./importList";
 import {
-  B_ONLY, canRun, fileSizeProblem, newRequestKey, NOTE_MAX_BYTES, noteSize, pasteProblem, TOO_LARGE, unanswered, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
+  bOnly, canRun, fileSizeProblem, newRequestKey, NOTE_MAX_BYTES, noteSize, pasteProblem, TOO_LARGE, unanswered, extensionProblem, fileProblem, formReducer, INITIAL_FORM, NOT_UTF8, noteInput, utf8Problem, willRegister,
 } from "./newImport";
 import type { Form, FormAction } from "./newImport";
 import { cancelMessage, RunTab, WaitingView } from "./RunTab";
@@ -185,6 +185,31 @@ describe("넣기 목록", () => {
     expect(head).toEqual(["id", "note", "format", "mode", "words", "status", "started", "elapsed", "tokens"]);
   });
 
+  it("방식은 서버의 이름표로 적고 설명은 마우스를 올리면 보인다. 이름표에 없는 코드는 코드 그대로", () => {
+    const modes = new Map([
+      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" }],
+      ["B", { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다" }],
+    ]);
+    expect(cellText(item({ mode: "B" }), "mode", now, modes)).toBe("카드 에이전트");
+    expect(cellText(item({ mode: "C" as ImportItem["mode"] }), "mode", now, modes)).toBe("C");
+    expect(cellText(item({ mode: "B" }), "mode", now)).toBe("B");
+    const html = render(<ImportTable now={now} narrow={false} onOpen={() => {}} modes={modes} items={[item({ mode: "v2" })]} />);
+    expect(html).toContain('<td class="col-mode" title="코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다">단계별 · 도구 없음</td>');
+  });
+
+  it("새로 넣기의 방식 단추는 이름표로 적고, 고른 방식의 한 줄 설명을 그 아래에 보인다", () => {
+    const modes = new Map([
+      ["v2", { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" }],
+      ["A", { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" }],
+    ]);
+    const form = { ...pasted("雪"), mode: "A" as const };
+    const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} modes={modes} />);
+    const buttons = [...html.matchAll(/<button[^>]*class="admin-mode[^"]*"[^>]*>([^<]+)</g)].map((match) => match[1]);
+    expect(buttons).toEqual(["단계별 · 도구 없음", "단계별 · 사전 찾기", "B"]);
+    expect(html).toContain('<p class="admin-hint admin-mode-about" id="admin-mode-about">단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다</p>');
+    expect(html).toContain('aria-describedby="admin-mode-about"');
+  });
+
   it("좁은 화면은 번호, 노트 다음에 상태를 먼저 보인다", () => {
     const html = render(<ImportTable now={now} narrow onOpen={() => {}} items={[item()]} />);
     const head = [...html.matchAll(/<th scope="col" class="col-(\w+)"/g)].map((match) => match[1]);
@@ -325,7 +350,7 @@ describe("새로 넣기: 방식 B", () => {
     expect(form.noB).toBe(true);
     expect(canRun(form)).toBe(false);
     const html = render(<NewImportPanel form={form} dispatch={() => {}} onRun={() => {}} onChoose={() => {}} />);
-    expect(html).toContain(B_ONLY);
+    expect(html).toContain(bOnly("B"));
     expect(html).toMatch(/<button type="button" aria-pressed="true" disabled="" class="admin-mode on blocked">B</);
     // 다시 고른다. B는 다시 고를 수 없다
     const again = apply(form, { type: "mode", mode: "A" });

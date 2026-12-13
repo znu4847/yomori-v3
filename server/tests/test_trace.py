@@ -573,6 +573,19 @@ def test_events_carry_the_model_response_they_belong_to(session, client, agent):
         ("call", None), ("result", None), ("error", None)]
 
 
+def test_modes_have_screen_names_and_lines(client):
+    items = {item["code"]: item for item in client.get("/api/modes").json()["items"]}
+    assert {code: item["name"] for code, item in items.items()} == {
+        "v2": "단계별 · 도구 없음", "A": "단계별 · 사전 찾기", "B": "카드 에이전트", "C": "단어 에이전트"}
+    assert {code: item["about"] for code, item in items.items()} == {
+        "v2": "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다",
+        "A": "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다",
+        "B": "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다",
+        "C": "단어장에 없는 한자는 한자마다 에이전트가 도구로 조사하고, 단어는 몇 개씩 묶어 에이전트가 검사, 관련어, 예문을 맡는다. "
+             "차례와 도구는 에이전트가 정한다",
+    }
+
+
 def test_tool_catalog_gives_each_tool_its_use_and_line(client):
     items = {item["name"]: item for item in client.get("/api/tools").json()["items"]}
     assert items["read_card"] == {"name": "read_card", "use": "보기", "about": "맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다"}

@@ -190,6 +190,13 @@
   color: var(--admin-secondary);
 }
 
+/* 방식의 한 줄 설명(명세 "형식 판별"의 방식 이름) */
+.wf .wf-mode-about {
+  flex-basis: 100%;
+  color: var(--admin-secondary);
+  font-size: 13px;
+}
+
 .wf-error {
   padding: 12px 16px;
   border-radius: var(--admin-radius-control);
@@ -1648,6 +1655,11 @@
   font-size: 13px;
   font-weight: var(--admin-weight-medium);
   white-space: nowrap;
+}
+
+.wf-fold-refused {
+  color: var(--admin-status-error-fg);
+  font-weight: var(--admin-weight-bold);
 }
 
 .wf-fold-mark {

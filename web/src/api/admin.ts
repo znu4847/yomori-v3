@@ -290,3 +290,17 @@ export function useToolCatalog() {
     staleTime: Infinity,
   });
 }
+
+// 방식의 화면 이름과 한 줄 설명(`GET /api/modes`, 서버 `yomori/values.py`의 MODE_NAMES). API와 데이터는 코드(v2, A, B …)이고,
+// 화면은 이 이름을 쓴다. 여기에 없는 코드는 코드 그대로 보인다.
+export type ModeInfo = { code: string; name: string; about: string | null };
+export type ModeNames = Map<string, ModeInfo>;
+
+export function useModeNames() {
+  return useQuery({
+    queryKey: ["modes"],
+    queryFn: ({ signal }) => fetchApi<{ items: ModeInfo[] }>("/modes", { signal }),
+    select: (body): ModeNames => new Map(body.items.map((item) => [item.code, item])),
+    staleTime: Infinity,
+  });
+}

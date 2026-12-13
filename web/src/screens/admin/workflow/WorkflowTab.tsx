@@ -5,10 +5,11 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AgentWork, Workflow, WorkflowResult, WorkflowStep } from "../../../api/admin";
 import {
-  isActive, isTaskFinished, tasksKey, traceMissing, useTaskTrace, useWorkflow, useWorkflowTasks,
+  isActive, isTaskFinished, tasksKey, traceMissing, useModeNames, useTaskTrace, useWorkflow, useWorkflowTasks,
 } from "../../../api/admin";
 import { QueryError } from "../../../parts/Feedback";
 import { TokenBreakdown } from "../../../parts/TokenBreakdown";
+import { modeText } from "../importList";
 import { noteName } from "../tabs";
 import { CallDialog } from "./CallDialog";
 import { FlowPanel, PhoneFlow } from "./Flow";
@@ -20,7 +21,7 @@ import { Badge, newScrollMemory, useLayout, useNow } from "./parts";
 import type { Layout } from "./parts";
 import { TaskList, TaskStrip } from "./TaskList";
 import {
-  ago, autoTask, callView, count, DASH, duration, finalOf, formatName, fraction, modeName, tokenText, workflowBadge,
+  ago, autoTask, callView, count, DASH, duration, finalOf, formatName, fraction, tokenText, workflowBadge,
 } from "./trace";
 import "../../../styles/admin-tokens.css";
 import "../../../styles/admin-workflow.css";
@@ -67,9 +68,11 @@ function tableMemory(memory: RunMemory, taskId: number) {
   return table;
 }
 
-function Meta({ items }: { items: { label?: string; value: string; strong?: boolean }[] }) {
+type MetaItem = { label?: string; value: string; strong?: boolean; title?: string };
+
+function Meta({ items }: { items: MetaItem[] }) {
   return <ul className="wf-meta">
-    {items.map((item, index) => <li key={index} className={item.strong ? "is-strong" : undefined}>
+    {items.map((item, index) => <li key={index} className={item.strong ? "is-strong" : undefined} title={item.title}>
       {item.label && <span className="wf-meta-label">{item.label}</span>}{item.value}
     </li>)}
   </ul>;
@@ -97,24 +100,30 @@ function HeadLine({ workflow, layout, toggle }: { workflow: Workflow; layout: La
   const started = ago(workflow.started_at, now);
   const elapsed = duration(workflow.elapsed_s);
   const tokens = tokenText(workflow.tokens);
+  // 방식은 화면 이름으로 적고, 한 줄 설명은 머리 아래에 둔다(마우스를 올려도 보인다)
+  const modes = useModeNames().data;
+  const mode = modeText(workflow.mode, modes);
+  const modeAbout = (workflow.mode && modes?.get(workflow.mode)?.about) || undefined;
+  const about = modeAbout && <p className="wf-mode-about">{mode} <span aria-hidden="true">·</span> {modeAbout}</p>;
   const title = <h2 className="wf-title"><span className="wf-run">#{workflow.id}</span> {noteName(workflow.note, workflow.source)}</h2>;
   if (layout === "desktop") {
     return <header className="wf-head wf-head-desktop">
       {title}
       <Badge tone={badge.tone}>{badge.text}</Badge>
       <Meta items={[
-        { value: formatName(workflow.format) }, { value: modeName(workflow.mode) }, { value: workflow.model ?? DASH },
+        { value: formatName(workflow.format) }, { value: mode, title: modeAbout }, { value: workflow.model ?? DASH },
         { value: workflow.started_at ? `${started} 시작` : `시작 ${DASH}` },
         { value: live && workflow.elapsed_s !== null ? `${elapsed} 경과` : elapsed, strong: true },
         { value: `${tokens} 토큰`, strong: true },
       ]} />
       {toggle}
       <FormatChip workflow={workflow} />
+      {about}
     </header>;
   }
   const kind = [
     { label: layout === "phone" ? undefined : "형식", value: formatName(workflow.format) },
-    { label: "방식", value: workflow.mode ?? DASH },
+    { label: "방식", value: mode, title: modeAbout },
     { label: "모델", value: workflow.model ?? DASH },
   ];
   const time = [
@@ -129,12 +138,14 @@ function HeadLine({ workflow, layout, toggle }: { workflow: Workflow; layout: La
       <Meta items={time} />
       {toggle}
       <FormatChip workflow={workflow} />
+      {about}
     </header>;
   }
   return <header className="wf-head wf-head-tablet">
     <div className="wf-head-line">{title}<Badge tone={badge.tone}>{badge.text}</Badge><Meta items={time} />{toggle}</div>
     <Meta items={kind} />
     <FormatChip workflow={workflow} />
+    {about}
   </header>;
 }
 

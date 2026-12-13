@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { TaskEvent, TaskTrace, WorkflowTask } from "../../../api/admin";
 import { isTaskFinished, useToolCatalog } from "../../../api/admin";
-import { FlowEmpty, ToolHead, traceBadge } from "./Flow";
+import { FlowEmpty, FoldParts, ToolHead, traceBadge } from "./Flow";
 import type { Catalog } from "./Flow";
 import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
 import type { ScrollMemory } from "./parts";
@@ -83,14 +83,14 @@ function FoldRow({ tool, views, open, onToggle, ...props }: {
   return <>
     <li className="wf-trow wf-trow-call wf-trow-fold" data-seq={views[0].call.seq}>
       <button type="button" className="wf-trow-button" aria-expanded={open}
-        aria-label={`${tool} ${views.length}번 호출, ${foldSummary(views)}, ${open ? "접기" : "펼치기"}`} onClick={onToggle}>
+        aria-label={`${tool} ${views.length}번 호출, ${foldSummary(tool, views)}, ${open ? "접기" : "펼치기"}`} onClick={onToggle}>
         <span className="wf-tcell wf-tcell-record">
           <span className="wf-num wf-num-call">{props.number}</span>
           <ToolHead tool={tool} catalog={props.catalog} large
             extra={<span className="wf-fold-count">× {views.length}</span>} />
         </span>
         <span className="wf-tcell wf-tcell-input" />
-        <span className="wf-tcell wf-tcell-output"><span className="wf-out">{foldSummary(views)}</span></span>
+        <span className="wf-tcell wf-tcell-output"><span className="wf-out"><FoldParts tool={tool} views={views} /></span></span>
         <span className="wf-tcell wf-tcell-state" />
         <span className={`wf-tcell wf-chev wf-fold-mark${open ? " is-open" : ""}`} aria-hidden="true">›</span>
       </button>

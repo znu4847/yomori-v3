@@ -2,18 +2,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
-import { chooseFormat, importListKey, submitNote, useImportList } from "../../api/admin";
-import type { ImportItem, NoteFormat } from "../../api/admin";
+import { chooseFormat, importListKey, submitNote, useImportList, useModeNames } from "../../api/admin";
+import type { ImportItem, ModeNames, NoteFormat } from "../../api/admin";
 import { ApiError } from "../../api/fetch";
 import { QueryError } from "../../parts/Feedback";
 import { useNarrow } from "../../state/narrow";
 import { useReadOnly } from "../../state/readOnly";
 import {
-  cellText, COLUMN_NAMES, NARROW_COLUMNS, newestFirst, statusText, statusTone, WIDE_COLUMNS,
+  cellText, COLUMN_NAMES, modeText, NARROW_COLUMNS, newestFirst, statusText, statusTone, WIDE_COLUMNS,
 } from "./importList";
 import type { ColumnKey } from "./importList";
 import {
-  B_ONLY, canRun, FILE_HINT, fileProblem, KANJI_ONLY, FORMATS, inputLocked, isRejection, MODES, modeBlocked, newRequestKey, noteInput, pasteProblem, unanswered,
+  bOnly, canRun, FILE_HINT, fileProblem, KANJI_ONLY, FORMATS, inputLocked, isRejection, MODES, modeBlocked, newRequestKey, noteInput, pasteProblem, unanswered,
   probabilityText, REJECT_TAGS,
   willRegister,
 } from "./newImport";
@@ -29,11 +29,13 @@ export function StatusPill({ item }: { item: Pick<ImportItem, "status" | "positi
   </span>;
 }
 
-export function ImportTable({ items, narrow, now, onOpen }: {
+// modes: 방식의 화면 이름표(`useModeNames`). 없으면(받기 전) 코드 그대로다
+export function ImportTable({ items, narrow, now, onOpen, modes }: {
   items: ImportItem[];
   narrow: boolean;
   now: number;
   onOpen: (id: number) => void;
+  modes?: ModeNames;
 }) {
   const columns: ColumnKey[] = narrow ? NARROW_COLUMNS : WIDE_COLUMNS;
   return <div className="admin-table-scroll">
@@ -47,6 +49,11 @@ export function ImportTable({ items, narrow, now, onOpen }: {
             <button type="button" className="admin-note-button" onClick={(event) => { event.stopPropagation(); onOpen(item.id); }}>
               {cellText(item, key, now)}</button>
           </th>;
+          if (key === "mode") {
+            // 방식의 한 줄 설명은 마우스를 올리면 보인다(넣기를 열면 워크플로 머리에도 있다)
+            return <td key={key} className="col-mode" title={(item.mode && modes?.get(item.mode)?.about) || undefined}>
+              {cellText(item, key, now, modes)}</td>;
+          }
           return <td key={key} className={"col-" + key}>{cellText(item, key, now)}</td>;
         })}
       </tr>)}</tbody>
@@ -76,11 +83,12 @@ function FormatAsk({ form, onChoose }: { form: Form; onChoose: (format: NoteForm
   </div>;
 }
 
-export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
+export function NewImportPanel({ form, dispatch, onRun, onChoose, modes }: {
   form: Form;
   dispatch: Dispatch<FormAction>;
   onRun: () => void;
   onChoose: (format: NoteFormat) => void;
+  modes?: ModeNames;
 }) {
   const { phase } = form;
   const locked = inputLocked(form);
@@ -117,18 +125,20 @@ export function NewImportPanel({ form, dispatch, onRun, onChoose }: {
     {pasteReason && <p className="admin-error-text" role="alert">{pasteReason}</p>}
     <div className="admin-mode-row">
       <span className="admin-mode-label" id="admin-mode-label">방식</span>
-      <div className="admin-modes" role="group" aria-labelledby="admin-mode-label">
+      <div className="admin-modes" role="group" aria-labelledby="admin-mode-label"
+        aria-describedby={modes?.get(form.mode)?.about ? "admin-mode-about" : undefined}>
         {MODES.map((mode) => <button key={mode} type="button" aria-pressed={form.mode === mode}
           disabled={locked || (mode === "B" && form.noB)}
           className={"admin-mode" + (form.mode === mode ? " on" : "") + (mode === "B" && modeBlocked(form) ? " blocked" : "")}
-          onClick={() => dispatch({ type: "mode", mode })}>{mode}</button>)}
+          onClick={() => dispatch({ type: "mode", mode })}>{modeText(mode, modes)}</button>)}
       </div>
       {form.noB && <span className={"admin-hint" + (modeBlocked(form) ? " admin-error-text" : "")}
-        role={modeBlocked(form) ? "alert" : undefined}>{B_ONLY}</span>}
+        role={modeBlocked(form) ? "alert" : undefined}>{bOnly(modeText("B", modes))}</span>}
       {phase.kind !== "ask" && <button type="button" disabled={!canRun(form)} onClick={onRun}
         className={"admin-run" + (again ? " again" : "")}>
         {phase.kind === "sending" ? "보내는 중" : again ? "다시 실행" : "실행"}</button>}
     </div>
+    {modes?.get(form.mode)?.about && <p className="admin-hint admin-mode-about" id="admin-mode-about">{modes.get(form.mode)!.about}</p>}
     <FormatAsk form={form} onChoose={onChoose} />
     {phase.kind === "reject" && <div className="admin-reject" role="alert">
       <span className="admin-reject-tag">{REJECT_TAGS[phase.code]}</span><span>넣지 않았다: {phase.message}</span>
@@ -224,6 +234,7 @@ export function ImportTab({ form, dispatch, onOpen }: {
   const now = useNow();
   const sender = useNoteSender(form, dispatch, onOpen);
   const readOnly = useReadOnly();
+  const modes = useModeNames().data;
 
   // 파일을 고르면 확장자, 크기, UTF-8을 본다
   useEffect(() => {
@@ -239,7 +250,7 @@ export function ImportTab({ form, dispatch, onOpen }: {
   const body = list.error ? <QueryError error={list.error} retry={() => void list.refetch()} />
     : !list.data ? <p className="admin-empty" role="status">불러오는 중</p>
     : items.length === 0 ? <p className="admin-empty">아직 넣은 노트가 없어요.</p>
-    : <ImportTable items={items} narrow={narrow} now={now} onOpen={onOpen} />;
+    : <ImportTable items={items} narrow={narrow} now={now} onOpen={onOpen} modes={modes} />;
 
   return <div className="admin-import">
     {readOnly ? <div className="admin-heading"><h1>넣기 목록 {count}</h1></div>
@@ -248,7 +259,8 @@ export function ImportTab({ form, dispatch, onOpen }: {
         <h1>새로 넣기</h1>
         <button type="button" className="admin-button" onClick={() => dispatch({ type: "toggle", open: false })}>접기</button>
       </div>
-      <NewImportPanel form={form} dispatch={dispatch} onRun={() => void sender.run()} onChoose={(format) => void sender.choose(format)} />
+      <NewImportPanel form={form} dispatch={dispatch} onRun={() => void sender.run()} onChoose={(format) => void sender.choose(format)}
+        modes={modes} />
       <h2 className="admin-subheading">넣기 목록 {count}</h2>
     </> : <div className="admin-heading">
       <h1>넣기 목록 {count}</h1>

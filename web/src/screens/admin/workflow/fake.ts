@@ -3,8 +3,15 @@
 // add_example 積雪)다. 앱은 이것을 싣지 않는다.
 import { EVENT_PAGE } from "../../../api/admin";
 import type {
-  EventPage, TaskEvent, TaskList, TaskStatus, ToolInfo, Workflow, WorkflowStep, WorkflowTask,
+  EventPage, ModeInfo, TaskEvent, TaskList, TaskStatus, ToolInfo, Workflow, WorkflowStep, WorkflowTask,
 } from "../../../api/admin";
+
+// 서버의 방식 이름표(`GET /api/modes`). C는 없는 것으로 둔다(코드 그대로 보이는지 본다)
+export const FAKE_MODES: ModeInfo[] = [
+  { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" },
+  { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" },
+  { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다" },
+];
 
 // 서버의 도구 표(`GET /api/tools`) 가운데 시안의 기록에 나오는 것. check_examples는 표에 없는 도구(이름만 보인다)다
 export const FAKE_TOOLS: ToolInfo[] = [
@@ -124,6 +131,7 @@ export class FakeServer {
   respond(path: string): unknown {
     const url = new URL(path, "http://fake");
     if (url.pathname === "/api/tools") return { items: structuredClone(FAKE_TOOLS) };
+    if (url.pathname === "/api/modes") return { items: structuredClone(FAKE_MODES) };
     const run = url.pathname.match(/^\/api\/imports\/(\d+)\/(workflow|tasks)$/);
     if (run && Number(run[1]) === this.workflow.id) {
       return run[2] === "workflow" ? structuredClone(this.workflow) : { items: structuredClone(this.tasks) } satisfies TaskList;

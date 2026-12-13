@@ -4,7 +4,7 @@ import type { EventPage, TaskEvent, TaskTrace } from "../../../api/admin";
 import { statusText } from "../importList";
 import { FakeServer, SNOW_FINAL, SNOW_TASK, snowEvents } from "./fake";
 import {
-  argumentEntries, argumentsJson, autoTask, callView, count, duration, eventNote, finalOf, flowItems, foldSummary, followUp, responseHead, shortValue, tableItems, tokenText,
+  argumentEntries, argumentsJson, autoTask, callView, count, duration, eventNote, finalOf, flowItems, foldParts, foldSummary, followUp, responseHead, shortValue, tableItems, tokenText,
   workflowBadge,
 } from "./trace";
 
@@ -272,7 +272,11 @@ describe("모델 응답별 묶음", () => {
       : `${part.tool}×${part.views.length}`)).toEqual(["speech", "check_example×2", "read_card"]);
     const fold = first.parts[1];
     if (fold.kind !== "fold") throw new Error("접히지 않았다");
-    expect(foldSummary(fold.views)).toBe("1개 통과 · 1개 거절");
+    // 판정은 결과의 passes에서 읽는다. 결과가 JSON이 아니면 판정을 짓지 않고 "결과"다
+    expect(foldSummary("check_example", fold.views)).toBe("결과 1 · 거절 1");
+    const judged = fold.views.map((view, index) => index === 0
+      ? { ...view, reply: { ...view.reply!, text: '{"passes": false, "reasons": ["읽기"]}' } } : view);
+    expect(foldParts("check_example", judged)).toEqual([{ text: "불통과 1" }, { text: "거절 1", refused: true }]);
     expect(responseHead(first)).toEqual(["응답 1", "–:–:–", "도구 3개", `${tokenText(500)} 토큰`]);
   });
 
@@ -294,8 +298,35 @@ describe("모델 응답별 묶음", () => {
     if (last.kind !== "response") throw new Error("묶음이 아니다");
     const fold = last.parts[0];
     if (fold.kind !== "fold") throw new Error("접히지 않았다");
-    expect(foldSummary(fold.views)).toBe("2개 응답 대기");
+    expect(foldSummary("add_example", fold.views)).toBe("응답 대기 2");
     const second = items[2];
     expect(second.kind === "response" && second.parts[0].kind).toBe("call");
+  });
+});
+
+describe("접은 호출의 요약", () => {
+  const view = (seq: number, state: "received" | "refused", text: string) => ({
+    call: ev(seq, "call", { call_id: `c${seq}`, tool: "x" }),
+    reply: ev(seq + 100, state === "refused" ? "refused" : "result", { call_id: `c${seq}`, text, message: "거절" }),
+    state,
+  });
+
+  it("check_example은 통과/불통과, add_example은 넣음, 그 밖은 결과. 거절은 따로, 없으면 적지 않는다", () => {
+    const checks = [view(1, "received", '{"passes": true, "reasons": []}'), view(2, "received", '{"passes": true, "reasons": []}'),
+      view(3, "received", '{"passes": false, "reasons": ["읽기"]}')];
+    expect(foldSummary("check_example", checks)).toBe("통과 2 · 불통과 1");
+    const adds = [view(1, "received", '{"example_id": 7, "count": 1}'), view(2, "received", '{"example_id": 8, "count": 2}'),
+      view(3, "refused", "")];
+    expect(foldParts("add_example", adds)).toEqual([{ text: "넣음 2" }, { text: "거절 1", refused: true }]);
+    expect(foldSummary("lookup_word", [view(1, "received", "{}"), view(2, "received", "[]")])).toBe("결과 2");
+    // 다른 도구의 결과에 passes가 있어도 판정으로 읽지 않는다
+    expect(foldSummary("find_related", [view(1, "received", '{"passes": true}')])).toBe("결과 1");
+  });
+
+  it("판정 다음에 응답 대기, 기록 없음, 거절 차례로 적는다", () => {
+    const waiting = { call: ev(4, "call", { call_id: "c4", tool: "x" }), reply: null, state: "waiting" as const };
+    const missing = { call: ev(5, "call", { call_id: "c5", tool: "x" }), reply: null, state: "missing" as const };
+    expect(foldSummary("check_example", [view(3, "refused", ""), missing, waiting, view(1, "received", '{"passes": true, "reasons": []}')]))
+      .toBe("통과 1 · 응답 대기 1 · 기록 없음 1 · 거절 1");
   });
 });

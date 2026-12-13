@@ -534,12 +534,16 @@
 
 .admin-modes {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s10);
 }
 
+/* 방식의 이름(단계별 · 도구 없음 …)은 한 줄로 두고, 줄이 모자라면 단추째로 다음 줄로 간다 */
 .admin-mode {
   min-width: 60px;
   min-height: var(--admin-touch);
+  padding: 0 var(--s16);
+  white-space: nowrap;
   border: var(--stroke) solid var(--admin-border);
   border-radius: 22px;
   background: var(--paper);
@@ -571,6 +575,11 @@
 
 .admin-run {
   margin-left: auto;
+}
+
+/* 고른 방식의 한 줄 설명 */
+.admin-mode-about {
+  margin-top: calc(-1 * var(--s4));
 }
 
 .admin-ask {

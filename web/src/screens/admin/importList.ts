@@ -1,5 +1,5 @@
 // 넣기 목록의 칸과 글. 모르는 값은 "–". 명세 "관리"의 "넣기 목록"
-import type { ImportItem, ImportStatus, NoteFormat } from "../../api/admin";
+import type { ImportItem, ImportStatus, ModeNames, NoteFormat } from "../../api/admin";
 import { noteName } from "./tabs";
 
 export const UNKNOWN = "–";
@@ -85,12 +85,18 @@ export const COLUMN_NAMES: Record<ColumnKey, string> = {
 export const WIDE_COLUMNS: ColumnKey[] = ["id", "note", "format", "mode", "words", "status", "started", "elapsed", "tokens"];
 export const NARROW_COLUMNS: ColumnKey[] = ["id", "note", "status", "format", "mode", "words", "started", "elapsed", "tokens"];
 
-export function cellText(item: ImportItem, key: Exclude<ColumnKey, "status">, now: number): string {
+// 방식의 화면 이름. 이름표(modes)에 없는 코드는 코드 그대로, 모르면 –
+export function modeText(mode: string | null | undefined, modes?: ModeNames): string {
+  if (!mode) return UNKNOWN;
+  return modes?.get(mode)?.name ?? mode;
+}
+
+export function cellText(item: ImportItem, key: Exclude<ColumnKey, "status">, now: number, modes?: ModeNames): string {
   switch (key) {
     case "id": return `#${item.id}`;
     case "note": return noteName(item.note, item.source);
     case "format": return item.format ? FORMAT_NAMES[item.format] ?? UNKNOWN : UNKNOWN;
-    case "mode": return item.mode ?? UNKNOWN;
+    case "mode": return modeText(item.mode, modes);
     case "words": {
       if (item.words === null || item.words === undefined) return UNKNOWN;
       // 표기에 한자가 없어 뺀 것이 있으면 짧게 붙인다: "5 · 제외 2"

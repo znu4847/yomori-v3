@@ -1,13 +1,13 @@
 // 에이전트 흐름(기본, 시안 10·12·05·06·09). 고른 작업의 기록을 시간순으로, 모델 응답별로 묶어 보인다
 // (명세 "워크플로 탭", 묶는 규칙은 trace.ts의 flowItems).
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { TaskEvent, TaskTrace, ToolInfo, WorkflowTask } from "../../../api/admin";
 import { isTaskFinished, traceMissing, useToolCatalog } from "../../../api/admin";
 import { Badge, KanjiBox, TimeTokens, useFollow } from "./parts";
 import type { ScrollMemory } from "./parts";
 import {
-  argumentsJson, callCount, EVENT_TAG, eventText, firstLine, flowItems, foldSummary, isFoldable, responseHead, toolUse,
+  argumentsJson, callCount, EVENT_TAG, eventText, firstLine, flowItems, foldParts, foldSummary, isFoldable, responseHead, toolUse,
 } from "./trace";
 import type { CallView, FlowItem, ResponsePart } from "./trace";
 
@@ -142,6 +142,14 @@ function CallLines({ view, ...props }: { view: CallView } & LineProps) {
   return <>{line(view.call)}{view.reply && line(view.reply)}</>;
 }
 
+// 접은 호출의 요약: 도구의 판정과 거절(빨갛게)
+export function FoldParts({ tool, views }: { tool: string; views: CallView[] }) {
+  return <>{foldParts(tool, views).map((part, index) => <Fragment key={part.text}>
+    {index > 0 && <span aria-hidden="true"> · </span>}
+    <span className={part.refused ? "wf-fold-refused" : undefined}>{part.text}</span>
+  </Fragment>)}</>;
+}
+
 // 한 응답에서 같은 도구를 여러 번 부른 것을 한 줄로 접는다. 누르면 호출마다 편다
 function FoldLine({ tool, views, ...props }: { tool: string; views: CallView[] } & LineProps) {
   const first = views[0].call.seq;
@@ -150,9 +158,9 @@ function FoldLine({ tool, views, ...props }: { tool: string; views: CallView[] }
     <span className="wf-ev-dot" aria-hidden="true" />
     <span className="wf-tag wf-tag-call">{EVENT_TAG.call}</span>
     <button type="button" className="wf-ev-content wf-fold-calls" aria-expanded={isOpen}
-      aria-label={`${tool} ${views.length}번 호출, ${foldSummary(views)}, ${isOpen ? "접기" : "펼치기"}`} onClick={() => props.onFold(first)}>
+      aria-label={`${tool} ${views.length}번 호출, ${foldSummary(tool, views)}, ${isOpen ? "접기" : "펼치기"}`} onClick={() => props.onFold(first)}>
       <ToolHead tool={tool} catalog={props.catalog}
-        extra={<span className="wf-fold-count">× {views.length} <span aria-hidden="true">·</span> {foldSummary(views)}</span>} />
+        extra={<span className="wf-fold-count">× {views.length} <span aria-hidden="true">·</span> <FoldParts tool={tool} views={views} /></span>} />
       <span className={`wf-fold-mark${isOpen ? " is-open" : ""}`} aria-hidden="true">›</span>
     </button>
     {isOpen && <ol className="wf-events wf-fold-list">
