@@ -43,7 +43,8 @@ USAGE_BAR = (
     "<div id='yomori-usage' role='status' style='position:fixed;top:0;left:0;right:0;height:24px;z-index:2147483646;"
     "display:flex;align-items:center;justify-content:center;padding:0 8px;font:12px/1.2 system-ui,sans-serif;"
     "background:#14141e;color:#e8e8f0;white-space:nowrap;overflow:hidden'>오늘 쓴 양을 받는 중</div>"
-    "<style>#root{height:calc(100% - 24px)!important;margin-top:24px!important}</style>"
+    # 앱의 틀(구체, 관리)은 position:fixed라 #root의 여백을 따르지 않는다. transform을 주면 #root가 그 기준이 되어 띠 밑에 놓인다
+    "<style>#root{height:calc(100% - 24px)!important;margin-top:24px!important;transform:translate(0)}</style>"
     "<script>(function(){var el=document.getElementById('yomori-usage');"
     "function f(n){return n>=1e6?(n/1e6).toFixed(1).replace(/\\.0$/,'')+'M':n>=1e3?Math.round(n/1e3)+'k':String(n)}"
     "function load(){fetch('/gw/usage',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(u){"

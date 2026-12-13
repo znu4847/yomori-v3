@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useWorkflow } from "../../api/admin";
+import { behindGateway } from "../../api/gateway";
 import { UsageBar } from "../../parts/UsageBar";
 import { readLocal, writeLocal } from "../../state/storage";
 import { ImportTab } from "./ImportTab";
@@ -21,7 +22,8 @@ export function AdminLayout({ back, children }: { back: string; children: ReactN
       <span className="admin-bar-title">관리</span>
       <span className="admin-brand"><span className="admin-brand-mark" lang="ja" aria-hidden="true">森</span>yomori</span>
     </header>
-    <UsageBar />
+    {/* 공개 실습에서는 관문의 맨 위 띠(모든 방문자가 함께 쓴 양) 하나만 보인다 */}
+    {!behindGateway() && <UsageBar />}
     <div className="admin-main">
       <nav className="admin-items" aria-label="관리 항목">
         <a className="admin-item on" aria-current="page" href="?view=admin&item=import">

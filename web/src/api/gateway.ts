@@ -3,6 +3,13 @@ import { ApiError } from "./fetch";
 
 export type Space = "demo" | "mine";
 
+// 공개 실습의 관문 뒤에서 도는지(관문이 화면에 window.yomoriSpace를 적는다). 관리자의 8790에서는 false
+export function behindGateway(): boolean {
+  if (typeof window === "undefined") return false;
+  const space = (window as { yomoriSpace?: unknown }).yomoriSpace;
+  return space === "demo" || space === "mine";
+}
+
 // 지금 쪽, 내 단어장이 있는지, 내 단어장을 시작할 수 있는지
 export interface SpaceState {
   space: Space;

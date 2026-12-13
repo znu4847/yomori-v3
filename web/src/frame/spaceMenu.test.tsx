@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpaceState } from "../api/gateway";
 import { fetchSpace } from "../api/gateway";
 import { scopedKey } from "../state/storage";
+import { AdminLayout } from "../screens/admin/AdminPage";
 import { SpaceEntries } from "./SpaceMenu";
 
 function renderEntries(state: SpaceState | null) {
@@ -66,5 +67,22 @@ describe("화면 기억은 쪽마다 따로", () => {
     expect(scopedKey("yomori.trail")).toBe("yomori.trail");
     vi.stubGlobal("window", { yomoriSpace: "../x" });
     expect(scopedKey("yomori.trail")).toBe("yomori.trail");
+  });
+});
+
+describe("맨 위 띠는 하나", () => {
+  function renderAdmin() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    return renderToStaticMarkup(<QueryClientProvider client={client}><AdminLayout back="/">본문</AdminLayout></QueryClientProvider>);
+  }
+
+  it("공개 실습(관문 뒤)에서는 관리 화면의 띠를 그리지 않는다(관문의 띠만 보인다)", () => {
+    vi.stubGlobal("window", { yomoriSpace: "mine" });
+    expect(renderAdmin()).not.toContain("usage-bar");
+  });
+
+  it("관문이 없으면(8790) 관리 화면의 띠를 그린다", () => {
+    vi.stubGlobal("window", {});
+    expect(renderAdmin()).toContain("usage-bar");
   });
 });

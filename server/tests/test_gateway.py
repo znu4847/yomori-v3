@@ -900,6 +900,8 @@ def test_demo_is_read_only_and_marked_for_the_app(tmp_path):
         # 앱이 쪽을 알고(화면 기억을 따로 둔다), 맨 위 띠가 붙는다. 처음 화면으로 가는 고리는 없다
         assert "window.yomoriSpace=\"demo\"" in page and "yomori-usage" in page and "data-yomori-home" not in page
         assert "모든 방문자가 오늘 함께 쓴 양" in page
+        # 앱의 고정된 틀(구체, 관리)이 띠 밑에 놓이게 #root가 그 기준이 된다
+        assert "margin-top:24px!important;transform:translate(0)" in page
         assert client.post("/api/kanji/明/confirm", headers=PUBLIC).json()["code"] == "read_only"
         assert client.get("/api/lab/runs").status_code == 403
         assert client.get("/api/tools/x").status_code == 403
