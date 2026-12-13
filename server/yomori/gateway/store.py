@@ -97,6 +97,16 @@ class Store:
             self.connection.execute("UPDATE user SET last_seen = ?, admin = ? WHERE id = ?", (now, int(admin), row[0]))
             return User(row[0], provider, subject, admin)
 
+    def find(self, provider: str, subject: str) -> User | None:
+        """있는 사용자만 찾는다(만들지 않는다)."""
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT id, admin FROM user WHERE provider = ? AND subject = ?", (provider, subject),
+            ).fetchone()
+        if row is None:
+            return None
+        return User(row[0], provider, subject, bool(row[1]))
+
     def users(self) -> list[User]:
         with self.lock:
             rows = self.connection.execute("SELECT id, provider, subject, admin FROM user ORDER BY id").fetchall()

@@ -8,6 +8,8 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -914,3 +916,151 @@ def test_home_link_only_on_whole_html(tmp_path):
         partial = client.get("/", headers={"range": "bytes=0-9"})
         assert "data-yomori-home" not in partial.text
         assert "data-yomori-home" in client.get("/").text
+
+
+# 처음부터 시작(id 코드)
+
+def start_settings(tmp_path: Path, **changes) -> GatewaySettings:
+    return settings_for(tmp_path, public_url="https://example.ts.net", start_enabled=True, dev_login=False, **changes)
+
+
+PUBLIC = {"origin": "https://example.ts.net"}
+
+
+def start(client: TestClient, headers: dict[str, str] | None = None):
+    return client.post("/start", headers={**PUBLIC, **(headers or {})}, follow_redirects=False)
+
+
+def test_start_gives_an_id_code_cookie_and_an_own_empty_vocabulary(tmp_path):
+    settings = start_settings(tmp_path)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        landing = client.get("/").text
+        assert "/start" in landing and "OpenAI" in landing and "jev" in landing and "300,000" in landing
+        assert client.post("/start", follow_redirects=False).status_code == 403  # Origin 없음
+        answer = start(client)
+        assert answer.status_code == 303 and answer.headers["location"] == "/welcome"
+        cookie = answer.headers["set-cookie"]
+        assert "yomori_id=" in cookie and "HttpOnly" in cookie and "Secure" in cookie and "samesite=lax" in cookie.lower()
+        assert f"Max-Age={settings.id_days * 86400}" in cookie
+        code = client.cookies["yomori_id"]
+        assert re.fullmatch(r"([A-HJ-NP-Z2-9]{5}-){3}[A-HJ-NP-Z2-9]{5}", code)
+        assert code in client.get("/welcome").text
+        me = client.get("/auth/me").json()
+        assert me["provider"] == "code" and me["admin"] is False
+        status = client.get("/api/status").json()
+        assert status["read_only"] is False and status["queue_length"] == 0
+        # 다시 눌러도 새 id를 만들지 않는다
+        assert start(client).headers["location"] == "/welcome"
+        assert len(client.app.state.store.users()) == 1
+        # 관문은 코드를 그대로 두지 않는다(해시만)
+        raw = code.replace("-", "")
+        assert raw.encode() not in settings.database.read_bytes()
+        # 첫 화면에 내 코드와 이어서 가기가 보인다
+        assert code in client.get("/choose").text
+        # 잊으면 이 브라우저는 다시 처음이다
+        assert client.post("/forget", headers=PUBLIC, follow_redirects=False).status_code == 303
+        client.cookies.delete("yomori_id")
+        assert client.get("/api/status").status_code == 401
+
+
+def test_code_continues_in_another_browser_and_wrong_codes_are_limited(tmp_path):
+    settings = start_settings(tmp_path, code_tries_per_ip_hour=3)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as first:
+        start(first)
+        code = first.cookies["yomori_id"]
+        user = first.get("/auth/me").json()["user"]
+        # 다른 브라우저(같은 관문에 쿠키 없이). 관문을 다시 띄우지 않는다
+        second = TestClient(first.app, base_url="https://example.ts.net")
+        typed = code.replace("-", "").lower()
+        answer = second.post("/continue", data={"code": typed}, headers=PUBLIC, follow_redirects=False)
+        assert answer.status_code == 303
+        assert second.get("/auth/me").json()["user"] == user
+        stranger = TestClient(first.app, base_url="https://example.ts.net")
+        wrong = "ABCDE-FGHJK-LMNPQ-RSTUV"
+        assert stranger.post("/continue", data={"code": wrong}, headers=PUBLIC).status_code == 404
+        assert stranger.post("/continue", data={"code": "x"}, headers=PUBLIC).status_code == 404
+        assert stranger.post("/continue", data={"code": code}, headers=PUBLIC).status_code == 429
+        # 모양이 맞지 않는 쿠키는 아무도 아니다
+        stranger.cookies.set("yomori_id", wrong)
+        assert stranger.get("/api/status").status_code == 401
+
+
+def test_one_ip_cannot_make_many_ids(tmp_path):
+    settings = start_settings(tmp_path, ids_per_ip_hour=2, ids_per_hour=4, socket=tmp_path / "gw.sock")
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        def fresh(ip: str, spoof: str = ""):
+            client.cookies.clear()
+            forwarded = f"{spoof}, {ip}" if spoof else ip
+            return start(client, {"x-forwarded-for": forwarded}).status_code
+
+        assert [fresh("203.0.113.1"), fresh("203.0.113.1")] == [303, 303]
+        # 앞에 다른 값을 꾸며 넣어도 tailscaled가 붙인 마지막 값으로 센다
+        assert fresh("203.0.113.1", spoof="198.51.100.9") == 429
+        assert [fresh("203.0.113.2"), fresh("203.0.113.3")] == [303, 303]
+        # 모두 합친 한도
+        assert fresh("203.0.113.4") == 429
+        assert len(client.app.state.store.users()) == 4
+
+
+def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
+    settings = start_settings(tmp_path, notes_per_day=1)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        assert client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC).status_code == 401
+        start(client)
+        user = client.get("/auth/me").json()["user"]
+        page = client.get("/welcome").text
+        assert "9001~9003 넣기" in page and "硬" in page
+        answer = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
+        assert answer.status_code == 303 and answer.headers["location"] == "/?view=admin", answer.text
+        # 판별기 키가 없어 형식을 물었고, 관문이 한자 카드로 정해 넣기가 섰다
+        assert count_runs(settings, user) == 1
+        # 하루 노트 수를 넘으면 넣지 않는다
+        again = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
+        assert again.status_code == 429 and "하루" in again.text
+        assert client.post("/start/sample", data={"sample": "9"}, headers=PUBLIC).status_code == 400
+        assert database(settings, user).is_file()
+
+
+def test_start_is_refused_when_users_are_full(tmp_path):
+    settings = start_settings(tmp_path, max_users=1)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        assert start(client).status_code == 303
+        client.cookies.clear()
+        full = start(client)
+        assert full.status_code == 503 and "자리가 다 찼다" in full.text
+
+
+def test_mcp_registrations_follow_instances_and_stay_within_the_ports(tmp_path):
+    import subprocess
+
+    from yomori.gateway.registry import Registry
+
+    calls: list[list[str]] = []
+    listed = "  yomori-gw-8812   python  all  ✓ enabled\n  yomori-gw-9999 x\n  yomori-gw-88123 x\n  yomori-view-8790 x\n"
+
+    def run(command, **kwargs):
+        calls.append(command[command.index("mcp") + 1:])
+        assert command[1:3] == ["-p", "yomori"]
+        return subprocess.CompletedProcess(command, 0, stdout=listed if "list" in command else "", stderr="")
+
+    settings = settings_for(tmp_path, ports=(8811, 8812, 8813), mcp_register=True, max_registrations=2)
+    registry = Registry(settings, run=run)
+    # 뜰 때: 앞 관문이 남긴 이 관문의 포트 자리 등록만 지운다(다른 등록과 자리 밖의 포트는 그대로)
+    registry.clear_leftovers()
+    assert calls == [["list"], ["remove", "yomori-gw-8812"]]
+    calls.clear()
+    assert registry.ensure(8811) and registry.ensure(8811)
+    assert calls == [["add", "yomori-gw-8811", "--command", settings.python,
+                      "--env", "YOMORI_SERVER=http://127.0.0.1:8811", "--args", "-m", "yomori.mcp"]]
+    assert registry.ensure(8812)
+    # 상한과 자리 밖의 포트
+    assert not registry.ensure(8813) and not registry.ensure(8790)
+    calls.clear()
+    registry.keep_only({8812})
+    assert calls == [["remove", "yomori-gw-8811"]] and registry.registered == {8812}
+    registry.clear()
+    assert registry.registered == set()
+    # 꺼 두면 Hermes를 부르지 않는다
+    calls.clear()
+    off = Registry(settings_for(tmp_path), run=run)
+    assert off.ensure(8811) and calls == []

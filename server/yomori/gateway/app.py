@@ -3,10 +3,12 @@
 요청 하나의 길: 세션 쿠키 → 사용자 → 넘기는 요청인가(`policy`) → 한도 → 그 사용자의 인스턴스(없으면 띄운다)
 → 127.0.0.1의 그 포트로 넘긴다. 어느 인스턴스로 갈지는 쿠키로만 정한다. 경로나 본문으로 다른 사용자를 고를 길이 없다.
 """
+import hashlib
 import html
 import json
 import logging
 import re
+import secrets
 import threading
 import time
 from collections import deque
@@ -38,6 +40,10 @@ HOME_LINK = (
     b"text-decoration:none'>\xec\xb2\x98\xec\x9d\x8c \xed\x99\x94\xeb\xa9\xb4</a>"
 )
 STATE_COOKIE = "yomori_gw_state"
+# 처음부터 시작: 발급한 id 코드. 이 쿠키가 그 브라우저를 그 사용자로 알아보게 한다. 관문은 코드의 해시만 둔다
+ID_COOKIE = "yomori_id"
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 헷갈리는 I, O, 0, 1은 뺀다
+CODE_LENGTH = 20  # 32자 20개, 100비트
 DEV_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 
 # 넘기지 않는 머리글. 관문의 쿠키와 인증 머리글은 인스턴스에 가지 않는다
@@ -86,6 +92,67 @@ class Limits:
             return True
 
 
+def new_code() -> str:
+    raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+    return "-".join(raw[i:i + 5] for i in range(0, CODE_LENGTH, 5))
+
+
+def code_subject(code: str | None) -> str | None:
+    """코드를 사용자 표의 subject(해시)로. 모양이 맞지 않으면 None."""
+    normalized = re.sub(r"[\s-]", "", (code or "").upper())
+    if len(normalized) != CODE_LENGTH or any(c not in CODE_ALPHABET for c in normalized):
+        return None
+    return hashlib.sha256(normalized.encode()).hexdigest()
+
+
+def pretty_code(code: str) -> str:
+    normalized = re.sub(r"[\s-]", "", code.upper())
+    return "-".join(normalized[i:i + 5] for i in range(0, len(normalized), 5))
+
+
+class Starts:
+    """id를 만드는 것과 코드를 넣어 보는 것의 한도(한 시간). IP마다, 그리고 모두 합쳐서. 관문의 메모리에만 둔다."""
+
+    def __init__(self, settings: GatewaySettings) -> None:
+        self.settings = settings
+        self.lock = threading.Lock()
+        self.ids: dict[str, deque[float]] = {}
+        self.all_ids: deque[float] = deque()
+        self.tries: dict[str, deque[float]] = {}
+
+    @staticmethod
+    def _window(windows: dict[str, deque[float]], key: str, now: float) -> deque[float]:
+        if len(windows) > 10000:
+            for old in [k for k, w in windows.items() if not w or now - w[-1] > 3600]:
+                del windows[old]
+        window = windows.setdefault(key, deque())
+        while window and now - window[0] > 3600:
+            window.popleft()
+        return window
+
+    def new_id(self, key: str, now: float) -> str | None:
+        """만들어도 되면 None, 아니면 까닭("ip", "all")."""
+        with self.lock:
+            while self.all_ids and now - self.all_ids[0] > 3600:
+                self.all_ids.popleft()
+            window = self._window(self.ids, key, now)
+            if len(window) >= self.settings.ids_per_ip_hour:
+                return "ip"
+            if len(self.all_ids) >= self.settings.ids_per_hour:
+                return "all"
+            window.append(now)
+            self.all_ids.append(now)
+            return None
+
+    def code_try(self, key: str, now: float) -> bool:
+        with self.lock:
+            window = self._window(self.tries, key, now)
+            if len(window) >= self.settings.code_tries_per_ip_hour:
+                return False
+            window.append(now)
+            return True
+
+
 # 명세 "v3 워크플로"의 "토큰": 무료 몫의 조건은 API 입력과 출력을 OpenAI와 공유하는 것이다. 로그인할 때 알린다
 DATA_SHARING_NOTICE = (
     "이 실습의 에이전트는 OpenAI의 데이터 공유 프로그램으로 받는 무료 몫으로 돈다. "
@@ -108,37 +175,91 @@ PAGE_STYLE = (
     "a.button,button{display:inline-block;font-size:1rem;padding:.55rem 1.1rem;border-radius:8px;border:0;"
     "background:#2f3a8f;color:#fff;text-decoration:none;cursor:pointer}button[disabled]{background:#99a;cursor:default}"
     ".notice{font-size:.9rem;color:#444;background:#f4f4f8;border-radius:8px;padding:.6rem .8rem}"
-    ".small{font-size:.85rem;color:#666}</style>"
+    ".small{font-size:.85rem;color:#666}.alert{color:#8a1c1c}code.code{font-size:1.1rem;background:#eef;padding:.1rem .4rem;"
+    "border-radius:6px}a.secondary{background:#667}button.link{background:none;color:#555;padding:0;font-size:.85rem;"
+    "text-decoration:underline}pre{font-size:.8rem;background:#f6f6f8;padding:.6rem;overflow:auto}form{margin:.5rem 0}"
+    "input{font-size:1rem;padding:.4rem;width:16rem}</style>"
 )
 
 
-def landing_page(settings: GatewaySettings, signed_in: bool, message: str = "") -> str:
+def page(title: str, body: list[str]) -> str:
+    return "".join(["<!doctype html><html lang='ko'><head><meta charset='utf-8'>",
+                    "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+                    f"<title>{html.escape(title)}</title>", PAGE_STYLE, "</head><body>", *body, "</body></html>"])
+
+
+def limits_text(settings: GatewaySettings) -> str:
+    return (f"한 사람이 쓰는 토큰은 {settings.user_token_budget:,}개까지, 노트는 하루 {settings.notes_per_day}개, "
+            f"하나에 {settings.note_max_bytes // 1024}KB까지다. 실습 전체가 하루 몫을 다 쓰면 다음 날 9시(한국 시각)에 이어서 돈다.")
+
+
+def landing_page(settings: GatewaySettings, signed_in: bool, message: str = "", code: str | None = None) -> str:
     """공개 실습의 첫 화면: 두 갈래."""
-    parts = ["<!doctype html><html lang='ko'><head><meta charset='utf-8'>",
-             "<meta name='viewport' content='width=device-width,initial-scale=1'><title>yomori</title>", PAGE_STYLE,
-             "</head><body><h1>yomori</h1>",
+    parts = ["<h1>yomori</h1>",
              "<p>손으로 옮겨 적은 일본어 한자 카드 노트를 넣으면, 에이전트가 사전과 단어장 도구를 스스로 골라 쓰며 "
              "오타를 찾고, 단어를 잇고, 예문을 붙이는 학습 단어장이다.</p>"]
     if message:
-        parts.append(f"<p role='alert'>{html.escape(message)}</p>")
+        parts.append(f"<p role='alert' class='alert'>{html.escape(message)}</p>")
     parts.append("<div class='choices'>")
     if settings.example_dir is not None:
         parts.append("<section class='choice'><h2>단어장 예시</h2><p>만든 사람이 노트를 넣어 만든 단어장을 읽기 전용으로 본다. "
                      "구체 메뉴의 \"관리\" &gt; 노트 넣기에서 넣기를 열면 에이전트가 부른 도구와 그 입력·출력을 볼 수 있다.</p>"
                      "<a class='button' href='/example'>단어장 예시 보기</a></section>")
     parts.append("<section class='choice'><h2>처음부터 시작</h2>")
-    if settings.start_enabled:
-        parts.append("<p>빈 단어장에서 직접 노트를 넣고 에이전트가 검사하고 잇고 예문을 붙이는 과정을 본다.</p>"
-                     f"<p class='notice'>{html.escape(START_NOTICE)}</p>"
-                     "<form method='post' action='/start'><button>동의하고 시작</button></form>")
-        if signed_in:
-            parts.append("<p><a href='/continue'>내 단어장으로 이어서</a></p>")
+    if settings.start_enabled and signed_in:
+        parts.append("<p>이 브라우저에는 이미 내 단어장이 있다.</p>")
+        if code:
+            parts.append(f"<p>내 코드 <code class='code'>{html.escape(pretty_code(code))}</code></p>")
+        parts.append("<p><a class='button' href='/continue'>내 단어장으로</a> "
+                     "<a class='button secondary' href='/welcome'>연습 노트 고르기</a></p>"
+                     "<form method='post' action='/forget'><button class='link'>이 브라우저에서 내 단어장 잊기</button></form>")
+    elif settings.start_enabled:
+        parts.append("<p>빈 단어장에서 직접 노트를 넣고 에이전트가 검사하고 잇고 예문을 붙이는 과정을 본다. "
+                     "들어가면 id 코드를 하나 받아 이 브라우저의 쿠키에 둔다. 이메일 같은 개인 정보는 받지 않는다.</p>"
+                     f"<p class='notice'><strong>시작 전에</strong> {html.escape(START_NOTICE)}</p>"
+                     f"<p class='small'>{html.escape(limits_text(settings))}</p>"
+                     "<form method='post' action='/start'><button>동의하고 시작</button></form>"
+                     "<p class='small'><a href='/continue'>다른 브라우저에서 받은 코드로 이어서</a></p>")
     else:
         parts.append("<p>빈 단어장에서 직접 노트를 넣고 에이전트가 일하는 과정을 보는 실습이다.</p>"
                      "<button disabled>준비 중</button>")
     parts.append("</section></div>")
-    parts.append("<p class='small'>오른쪽 아래의 \"처음 화면\"으로 이 화면에 돌아온다.</p></body></html>")
-    return "".join(parts)
+    parts.append("<p class='small'>오른쪽 아래의 \"처음 화면\"으로 이 화면에 돌아온다.</p>")
+    return page("yomori", parts)
+
+
+def welcome_page(settings: GatewaySettings, code: str, message: str = "") -> str:
+    """id를 받은 뒤: 코드와 연습 노트 고르기."""
+    parts = ["<h1>내 단어장</h1>"]
+    if message:
+        parts.append(f"<p role='alert' class='alert'>{html.escape(message)}</p>")
+    parts.append(f"<p>내 코드 <code class='code'>{html.escape(pretty_code(code))}</code></p>"
+                 "<p class='small'>이 브라우저는 쿠키로 이 단어장을 기억한다. 다른 브라우저에서 이어서 쓰려면 이 코드를 적어 두고 "
+                 "첫 화면의 \"코드로 이어서\"에 넣는다. 코드를 아는 사람은 이 단어장을 보고 쓸 수 있으니 남에게 보이지 않는다. "
+                 "코드를 잃으면 되찾을 길이 없다.</p>"
+                 "<h2>연습 노트로 시작</h2><p>저장소에 공개한 연습 노트를 넣는다. 방식 B(카드 에이전트)로 돌고, "
+                 "넣은 뒤 관리 화면에서 에이전트가 부르는 도구와 그 입력·출력을 본다.</p>")
+    for index, path in enumerate(settings.sample_notes):
+        if path.is_file():
+            parts.append(f"<form method='post' action='/start/sample'><input type='hidden' name='sample' value='{index}'>"
+                         f"<button>{html.escape(path.stem)} 넣기</button></form>"
+                         f"<details><summary class='small'>{html.escape(path.name)} 내용</summary>"
+                         f"<pre>{html.escape(path.read_text(encoding='utf-8'))}</pre></details>")
+    parts.append("<h2>직접 넣기</h2><p>관리 화면의 노트 넣기에 카드를 붙여 넣는다.</p>"
+                 "<p><a class='button' href='/continue?to=admin'>관리 화면으로</a> "
+                 "<a class='button secondary' href='/continue'>내 단어장(구체)으로</a></p>"
+                 f"<p class='small'>{html.escape(limits_text(settings))}</p>")
+    return page("내 단어장", parts)
+
+
+def continue_page(message: str = "") -> str:
+    parts = ["<h1>코드로 이어서</h1>"]
+    if message:
+        parts.append(f"<p role='alert' class='alert'>{html.escape(message)}</p>")
+    parts.append("<form method='post' action='/continue'><label>id 코드 "
+                 "<input name='code' autocomplete='off' spellcheck='false' placeholder='XXXXX-XXXXX-XXXXX-XXXXX' required>"
+                 "</label> <button>이어서</button></form><p class='small'><a href='/choose'>처음 화면</a></p>")
+    return page("코드로 이어서", parts)
 
 
 def with_home_link(content: bytes, content_type: str) -> bytes:
@@ -181,6 +302,7 @@ def create_gateway(
     client_info = read_client(settings.google_env_file, settings.public_url)
     flow = Flow(client_info, google_exchange) if client_info else None
     limits = Limits(settings)
+    starts = Starts(settings)
     store.keep_admins(settings.admin_subs)
     origins = ({settings.public_url} if settings.public else
                {f"http://127.0.0.1:{settings.port}", f"http://localhost:{settings.port}"})
@@ -189,6 +311,7 @@ def create_gateway(
     async def lifespan(app: FastAPI):
         stop = threading.Event()
         await run_in_threadpool(instances.recover)
+        await run_in_threadpool(instances.registry.clear_leftovers)
 
         def pump() -> None:
             while not stop.wait(pump_seconds):
@@ -226,7 +349,30 @@ def create_gateway(
         # 개발용 로그인으로 만든 세션은 공개 모드에서 받지 않는다
         if user is not None and user.provider == "dev" and not settings.dev_login_enabled:
             return None
+        if user is None and settings.start_enabled:
+            subject = code_subject(request.cookies.get(ID_COOKIE))
+            if subject is not None:
+                user = store.find("code", subject)
         return user
+
+    def set_id(response: Response, code: str) -> None:
+        response.set_cookie(ID_COOKIE, pretty_code(code), max_age=settings.id_days * 86400, httponly=True,
+                            secure=settings.public, samesite="lax", path="/")
+
+    warned = threading.Event()
+
+    def client_key(request: Request) -> str:
+        """IP 한도의 열쇠. 소켓 뒤(Funnel)에서는 tailscaled가 붙인 X-Forwarded-For의 마지막 값이다
+        (tailscaled가 붙이는 것이 마지막이라 보낸 사람이 꾸밀 수 없다)."""
+        if settings.socket is not None:
+            last = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+            if last:
+                return last
+            if not warned.is_set():
+                warned.set()
+                log.warning("X-Forwarded-For가 없다. IP 한도를 모두가 함께 쓴다")
+            return "unknown"
+        return request.client.host if request.client else "unknown"
 
     def set_session(response: Response, user) -> None:
         token = store.open_session(user, settings.session_days)
@@ -253,8 +399,124 @@ def create_gateway(
     def choose(request: Request):
         if not settings.landing:
             return RedirectResponse("/login", status_code=303)
-        response = HTMLResponse(landing_page(settings, session_user(request) is not None))
+        user = session_user(request)
+        response = HTMLResponse(landing_page(settings, user is not None, code=own_code(request, user)))
         response.delete_cookie(VIEW_COOKIE, path="/")
+        return response
+
+    def own_code(request: Request, user) -> str | None:
+        """id 코드로 들어온 사용자면 쿠키의 코드."""
+        if user is None or user.provider != "code":
+            return None
+        return request.cookies.get(ID_COOKIE)
+
+    @app.post("/start")
+    async def start(request: Request):
+        if not settings.start_enabled:
+            return error(404, "not_found", "없는 주소다")
+        if not origin_ok(request):
+            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+        if session_user(request) is not None:
+            return RedirectResponse("/welcome", status_code=303)
+        blocked = starts.new_id(client_key(request), time.monotonic())
+        if blocked is not None:
+            message = ("이 곳에서 새 단어장을 너무 많이 만들었다. 한 시간 뒤에 다시 한다" if blocked == "ip"
+                       else "지금은 새 단어장을 만드는 사람이 많다. 잠시 뒤에 다시 한다")
+            return HTMLResponse(landing_page(settings, False, message), status_code=429)
+        code = new_code()
+        try:
+            await run_in_threadpool(store.user, "code", code_subject(code), settings.max_users)
+        except Full:
+            return HTMLResponse(landing_page(settings, False, "실습 자리가 다 찼다"), status_code=503)
+        response = RedirectResponse("/welcome", status_code=303)
+        set_id(response, code)
+        response.delete_cookie(VIEW_COOKIE, path="/")
+        return response
+
+    @app.get("/welcome", response_class=HTMLResponse)
+    def welcome(request: Request):
+        code = own_code(request, session_user(request))
+        if code is None:
+            return RedirectResponse("/", status_code=303)
+        response = HTMLResponse(welcome_page(settings, code))
+        response.delete_cookie(VIEW_COOKIE, path="/")
+        return response
+
+    @app.post("/start/sample")
+    async def start_sample(request: Request):
+        user = session_user(request)
+        code = own_code(request, user)
+        if code is None:
+            return error(401, "login_required", "처음부터 시작을 먼저 누른다")
+        if not origin_ok(request):
+            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+        if not limits.write(user.id, time.monotonic()):
+            return error(429, "too_many_writes", "잠시 뒤에 다시 한다")
+        sample = str((await request.form()).get("sample", ""))
+        if not sample.isdigit() or int(sample) >= len(settings.sample_notes):
+            return error(400, "bad_sample", "없는 연습 노트다")
+        text = settings.sample_notes[int(sample)].read_text(encoding="utf-8")
+        refused = await check_start(request, "/api/imports/note", b"", user.id, mode="B")
+        if refused is not None:
+            return HTMLResponse(welcome_page(settings, code, json.loads(refused.body)["message"]),
+                                status_code=refused.status_code)
+        try:
+            instance = await run_in_threadpool(instances.ensure, user.id, user.admin)
+        except Busy:
+            return HTMLResponse(welcome_page(settings, code, "단어장 자리가 다 찼다. 잠시 뒤에 다시 한다"), status_code=503)
+        try:
+            answer = await app.state.http.post(instance.url + "/api/imports/note", data={"text": text, "mode": "B"})
+            asked = answer.json() if answer.status_code == 200 else {}
+            if isinstance(asked, dict) and asked.get("status") == "ask" and isinstance(asked.get("draft"), str):
+                # 판별기가 정하지 못하면 형식을 묻는다. 연습 노트는 모두 한자 카드라 사람이 고르는 것과 같게 정해 준다
+                answer = await app.state.http.post(
+                    instance.url + f"/api/imports/note/{quote(asked['draft'], safe='')}/format",
+                    json={"format": "kanji_card", "mode": "B"},
+                )
+        except (httpx.HTTPError, ValueError):
+            return HTMLResponse(welcome_page(settings, code, "단어장 서버에 닿지 못했다"), status_code=502)
+        finally:
+            instances.release(instance)
+        if answer.status_code >= 400:
+            try:
+                message = answer.json().get("message") or "넣지 못했다"
+            except ValueError:
+                message = "넣지 못했다"
+            return HTMLResponse(welcome_page(settings, code, message), status_code=answer.status_code)
+        return RedirectResponse("/?view=admin", status_code=303)
+
+    @app.get("/continue", response_class=HTMLResponse)
+    def continue_get(request: Request, to: str | None = None):
+        if session_user(request) is None:
+            return HTMLResponse(continue_page()) if settings.start_enabled else RedirectResponse("/", status_code=303)
+        response = RedirectResponse("/?view=admin" if to == "admin" else "/", status_code=303)
+        response.delete_cookie(VIEW_COOKIE, path="/")
+        return response
+
+    @app.post("/continue")
+    async def continue_post(request: Request):
+        if not settings.start_enabled:
+            return error(404, "not_found", "없는 주소다")
+        if not origin_ok(request):
+            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+        if not starts.code_try(client_key(request), time.monotonic()):
+            return HTMLResponse(continue_page("코드를 너무 많이 넣어 보았다. 한 시간 뒤에 다시 한다"), status_code=429)
+        code = str((await request.form()).get("code", ""))
+        subject = code_subject(code)
+        user = await run_in_threadpool(store.find, "code", subject) if subject else None
+        if user is None:
+            return HTMLResponse(continue_page("맞는 코드가 없다"), status_code=404)
+        response = RedirectResponse("/", status_code=303)
+        set_id(response, code)
+        response.delete_cookie(VIEW_COOKIE, path="/")
+        return response
+
+    @app.post("/forget")
+    def forget(request: Request):
+        if not origin_ok(request):
+            return error(403, "bad_origin", "다른 곳에서 온 요청이다")
+        response = RedirectResponse("/choose", status_code=303)
+        response.delete_cookie(ID_COOKIE, path="/")
         return response
 
     @app.get("/login", response_class=HTMLResponse)
@@ -412,13 +674,17 @@ def create_gateway(
             content = with_home_link(content, answer.headers.get("content-type", ""))
         return Response(content, status_code=answer.status_code, headers=kept)
 
-    async def check_start(request: Request, full: str, body: bytes, user_id: int) -> JSONResponse | None:
+    async def check_start(
+        request: Request, full: str, body: bytes, user_id: int, mode: str | None = None,
+    ) -> JSONResponse | None:
         reason = await run_in_threadpool(instances.over_budget, user_id)
         if reason == "user_budget":
             return error(429, "budget", "이 계정의 실습 토큰을 다 썼다")
         if reason == "total_cap":
             return error(429, "budget", "실습 전체의 토큰 상한에 닿았다. 다음 회차를 기다린다")
-        if policy.is_note(request.method, full):
+        if mode is not None:
+            pass
+        elif policy.is_note(request.method, full):
             mode = (await request.form()).get("mode") or "v2"
         else:
             try:

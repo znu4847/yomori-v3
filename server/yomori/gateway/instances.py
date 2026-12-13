@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from yomori.gateway.config import GatewaySettings
+from yomori.gateway.registry import Registry
 from yomori.gateway.store import Store
 
 log = logging.getLogger("yomori.gateway")
@@ -96,6 +97,7 @@ class Instances:
         self._total: tuple[float, int] = (0.0, 0)
         self._daily: tuple[float, dict] = (-1e18, {})
         self._last_wake = -1e18
+        self.registry = Registry(settings)
 
     # 폴더
 
@@ -443,6 +445,9 @@ class Instances:
         for instance in waiting:
             if now - instance.worker_ended < WORKER_COOLDOWN:
                 continue
+            # 작업꾼이 쓸 MCP 등록(공용 프로필). 되지 않으면 붙이지 않고 다음에 다시 해 본다
+            if not self.registry.ensure(instance.port):
+                continue
             with self.lock:
                 if self.running_workers() >= self.settings.max_workers:
                     break
@@ -456,6 +461,10 @@ class Instances:
                     self._stop(instance)
         if not stopped_for_today:
             self.wake_queued(now, broken)
+        # 내려간 인스턴스의 MCP 등록을 지운다
+        with self.lock:
+            live = {instance.port for instance in self.instances.values()}
+        self.registry.keep_only(live)
 
     def wake_queued(self, now: float, broken: frozenset[int] = frozenset()) -> None:
         """할 일이 남았는데 인스턴스가 내려가 있는 사용자(하루 몫을 기다리다 내려갔거나 관문이 다시 떴다)를 깨운다.
@@ -496,6 +505,7 @@ class Instances:
                 instance.worker.terminate()
             terminate(instance.server)
             self.store.remove_process(instance.server.pid)
+        self.registry.clear()
 
     def recover(self) -> None:
         """관문이 뜰 때. 앞 관문이 띄우고 정리하지 못한 서버와 작업꾼(관문이 죽은 경우)에 SIGTERM을 보내고 그 포트에 울타리를 세운다.

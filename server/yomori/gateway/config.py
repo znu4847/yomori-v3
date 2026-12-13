@@ -64,8 +64,19 @@ class GatewaySettings:
     # 단어장 예시: 이 폴더(yomori.sqlite3, jmdict.sqlite3)를 읽기 전용 서버로 127.0.0.1:`example_port`에 띄워 보인다
     example_dir: Path | None = None
     example_port: int = 8809
-    # 처음부터 시작: 켜면 id 코드를 발급해 빈 단어장을 준다(Google 로그인 대신)
+    # 처음부터 시작: 켜면 id 코드를 발급해 빈 단어장을 준다(Google 로그인 대신). 코드는 쿠키에 `id_days`일 둔다
     start_enabled: bool = False
+    id_days: int = 180
+    # 남용 막기: 한 IP가 한 시간에 만드는 id, 모두가 한 시간에 만드는 id, 한 IP가 한 시간에 넣어 보는 코드
+    ids_per_ip_hour: int = 3
+    ids_per_hour: int = 30
+    code_tries_per_ip_hour: int = 20
+    # 고를 수 있는 연습 노트(저장소의 공개 노트)
+    sample_notes: tuple[Path, ...] = (SERVER_DIR.parent / "samples" / "9001~9003.md",)
+    # 켜면 작업꾼을 붙일 때 공용 `yomori` 프로필에 그 포트의 MCP 등록을 더하고, 인스턴스가 내려가면 지운다.
+    # 등록은 포트 자리마다 하나라서 등록 수는 `ports`의 수(최대 `max_registrations`)를 넘지 않는다
+    mcp_register: bool = False
+    max_registrations: int = 10
     # 인스턴스에 주는 노트 하나의 상한(바이트, `YOMORI_NOTE_MAX_BYTES`). 카드 몇 장 분량이다
     note_max_bytes: int = 8 * 1024
     # 관문이 받는 요청 본문의 상한(바이트)
@@ -183,4 +194,7 @@ def from_env(environ: dict[str, str] | None = None) -> GatewaySettings:
         writes_per_minute=number("YOMORI_GW_WRITES_PER_MINUTE", 30),
         notes_per_day=number("YOMORI_GW_NOTES_PER_DAY", 5),
         max_users=number("YOMORI_GW_MAX_USERS", 30),
+        ids_per_ip_hour=number("YOMORI_GW_IDS_PER_IP_HOUR", 3),
+        ids_per_hour=number("YOMORI_GW_IDS_PER_HOUR", 30),
+        mcp_register=env.get("YOMORI_GW_MCP_REGISTER", "") == "1",
     )

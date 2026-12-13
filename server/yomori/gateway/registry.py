@@ -1,0 +1,101 @@
+"""공용 `yomori` 프로필의 MCP 등록을 인스턴스와 함께 더하고 지운다.
+
+등록은 포트 자리마다 하나(`<mcp_prefix><포트>`, `YOMORI_SERVER=http://127.0.0.1:<포트>`)다. 작업꾼을 붙이기 전에 더하고,
+그 포트에 인스턴스가 없으면 지운다. 그래서 등록 수는 포트 자리 수를 넘지 않는다. 관문이 죽어 남은 등록은 다음에 뜰 때 지운다.
+Hermes의 다른 설정과 게이트웨이는 건드리지 않는다(`hermes -p yomori mcp add/remove/list`만 부른다).
+"""
+import logging
+import re
+import subprocess
+import threading
+from pathlib import Path
+
+from yomori.gateway.config import GatewaySettings
+
+log = logging.getLogger("yomori.gateway")
+
+PROFILE = "yomori"
+TIMEOUT = 120
+
+
+class Registry:
+    def __init__(self, settings: GatewaySettings, run=subprocess.run) -> None:
+        self.settings = settings
+        self.run = run
+        self.lock = threading.Lock()
+        self.registered: set[int] = set()
+
+    @property
+    def enabled(self) -> bool:
+        return self.settings.mcp_register
+
+    def name(self, port: int) -> str:
+        return f"{self.settings.mcp_prefix}{int(port)}"
+
+    def hermes(self, *args: str, answer: str = "") -> subprocess.CompletedProcess:
+        command = [str(Path(self.settings.hermes_bin).expanduser()), "-p", PROFILE, "mcp", *args]
+        return self.run(command, input=answer, capture_output=True, text=True, timeout=TIMEOUT,
+                        cwd=self.settings.server_dir)
+
+    def ensure(self, port: int) -> bool:
+        """그 포트의 등록이 있게 한다. 되면 True."""
+        if not self.enabled:
+            return True
+        if port not in self.settings.ports:
+            return False
+        with self.lock:
+            if port in self.registered:
+                return True
+            if len(self.registered) >= self.settings.max_registrations:
+                log.warning("MCP 등록이 상한(%s)에 닿았다", self.settings.max_registrations)
+                return False
+            try:
+                done = self.hermes(
+                    "add", self.name(port), "--command", self.settings.python,
+                    "--env", f"YOMORI_SERVER=http://127.0.0.1:{int(port)}", "--args", "-m", "yomori.mcp", answer="Y\n",
+                )
+            except (OSError, subprocess.SubprocessError):
+                log.exception("MCP 등록 %s를 더하지 못했다", self.name(port))
+                return False
+            if done.returncode != 0:
+                log.warning("MCP 등록 %s를 더하지 못했다(%s)", self.name(port), done.returncode)
+                return False
+            self.registered.add(port)
+            log.info("MCP 등록 %s를 더했다", self.name(port))
+            return True
+
+    def remove(self, port: int) -> None:
+        if not self.enabled:
+            return
+        with self.lock:
+            try:
+                self.hermes("remove", self.name(port))
+            except (OSError, subprocess.SubprocessError):
+                log.exception("MCP 등록 %s를 지우지 못했다", self.name(port))
+                return
+            self.registered.discard(port)
+            log.info("MCP 등록 %s를 지웠다", self.name(port))
+
+    def keep_only(self, ports: set[int]) -> None:
+        """인스턴스가 없는 포트의 등록을 지운다."""
+        for port in sorted(self.registered - ports):
+            self.remove(port)
+
+    def clear_leftovers(self) -> None:
+        """관문이 뜰 때. 앞 관문이 지우지 못한 이 관문의 등록(포트 자리의 이름)을 지운다."""
+        if not self.enabled:
+            return
+        try:
+            listed = self.hermes("list").stdout
+        except (OSError, subprocess.SubprocessError):
+            log.exception("MCP 등록을 읽지 못했다")
+            return
+        prefix = re.escape(self.settings.mcp_prefix)
+        for match in sorted(set(re.findall(rf"(?<![\w-]){prefix}(\d+)(?![\w-])", listed))):
+            if int(match) in self.settings.ports:
+                self.registered.add(int(match))
+                self.remove(int(match))
+
+    def clear(self) -> None:
+        for port in sorted(self.registered):
+            self.remove(port)
