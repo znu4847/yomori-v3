@@ -200,7 +200,7 @@ def create_gateway(
         if example is not None:
             try:
                 await run_in_threadpool(example.ensure)
-            except RuntimeError:
+            except (RuntimeError, OSError):
                 log.exception("단어장 예시를 띄우지 못했다. 요청이 오면 다시 해 본다")
 
         thread = threading.Thread(target=pump, name="gateway-pump", daemon=True)
@@ -388,7 +388,7 @@ def create_gateway(
             return error(403, "read_only", "단어장 예시는 읽기만 할 수 있어요")
         try:
             base = await run_in_threadpool(example.ensure)
-        except RuntimeError:
+        except (RuntimeError, OSError):
             return error(502, "example_unreachable", "단어장 예시 서버에 닿지 못했다")
         return await relay(request, base, full, b"")
 
@@ -407,7 +407,8 @@ def create_gateway(
             elif kept[name].startswith("http://127.0.0.1") or kept[name].startswith("http://localhost"):
                 del kept[name]
         content = answer.content
-        if settings.landing:
+        # 온전한 HTML 응답에만 붙인다(Range의 206, HEAD에는 붙이지 않는다)
+        if settings.landing and answer.status_code == 200 and request.method == "GET":
             content = with_home_link(content, answer.headers.get("content-type", ""))
         return Response(content, status_code=answer.status_code, headers=kept)
 

@@ -9,6 +9,8 @@ import os
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = int(os.environ.get("RELAY_PORT", "8710"))
 SOCKET = os.environ.get("RELAY_SOCKET", "/run/yomori/gateway.sock")
+# 동시에 잇는 연결의 상한. 넘는 연결은 자리가 날 때까지 기다린다(관문의 파일 서술자를 다 쓰지 않게)
+MAX_CONNECTIONS = int(os.environ.get("RELAY_MAX_CONNECTIONS", "200"))
 
 
 async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -31,6 +33,11 @@ def close(writer: asyncio.StreamWriter) -> None:
 
 
 async def handle(client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter) -> None:
+    async with LIMIT:
+        await connect(client_reader, client_writer)
+
+
+async def connect(client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter) -> None:
     try:
         upstream_reader, upstream_writer = await asyncio.open_unix_connection(SOCKET)
     except OSError:
@@ -51,7 +58,12 @@ async def handle(client_reader: asyncio.StreamReader, client_writer: asyncio.Str
         close(client_writer)
 
 
+LIMIT: asyncio.Semaphore
+
+
 async def main() -> None:
+    global LIMIT
+    LIMIT = asyncio.Semaphore(MAX_CONNECTIONS)
     server = await asyncio.start_server(handle, LISTEN_HOST, LISTEN_PORT)
     print(f"relay {LISTEN_HOST}:{LISTEN_PORT} -> {SOCKET}", flush=True)
     async with server:

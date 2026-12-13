@@ -891,3 +891,26 @@ def test_without_example_dir_there_is_no_example(tmp_path):
     with TestClient(create_gateway(settings_for(tmp_path), pump_seconds=3600)) as client:
         assert client.get("/example").status_code == 404
         assert client.get("/", follow_redirects=False).headers["location"] == "/login"
+
+
+def test_broken_example_folder_fails_fast_and_is_not_created(tmp_path):
+    settings = example_settings(tmp_path)
+    (settings.example_dir / "yomori.sqlite3").unlink()
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        client.get("/example")
+        started = time.monotonic()
+        answers = [client.get("/api/status").json()["code"] for _ in range(3)]
+        assert answers == ["example_unreachable"] * 3
+        # 실패한 뒤에는 다시 띄우지 않고 바로 거절한다
+        assert time.monotonic() - started < 2
+        assert client.app.state.example.process is None
+    assert not (settings.example_dir / "yomori.sqlite3").exists()
+
+
+def test_home_link_only_on_whole_html(tmp_path):
+    settings = example_settings(tmp_path)
+    with TestClient(create_gateway(settings, pump_seconds=3600), base_url="https://example.ts.net") as client:
+        client.get("/example")
+        partial = client.get("/", headers={"range": "bytes=0-9"})
+        assert "data-yomori-home" not in partial.text
+        assert "data-yomori-home" in client.get("/").text
