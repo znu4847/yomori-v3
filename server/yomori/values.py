@@ -17,6 +17,12 @@ TASK_STATUS = ("대기", "진행 중", "끝남", "실패")
 TASK_ORIGIN = ("넣기", "화면 입력")
 # v3: 넣기와 작업이 어느 방식으로 도는가. v2는 판단만, A는 작업 안에서 도구를, B는 카드당 에이전트다.
 AGENT_MODES = ("v2", "A", "B")
+# v3 노트 넣기: 넣기(워크플로)가 어디서 왔나. 화면에서 올린 파일, 붙여넣은 글, 노트 폴더 전체(Mac의 명령, 실험실)다
+RUN_SOURCE = ("file", "paste", "folder")
+# v3 노트 넣기: 화면에서 넣은 노트의 형식. 판별기(jev)의 선택지에는 이것과 "not_study"(학습 노트가 아님)가 있다
+NOTE_FORMAT = ("kanji_card", "vocab", "expression")
+# v3 노트 넣기: 줄의 상태. 노트 폴더의 넣기는 줄을 거치지 않아 비어 있다
+RUN_QUEUE = ("queued", "started", "canceled")
 # v3: 판정의 대상과 답
 JUDGMENT_TARGET = ("fix", "relation", "example")
 # 애매: 맞다 틀리다 가르기 어려운 것. 성공률(맞음 / 맞음+틀림)에는 들지 않고 따로 센다

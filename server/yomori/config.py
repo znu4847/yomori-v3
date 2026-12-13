@@ -16,6 +16,9 @@ class Settings:
     # 임시 한자의 음훈을 상용한자표와 에이전트로 채우는가(35). 원래 규칙은 채우지 않는 것이고,
     # znu가 2026-12-05에 시험을 앞두고 임시로 풀었다. 끄면 새로 올리지도 넣지도 않는다.
     provisional_readings: bool = True
+    # v3 노트 넣기: 판별기(jev)의 확률이 이 선을 넘어야 그 형식으로 읽는다. 선을 재기 전이라 기본값이 없다.
+    # 비어 있으면 늘 사람에게 묻고, "학습 노트가 아님"으로도 거절하지 않는다(명세 "v3 워크플로"의 "형식 판별").
+    format_threshold: float | None = None
 
     @property
     def database_path(self) -> Path:
@@ -41,4 +44,5 @@ def get_settings() -> Settings:
         token_limit=int(os.environ.get("YOMORI_TOKEN_LIMIT", "10000000")),
         token_pause_at=int(os.environ.get("YOMORI_TOKEN_PAUSE_AT", "5000000")),
         provisional_readings=os.environ.get("YOMORI_PROVISIONAL_READINGS", "1") != "0",
+        format_threshold=float(threshold) if (threshold := os.environ.get("YOMORI_FORMAT_THRESHOLD", "").strip()) else None,
     )

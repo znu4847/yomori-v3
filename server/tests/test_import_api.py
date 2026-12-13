@@ -119,7 +119,8 @@ def test_errors_of_the_framework_have_the_same_shape(session, notes):
         assert (response.status_code, response.json()) == (
             405, {"code": "method_not_allowed", "message": "이 주소에서 쓸 수 없는 메서드다"},
         )
-        assert response.headers["allow"] == "POST"
+        # v3 노트 넣기의 목록(GET)이 생겼다. 틀(Starlette)은 먼저 맞은 주소의 메서드만 알린다
+        assert response.headers["allow"] == "GET"
         # 깨진 JSON은 형식이 맞지 않는 것이다.
         for path in ("/api/agent/tasks/claim",):
             response = client.post(path, content="{surface", headers={"content-type": "application/json"})

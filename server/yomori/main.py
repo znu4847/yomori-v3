@@ -15,9 +15,11 @@ from yomori.api.experiment import router as experiment_router
 from yomori.api.fixes import router as fixes_router
 from yomori.api.imports import router as imports_router
 from yomori.api.lab import router as lab_router
+from yomori.api.notes import router as notes_router
 from yomori.api.tools import router as tools_router
 from yomori.config import Settings
 from yomori.db import make_engine, make_session_factory
+from yomori.import_queue import QueueRunner
 
 
 async def server_error(_request: Request, _error: Exception) -> JSONResponse:
@@ -54,16 +56,23 @@ async def invalid_request(request: Request, error: RequestValidationError) -> JS
     return JSONResponse(status_code=400, content={"code": "invalid", "message": message})
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, run_queue: bool = True) -> FastAPI:
+    """`run_queue`: v3 노트 넣기의 줄을 돌리는 스레드를 띄운다. 시험은 끄고 줄을 손으로 돌린다."""
     sessions = make_session_factory()
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI):
+    async def lifespan(app: FastAPI):
         engine = make_engine(settings)
         sessions.configure(bind=engine)
+        runner = QueueRunner(sessions) if run_queue else None
+        app.state.import_queue = runner
+        if runner is not None:
+            runner.start()
         try:
             yield
         finally:
+            if runner is not None:
+                runner.stop()
             engine.dispose()
 
     app = FastAPI(
@@ -73,6 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # 올리기(POST /api/imports/upload)를 넣기의 주소보다 먼저 둔다
     app.include_router(experiment_router)
     app.include_router(lab_router)
+    # v3 노트 넣기(목록, 화면의 노트, 워크플로, 취소)
+    app.include_router(notes_router)
     app.include_router(imports_router)
     app.include_router(agent_router)
     app.include_router(browse_router)

@@ -493,6 +493,10 @@ def read_expressions(file: str, text: str, notes: Notes) -> Vocabulary:
 
 
 CARD, VOCABULARY, EXPRESSIONS = "카드", "어휘", "표현"
+# v3 노트 넣기: 화면에서 넣은 노트를 두는 폴더. 노트 폴더 안이라 넣기마다 함께 읽고(단어가 사라진 것으로 잡히지 않는다)
+# 고침의 줄도 찾는다. 점으로 시작해서 Mac의 `tools/yomori-sync`가 보지도 지우지도 않는다(`files_in`이 점 폴더를 건너뛴다).
+# 아래에 형식마다 `카드/`, `어휘/`, `표현/`을 둔다. 폴더가 형식을 정하므로 이름은 숫자로 시작하지 않아도 된다.
+UPLOADS = ".uploads"
 
 
 def word_files(folder: Path) -> list[tuple[str, Path, str]]:
@@ -506,6 +510,13 @@ def word_files(folder: Path) -> list[tuple[str, Path, str]]:
         files.extend(
             (f"{kind}/{name}", path, kind) for name, path in named_paths(dict(root).get(kind, folder / kind))
             if name.endswith(".md") and path.is_file()
+        )
+    # 폴더의 카드가 먼저다. 같은 한자의 카드가 화면에서 넣은 노트에도 있으면 그쪽을 읽지 못한 부분으로 둔다.
+    uploads = folder / UPLOADS
+    for kind in (CARD, VOCABULARY, EXPRESSIONS):
+        files.extend(
+            (f"{UPLOADS}/{kind}/{name}", path, kind) for name, path in named_paths(uploads / kind)
+            if name.endswith(".md") and not name.startswith(".") and path.is_file()
         )
     return files
 

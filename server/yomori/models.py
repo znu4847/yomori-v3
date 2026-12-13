@@ -239,7 +239,8 @@ class Run(Base):
     __tablename__ = "run"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+    # v3 노트 넣기: 줄에 서서 아직 시작하지 않은 넣기는 비어 있다
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=utc_now)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     updated: Mapped[int] = mapped_column(default=0, server_default=text("0"))
@@ -253,9 +254,20 @@ class Run(Base):
     provider: Mapped[str | None]
     # v3 실험실: 넣을 때 적은 한 줄
     memo: Mapped[str | None] = mapped_column(Text)
+    # v3 노트 넣기: 어디서 왔나. 노트 폴더(Mac의 명령, 실험실)의 넣기는 "folder"다
+    source: Mapped[str] = mapped_column(choice("source", values.RUN_SOURCE), default="folder", server_default="folder")
+    # 화면에서 넣은 노트: 보일 이름(올린 파일의 이름이나 "붙여넣은 글"), 형식, 글, 읽은 단어 수, 판별기의 확률
+    note: Mapped[str | None]
+    format: Mapped[str | None] = mapped_column(choice("format", values.NOTE_FORMAT))
+    note_text: Mapped[str | None] = mapped_column(Text)
+    note_words: Mapped[int | None]
+    probabilities: Mapped[Any | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # 줄: 상태와 줄에 선 때. 노트 폴더의 넣기는 줄을 거치지 않아 둘 다 비어 있다
+    queue: Mapped[str | None] = mapped_column(choice("queue", values.RUN_QUEUE))
+    queued_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     def __str__(self) -> str:
-        return f"실행 {self.id} ({self.started_at})"
+        return f"실행 {self.id} ({self.started_at or '대기'})"
 
 
 class Intake(Base):

@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from yomori.agent.example import by_ref, judge
@@ -55,13 +55,25 @@ def lab_fields(form: Any) -> dict[str, str | None]:
 
 # 넣기의 구간과 그 안의 결과
 
-def window(session: Session, run: Run) -> tuple[datetime, datetime | None]:
-    following = session.scalar(select(func.min(Run.started_at)).where(Run.id > run.id))
+def window(session: Session, run: Run) -> tuple[datetime | None, datetime | None]:
+    """그 넣기가 시작한 때부터 다음에 시작한 넣기의 시작 전까지. 시작은 id가 아니라 시작한 때의 차례로 본다.
+
+    v3 노트 넣기의 줄에 선 넣기는 먼저 만들어지고(id가 작고) 늦게 시작한다. 그 사이에 노트 폴더의 넣기가 먼저 시작할 수 있다.
+    아직 시작하지 않은 넣기(시작한 때가 비었다)는 구간이 없고 다른 넣기의 구간도 자르지 않는다.
+    """
+    if run.started_at is None:
+        return None, None
+    following = session.scalar(select(func.min(Run.started_at)).where(
+        Run.id != run.id, Run.started_at.is_not(None),
+        or_(Run.started_at > run.started_at, and_(Run.started_at == run.started_at, Run.id > run.id)),
+    ))
     return run.started_at, following
 
 
-def in_window(column: Any, bounds: tuple[datetime, datetime | None]) -> list[Any]:
+def in_window(column: Any, bounds: tuple[datetime | None, datetime | None]) -> list[Any]:
     start, end = bounds
+    if start is None:
+        return [false()]
     return [column >= start] + ([column < end] if end is not None else [])
 
 
@@ -209,7 +221,10 @@ def summarize(session: Session, run: Run) -> dict[str, Any]:
 
 
 def all_runs(session: Session) -> list[dict[str, Any]]:
-    return [summarize(session, run) for run in session.scalars(select(Run).order_by(Run.id.desc()))]
+    # v3 노트 넣기: 줄에 서 있거나 취소한, 시작하지 않은 넣기는 견줄 숫자가 없어 뺀다
+    return [summarize(session, run) for run in session.scalars(
+        select(Run).where(Run.started_at.is_not(None)).order_by(Run.id.desc())
+    )]
 
 
 # 판정 표본

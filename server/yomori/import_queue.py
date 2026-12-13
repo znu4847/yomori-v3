@@ -1,0 +1,363 @@
+"""v3 노트 넣기: 워크플로(넣기 하나)의 줄, 형식을 묻는 동안의 초안, 목록과 워크플로 요약. 명세 "v3 워크플로".
+
+줄
+- 화면에서 넣은 노트는 실행 기록(`Run`)을 `queue="queued"`, 시작한 때 없이 만들어 줄에 세운다. 차례는 줄에 선 때와 id다.
+- 서버 안의 스레드(`QueueRunner`) 하나가 줄을 돌린다. 몇 초마다, 그리고 노트를 받거나 취소할 때 깨어 `start_next`를 부른다.
+  작업꾼은 줄을 모른다. 서버나 작업꾼을 다시 띄워도 줄은 데이터베이스에 있어 이어진다.
+- 다음 것은 넣기의 잠금(`import_lock`)을 쥐고, 앞 넣기의 작업이 종류를 가리지 않고(예문까지) 하나도 대기나 진행 중으로
+  남지 않았을 때(`busy_run`이 없을 때)만 시작한다. `finished_at`은 예문을 세지 않으므로 보지 않는다.
+- 시작은 `queued`인 것만 `started`로 바꾸는 한 줄의 UPDATE로 정한다. 취소도 같은 식이라 둘이 겹쳐도 하나만 된다.
+- 넣다가 오류가 나면 그 넣기를 오류로 두고(작업이 남지 않으니 줄을 막지 않는다) 다음 것을 시작한다.
+  시작한 뒤 넣기를 마치기 전에 서버가 멈춘 것은 다음에 서버가 뜰 때 오류로 둔다(`recover`).
+"""
+
+import logging
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import func, null, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from yomori.api.imports import import_lock
+from yomori.config import Settings, get_settings
+from yomori.db import utc_now
+from yomori.experiment import active_tasks, busy_run, count, ended_at, local_time, models_used, result_queries
+from yomori.importer.parse import UPLOADS
+from yomori.importer.run import run_import
+from yomori.importer.tasks import ACTIVE_STATUSES
+from yomori.models import Run, Task
+from yomori.note_format import FOLDERS
+
+log = logging.getLogger(__name__)
+
+PASTE_NOTE = "붙여넣은 글"
+# 서버를 다시 띄울 때 넣기를 마치지 못한 넣기에 적는 까닭
+INTERRUPTED = "넣는 도중 서버가 멈췄다"
+
+
+# 단계. 명세 "v3 워크플로": 형식과 상관없이 읽기 → 검사 → 합치기 → 임시 한자 → 관련어 → 예문.
+# 읽기는 작업이 없다(서버가 노트를 읽어 단어장에 넣는다). 나머지는 그 넣기의 작업을 종류로 나눠 센다.
+# 방식 B의 `card_agent`는 카드 한 장의 검사, 관련어, 예문을 한 작업으로 한다. 세 단계에 모두 넣어 센다.
+STEPS = (
+    ("read", "읽기", ()),
+    ("check", "검사", ("check_words", "reading_type", "card_agent")),
+    ("merge", "합치기", ("merge_glosses",)),
+    ("provisional", "임시 한자", ("kanji_meaning", "kanji_readings")),
+    ("relate", "관련어", ("relate", "recheck_relations", "card_agent")),
+    ("example", "예문", ("example", "card_agent")),
+)
+
+
+# 형식을 묻는 동안의 초안. 서버의 메모리에 한 시간 둔다. 서버를 다시 띄우면 사라지고 404다(다시 올린다).
+
+DRAFT_SECONDS = 3600
+
+
+@dataclass
+class Draft:
+    id: str
+    text: str
+    note: str
+    source: str
+    mode: str
+    probabilities: dict[str, float] | None
+    created: float = field(default_factory=time.monotonic)
+    run_id: int | None = None
+
+
+drafts: dict[str, Draft] = {}
+drafts_lock = threading.Lock()
+
+
+def drop_old_drafts(now: float) -> None:
+    for key in [key for key, draft in drafts.items() if now - draft.created > DRAFT_SECONDS]:
+        del drafts[key]
+
+
+def save_draft(text: str, note: str, source: str, mode: str, probabilities: dict[str, float] | None) -> Draft:
+    with drafts_lock:
+        drop_old_drafts(time.monotonic())
+        draft = Draft(uuid.uuid4().hex, text, note, source, mode, probabilities)
+        drafts[draft.id] = draft
+        return draft
+
+
+# 줄에 세우기, 취소, 시작
+
+def register(
+    session: Session, *, text: str, note: str, source: str, format: str, mode: str, words: int,
+    probabilities: dict[str, float] | None,
+) -> Run:
+    run = Run(
+        mode=mode, source=source, note=note, format=format, note_text=text, note_words=words,
+        # 시작한 때는 비워 둔다. None을 주면 열의 기본값(지금)이 들어가므로 SQL의 NULL로 준다
+        probabilities=probabilities, queue="queued", queued_at=utc_now(), started_at=null(),
+    )
+    session.add(run)
+    session.commit()
+    return run
+
+
+def position(session: Session, run: Run) -> int | None:
+    """줄에서 몇 번째인가(1부터). 줄에 서 있지 않으면 None."""
+    if run.queue != "queued":
+        return None
+    ahead = session.scalar(select(func.count()).select_from(Run).where(
+        Run.queue == "queued",
+        (Run.queued_at < run.queued_at) | ((Run.queued_at == run.queued_at) & (Run.id < run.id)),
+    )) or 0
+    return ahead + 1
+
+
+def cancel(session: Session, run: Run) -> bool:
+    """대기 중일 때만 취소한다. 시작과 겹쳐도 둘 중 하나만 되게 상태를 보고 바꾼다."""
+    changed = session.execute(
+        update(Run).where(Run.id == run.id, Run.queue == "queued").values(queue="canceled")
+    ).rowcount
+    session.commit()
+    session.refresh(run)
+    return changed == 1
+
+
+def note_file(run: Run) -> str:
+    """노트 폴더 안에 둘 자리(`.uploads/<형식 폴더>/<이름>.md`). 같은 이름의 파일을 다시 넣으면 덮어쓴다."""
+    stem = f"{PASTE_NOTE} {run.id}" if run.source == "paste" else run.note.rsplit(".", 1)[0]
+    return f"{UPLOADS}/{FOLDERS[run.format]}/{stem}.md"
+
+
+def start_next(session: Session, settings: Settings | None = None) -> Run | None:
+    """줄의 맨 앞 것을 시작한다. 시작한(오류로 끝난 것도) 넣기, 시작하지 않았으면 None이다."""
+    # 줄이 비었거나 앞 넣기가 돌고 있으면 잠금을 쥐지 않는다. 그 사이에 온 노트 폴더의 넣기가 잠금 때문에 막히지 않게 한다
+    if session.scalar(select(Run.id).where(Run.queue == "queued").limit(1)) is None or busy_run(session) is not None:
+        session.rollback()
+        return None
+    if not import_lock.acquire(blocking=False):
+        return None
+    try:
+        if busy_run(session) is not None:
+            return None
+        run = session.scalar(
+            select(Run).where(Run.queue == "queued").order_by(Run.queued_at, Run.id).limit(1)
+        )
+        if run is None:
+            return None
+        claimed = session.execute(
+            update(Run).where(Run.id == run.id, Run.queue == "queued").values(queue="started", started_at=utc_now())
+        ).rowcount
+        session.commit()
+        session.refresh(run)
+        if claimed != 1:
+            return None
+        settings = settings or get_settings()
+        try:
+            if not settings.notes_dir.is_dir():
+                raise RuntimeError(f"노트 폴더가 없다: {settings.notes_dir}")
+            path = settings.notes_dir / note_file(run)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(run.note_text or "", encoding="utf-8")
+            run_import(session, settings, run=run)
+        except Exception as exc:
+            log.warning("넣기 #%s를 넣다가 오류가 났다: %s", run.id, exc)
+            session.rollback()
+            run = session.get(Run, run.id)
+            if run.report is None or not run.report.get("error"):
+                run.report = {"error": str(exc) or type(exc).__name__}
+            session.commit()
+        return run
+    finally:
+        import_lock.release()
+
+
+def recover(session: Session) -> None:
+    """서버가 뜰 때 한 번. 줄에서 시작했지만 넣기를 마치지 못한(실행 기록에 결과가 없는) 넣기를 오류로 둔다.
+
+    같은 서버 안에서 넣기는 잠금을 쥐고 하므로, 뜰 때 결과가 없는 것은 앞의 서버가 넣다가 멈춘 것이다.
+    """
+    for run in session.scalars(select(Run).where(Run.queue == "started", Run.report.is_(None))):
+        run.report = {"error": INTERRUPTED}
+    session.commit()
+
+
+class QueueRunner:
+    """줄을 돌리는 스레드. 몇 초마다, 그리고 `wake`를 부르면 깨어 줄의 맨 앞 것을 시작해 본다."""
+
+    def __init__(self, sessions: sessionmaker[Session], interval: float = 2.0):
+        self.sessions, self.interval = sessions, interval
+        self.event, self.stopping = threading.Event(), threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self.thread = threading.Thread(target=self.loop, name="yomori-import-queue", daemon=True)
+        self.thread.start()
+
+    def stop(self) -> None:
+        self.stopping.set()
+        self.event.set()
+        if self.thread is not None:
+            self.thread.join(timeout=30)
+
+    def wake(self) -> None:
+        self.event.set()
+
+    def loop(self) -> None:
+        try:
+            with self.sessions() as session:
+                recover(session)
+        except Exception:
+            log.exception("줄을 되살리다가 오류가 났다")
+        while not self.stopping.is_set():
+            self.event.clear()
+            try:
+                with self.sessions() as session:
+                    # 오류로 끝난 것이나 새로 할 작업이 없는 것은 줄을 막지 않는다. 바로 다음 것을 본다
+                    while not self.stopping.is_set() and start_next(session) is not None:
+                        pass
+            except Exception:
+                log.exception("줄을 돌리다가 오류가 났다")
+            self.event.wait(self.interval)
+
+
+# 상태와 요약
+
+def status(session: Session, run: Run) -> tuple[str, str | None]:
+    """(상태, 오류의 까닭 한 줄). queued, running, done, error, canceled.
+
+    done은 그 넣기의 작업이 종류를 가리지 않고(예문까지) 하나도 대기나 진행 중으로 남지 않은 것이다.
+    """
+    if run.queue == "canceled":
+        return "canceled", None
+    if run.queue == "queued":
+        return "queued", None
+    report = run.report or {}
+    if report.get("error"):
+        return "error", str(report["error"]).strip().splitlines()[0] if str(report["error"]).strip() else "오류"
+    if run.report is None:
+        # 넣는 중이다. 같은 서버 안의 넣기는 잠금을 쥐고 하고 한 번에 하나다. 잠금이 없거나 더 늦은 넣기가 있으면
+        # 넣다가 멈춘 것이다(노트 폴더의 넣기는 `recover`가 고치지 않는다).
+        newest = session.scalar(select(func.max(Run.id)).where(Run.started_at.is_not(None)))
+        if import_lock.locked() and newest == run.id:
+            return "running", None
+        return "error", "넣기가 끝나지 않고 멈췄다"
+    return ("running" if active_tasks(session, run) else "done"), None
+
+
+def task_counts(session: Session, run: Run) -> dict[str, tuple[int, int, int]]:
+    """종류마다 (전체, 끝남, 대기와 진행 중)."""
+    rows = session.execute(
+        select(Task.kind, Task.status, func.count()).where(Task.run_id == run.id).group_by(Task.kind, Task.status)
+    )
+    counts: dict[str, list[int]] = {}
+    for kind, state, number in rows:
+        row = counts.setdefault(kind, [0, 0, 0])
+        row[0] += number
+        if state == "끝남":
+            row[1] += number
+        if state in ACTIVE_STATUSES:
+            row[2] += number
+    return {kind: (row[0], row[1], row[2]) for kind, row in counts.items()}
+
+
+def steps(session: Session, run: Run, state: str) -> list[dict[str, Any]]:
+    """단계마다 {key, label, state, done, total}. state는 done, current, todo, none(그 노트에 없는 단계)이다.
+
+    아직 넣지 않았으면(대기, 넣는 중, 넣다가 오류) 어느 단계가 있을지 모르므로 수는 null이다.
+    """
+    def row(key: str, label: str, step_state: str, done: int | None = None, total: int | None = None) -> dict[str, Any]:
+        return {"key": key, "label": label, "state": step_state, "done": done, "total": total}
+
+    if run.report is None or run.report.get("error") or state in ("queued", "canceled"):
+        reading = "current" if state in ("running", "error") else "todo"
+        return [row(key, label, reading if key == "read" else "todo") for key, label, _ in STEPS]
+    counts = task_counts(session, run)
+    result = [row("read", "읽기", "done")]
+    current_found = False
+    for key, label, kinds in STEPS[1:]:
+        total = sum(counts.get(kind, (0, 0, 0))[0] for kind in kinds)
+        done = sum(counts.get(kind, (0, 0, 0))[1] for kind in kinds)
+        active = sum(counts.get(kind, (0, 0, 0))[2] for kind in kinds)
+        if total == 0:
+            step_state = "none"
+        elif not active:
+            step_state = "done"
+        elif not current_found:
+            step_state, current_found = "current", True
+        else:
+            step_state = "todo"
+        result.append(row(key, label, step_state, done, total))
+    return result
+
+
+def current_step(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    found = next((row for row in rows if row["state"] == "current"), None)
+    return {key: found[key] for key in ("key", "label", "done", "total")} if found else None
+
+
+def word_count(run: Run) -> int | None:
+    """단어 수. 화면에서 넣은 노트는 읽어 본 수, 노트 폴더의 넣기는 넣기가 읽은 단어 수다. 모르면 None."""
+    if run.note_words is not None:
+        return run.note_words
+    counts = ((run.report or {}).get("counts") or {}).get("word")
+    if run.source == "folder" and counts:
+        return sum(int(counts.get(action, 0)) for action in ("created", "updated", "skipped"))
+    return None
+
+
+def elapsed(session: Session, run: Run, state: str) -> int | None:
+    """걸린 시간(초). 돌고 있으면 지금까지, 끝났으면 예문까지 끝난 때까지다. 대기, 취소, 오류는 모른다(None)."""
+    if run.started_at is None or state not in ("running", "done"):
+        return None
+    end = ended_at(session, run) if state == "done" else None
+    return max(0, int(((end or utc_now()) - run.started_at).total_seconds()))
+
+
+def summary(session: Session, run: Run) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """(목록의 한 줄, 단계들)."""
+    state, reason = status(session, run)
+    rows = steps(session, run, state)
+    item = {
+        "id": run.id, "note": run.note, "source": run.source, "format": run.format, "mode": run.mode,
+        "words": word_count(run), "status": state, "position": position(session, run),
+        "step": current_step(rows) if state == "running" else None,
+        "started_at": local_time(run.started_at), "elapsed_s": elapsed(session, run, state),
+        "tokens": run.tokens if run.started_at is not None else None, "error": reason,
+    }
+    return item, rows
+
+
+def all_items(session: Session) -> list[dict[str, Any]]:
+    """워크플로 하나가 한 줄, 최근 것(id가 큰 것)이 위다."""
+    return [summary(session, run)[0] for run in session.scalars(select(Run).order_by(Run.id.desc()))]
+
+
+def model_of(session: Session, run: Run) -> str | None:
+    if run.model:
+        return run.model
+    used = models_used(session, run)
+    return ", ".join(used) if used else None
+
+
+def result(session: Session, run: Run) -> dict[str, int | None]:
+    """끝난 워크플로 전체의 결과. 고칠 후보, 에이전트의 예문과 관련어는 넣기의 구간에 생긴 것이다(비교 실험과 같다)."""
+    queries = result_queries(session, run)
+    counts = ((run.report or {}).get("counts") or {}).get("word") or {}
+    return {
+        "fixes": count(session, queries["fix"]),
+        "words_added": int(counts["created"]) if "created" in counts else None,
+        "examples": count(session, queries["example"]),
+        "relations": count(session, queries["relation"]),
+    }
+
+
+def workflow(session: Session, run: Run) -> dict[str, Any]:
+    item, rows = summary(session, run)
+    state = item["status"]
+    head = {key: item[key] for key in (
+        "id", "note", "source", "format", "mode", "words", "status", "position", "started_at", "elapsed_s", "tokens", "error",
+    )}
+    return {
+        **head, "model": model_of(session, run), "probabilities": run.probabilities,
+        "steps": rows, "result": result(session, run) if state == "done" else None,
+    }

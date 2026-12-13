@@ -77,9 +77,12 @@ def kanji_dictionary_missing(settings: Settings) -> bool:
 
 def run_import(
     session: Session, settings: Settings, mode: str = "v2", *,
-    model: str | None = None, provider: str | None = None, memo: str | None = None,
+    model: str | None = None, provider: str | None = None, memo: str | None = None, run: Run | None = None,
 ) -> Run:
-    """`model`, `provider`, `memo`는 v3 실험실의 것이다. 모델과 공급자는 이 넣기의 작업을 부를 때 쓴다(큐가 내준다)."""
+    """`model`, `provider`, `memo`는 v3 실험실의 것이다. 모델과 공급자는 이 넣기의 작업을 부를 때 쓴다(큐가 내준다).
+
+    `run`은 v3 노트 넣기의 줄이 이미 만들어 둔 실행 기록이다. 주면 새로 만들지 않고 그것으로 넣는다(방식도 그것의 것).
+    """
     if not settings.notes_dir.is_dir():
         raise ImportUnavailable(f"노트 폴더가 없다: {settings.notes_dir}")
     if not settings.dictionary_path.is_file():
@@ -90,11 +93,14 @@ def run_import(
     # 넣기의 코드는 조회하기 전에 고친 것을 저절로 내보내는 세션을 전제로 한다.
     # 앱의 세션은 sqladmin이 그것을 꺼 두므로 넣는 동안만 켠다.
     autoflush, session.autoflush = session.autoflush, True
+    if run is not None:
+        mode = run.mode
     if mode not in values.AGENT_MODES:
         raise ValueError(f"모르는 방식: {mode}")
-    run = Run(mode=mode, model=model, provider=provider, memo=memo)
-    session.add(run)
-    session.commit()
+    if run is None:
+        run = Run(mode=mode, model=model, provider=provider, memo=memo)
+        session.add(run)
+        session.commit()
     try:
         texts = pending_texts(session, settings.notes_dir)
         notes = read_notes(settings.notes_dir, texts)
