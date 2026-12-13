@@ -18,6 +18,15 @@ WRITES = [re.compile(pattern) for pattern in (
     r"/api/words/\d{1,12}/confirm",
     r"/api/fixes/\d{1,12}/apply",
     r"/api/fixes/\d{1,12}/confirm",
+    # 넣기에서 확정하기(명세 "v3 노트 넣기"): 관련어와 예문의 맞음
+    r"/api/relations/\d{1,12}/confirm",
+    r"/api/examples/\d{1,12}/confirm",
+)]
+
+# 넣기에서 확정하기의 지우기. 내 단어장에서만 넘는다(데모는 읽기 말고는 모두 막는다)
+DELETES = [re.compile(pattern) for pattern in (
+    r"/api/relations/\d{1,12}",
+    r"/api/examples/\d{1,12}",
 )]
 
 # 넣기를 새로 시작하는(토큰을 쓰게 하는) 주소. 예산과 하루 수를 본다
@@ -50,6 +59,8 @@ def allowed(method: str, path: str, admin: bool = False) -> bool:
     api = under(path, "/api")
     if method in READ_METHODS:
         return not any(under(path, prefix) for prefix in READ_DENIED)
+    if api and method == "DELETE":
+        return any(pattern.fullmatch(path) for pattern in DELETES)
     if not api or method != "POST":
         return False
     return any(pattern.fullmatch(path) for pattern in WRITES + (ADMIN_WRITES if admin else []))

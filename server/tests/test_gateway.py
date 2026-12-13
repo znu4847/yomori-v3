@@ -313,6 +313,12 @@ def test_id_token_claims(change, ok):
     ("POST", "/api/imports/note/abc_D-1/format", True), ("POST", "/api/fixes/3/apply", True),
     ("POST", "/api/imports/note/", False), ("POST", "/api/imports//note", False), ("GET", "/api/./tools/x", False),
     ("GET", "/api/lab", False), ("GET", "/api/labs", True), ("POST", "/", False), ("GET", "/a\\b", False),
+    # 넣기에서 확정하기: 확정 목록(읽기), 관련어·예문의 맞음과 지우기. 고칠 후보의 맞음과 고침은 전부터 열려 있다
+    ("GET", "/api/imports/3/to-confirm", True), ("POST", "/api/fixes/3/confirm", True),
+    ("POST", "/api/relations/3/confirm", True), ("POST", "/api/examples/3/confirm", True),
+    ("DELETE", "/api/relations/3", True), ("DELETE", "/api/examples/3", True),
+    ("DELETE", "/api/relations/3/confirm", False), ("DELETE", "/api/words/3", False), ("DELETE", "/api/fixes/3", False),
+    ("DELETE", "/api/relations/x", False), ("POST", "/api/relations/3", False), ("PUT", "/api/examples/3", False),
 ])
 def test_policy(method, path, ok):
     assert policy.allowed(method, path) is ok
@@ -948,6 +954,10 @@ def test_demo_is_read_only_and_marked_for_the_app(tmp_path):
         # 앱의 고정된 틀(구체, 관리)이 띠 밑에 놓이게 #root가 그 기준이 된다
         assert "margin-top:24px!important;transform:translate(0)" in page
         assert client.post("/api/kanji/明/confirm", headers=PUBLIC).json()["code"] == "read_only"
+        # 넣기에서 확정하기의 맞음과 지우기도 데모에서는 막힌다
+        for method, path in (("POST", "/api/relations/1/confirm"), ("POST", "/api/examples/1/confirm"),
+                             ("DELETE", "/api/relations/1"), ("DELETE", "/api/examples/1")):
+            assert client.request(method, path, headers=PUBLIC).json()["code"] == "read_only", path
         assert client.get("/api/lab/runs").status_code == 403
         assert client.get("/api/tools/x").status_code == 403
         # 예시 서버는 관문과 함께 내려간다
@@ -1031,6 +1041,12 @@ def test_start_gives_an_id_cookie_without_showing_the_code(tmp_path):
         assert me["provider"] == "code" and me["admin"] is False
         status = client.get("/api/status").json()
         assert status["read_only"] is False and status["queue_length"] == 0
+        # 넣기에서 확정하기: 내 단어장에서는 지우기와 맞음이 인스턴스까지 간다(없는 번호라 인스턴스가 404로 답한다)
+        for method, path in (("DELETE", "/api/examples/999999"), ("DELETE", "/api/relations/999999"),
+                             ("POST", "/api/examples/999999/confirm"), ("POST", "/api/relations/999999/confirm")):
+            answer_ = client.request(method, path, headers=PUBLIC)
+            assert answer_.status_code == 404 and answer_.json()["code"] != "forbidden", (method, path)
+        assert client.get("/api/imports/999999/to-confirm").status_code == 404
         # 다시 눌러도 새 id를 만들지 않는다
         assert start(client).status_code == 200
         assert len(client.app.state.store.users()) == 1

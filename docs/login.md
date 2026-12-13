@@ -81,7 +81,8 @@
 
 - 읽기(GET, HEAD): 화면과 `/api`의 읽기. 다만 `/api/lab`, `/api/tools`는 막는다
 - 쓰기(POST)는 허용 목록만(`yomori/gateway/policy.py`): 노트 넣기(`/api/imports/note`, `/note/{초안}/format`), 대기 취소,
-  한자·단어 확인, 고칠 후보의 고침·맞음
+  한자·단어 확인, 고칠 후보의 고침·맞음, 넣기에서 확정하기의 관련어·예문 맞음(`/api/relations/{id}/confirm`, `/api/examples/{id}/confirm`)
+- 지우기(DELETE)는 넣기에서 확정하기의 관련어·예문 지우기(`/api/relations/{id}`, `/api/examples/{id}`)만. 데모는 읽기 말고는 모두 막는다
 - 막는 것: 작업꾼의 주소(`/api/agent/tasks/*`), MCP 도구의 주소(`/api/tools/*`), 실험실, 모델과 공급자를 고르는 넣기
   (`POST /api/imports`, `/api/imports/upload`), 판정, 노트 고침의 동기화. 작업꾼과 MCP 서버는 호스트에서 인스턴스의 127.0.0.1 포트를 바로 부른다
 - 넣기 방식은 셋을 받는다(`YOMORI_GW_MODES`, 기본 `v2,A,agent`, 명세 "v3 개요" 공개 실습 2026-12-14 znu): 단계별 · 도구 없음(v2), 단계별 · 사전 찾기(A), 에이전트(agent, 서버가 형식을 정한 뒤 카드 에이전트 B나 단어 에이전트 C로 바꿔 적는다). 사용자가 B나 C를 직접 보내면 403 `mode_not_allowed`다. 관리자는 막지 않는다. 예산으로 막지는 않는다(에이전트로 단어 노트 한 장이 약 78만 토큰, 하루 몫 6M이면 7장쯤). 방식을 적지 않은 노트는 서버가 v2로 읽는다. v2의 작업은 Hermes의 기본 프로필로 `-t todo`만 싣고 부른다(`verify_word`의 `web`은 큐에 넣는 곳이 없다). 관문은 넘기는 화면에서 받지 않는 방식(B, C)의 단추를 숨긴다(화면 코드는 그대로, 단추의 글이 코드든 이름이든)
