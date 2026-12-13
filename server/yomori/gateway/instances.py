@@ -601,7 +601,7 @@ class Instances:
             self.store.remove_process(pid)
 
 
-SEED_RUN_NOTE = "시드 단어장(처음부터 들어 있는 것)"
+SEED_RUN_NOTE = "시드 단어장.md"
 
 
 def copy_seed(seed: Path, target: Path) -> None:
@@ -613,9 +613,10 @@ def copy_seed(seed: Path, target: Path) -> None:
         try:
             source.backup(copy)
             copy.execute("DELETE FROM token_use")
-            # 시드를 만든 넣기의 기록은 남겨 보인다(에이전트가 한 일을 볼 수 있다). 사용자가 넣은 것과 헷갈리지 않게 이름만 바꾼다.
+            # 시드를 만든 넣기의 기록은 남겨 보인다(에이전트가 한 일을 볼 수 있다). 사용자가 넣은 것과 헷갈리지 않게 이름을 바꾼다.
             # 그 기록의 토큰 수(run.tokens)는 그대로이지만 하루 몫은 token_use로만 세므로 들지 않는다
-            copy.execute("UPDATE run SET note = ?", (SEED_RUN_NOTE,))
+            # 붙여넣은 글은 화면에 이름 없이 "붙여넣은 글"로 보이므로 파일로 넣은 것처럼 이름을 단다
+            copy.execute("UPDATE run SET note = ?, source = 'file'", (SEED_RUN_NOTE,))
             copy.commit()
         finally:
             copy.close()

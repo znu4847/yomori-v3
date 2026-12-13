@@ -1032,7 +1032,7 @@ def test_sample_note_goes_into_own_vocabulary_within_the_limits(tmp_path):
         # 판별기 키가 없어 형식을 물었고, 관문이 연습 노트의 형식(어휘)으로 정해 넣기가 섰다
         assert count_runs(settings, user) == 1
         with sqlite3.connect(database(settings, user)) as connection:
-            assert connection.execute("SELECT format, mode FROM run").fetchall() == [("vocab", "v2")]
+            assert connection.execute("SELECT format, mode, note, source FROM run").fetchall() == [("vocab", "v2", "연습 B.md", "file")]
         # 하루 노트 수를 넘으면 넣지 않는다
         again = client.post("/start/sample", data={"sample": "0"}, headers=PUBLIC, follow_redirects=False)
         assert again.status_code == 429 and "하루" in again.text

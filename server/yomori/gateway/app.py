@@ -577,7 +577,8 @@ def create_gateway(
         notes = practice_notes(settings)
         if not sample.isdigit() or int(sample) >= len(notes):
             return error(400, "bad_sample", "없는 연습 노트다")
-        text = notes[int(sample)].read_text(encoding="utf-8")
+        chosen = notes[int(sample)]
+        text = chosen.read_bytes()
         refused = await check_start(request, "/api/imports/note", b"", user.id, mode=settings.practice_mode)
         if refused is not None:
             return HTMLResponse(welcome_page(settings, code, json.loads(refused.body)["message"]),
@@ -591,10 +592,12 @@ def create_gateway(
             return HTMLResponse(welcome_page(settings, code, "단어장을 띄우지 못했다. 잠시 뒤에 다시 한다"), status_code=503)
         try:
             # 같은 단추를 두 번 눌러도 넣기는 하나(인스턴스가 같은 키에 처음 것을 돌려준다)
-            fields = {"text": text, "mode": settings.practice_mode}
+            fields = {"mode": settings.practice_mode}
             if request_key:
                 fields["request_key"] = f"practice-{request_key}"
-            answer = await app.state.http.post(instance.url + "/api/imports/note", data=fields)
+            # 파일로 보내야 넣기 목록에 노트 이름(예 "JLPT N2 01.md")이 보인다. 붙여넣은 글은 이름이 없다
+            answer = await app.state.http.post(instance.url + "/api/imports/note", data=fields,
+                                               files={"file": (chosen.name, text, "text/markdown")})
             asked = answer.json() if answer.status_code == 200 else {}
             if isinstance(asked, dict) and asked.get("status") == "ask" and isinstance(asked.get("draft"), str):
                 # 판별기가 정하지 못하면 형식을 묻는다. 연습 노트의 형식은 정해져 있어(`practice_format`) 사람이 고르는 것과
