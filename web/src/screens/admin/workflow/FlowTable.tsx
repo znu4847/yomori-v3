@@ -187,7 +187,7 @@ export function FlowTable({ task, trace, loading, error, memory, onCollapse, onO
             ? <><span className="wf-dots" aria-hidden="true"><i /><i /><i /></span><strong>지금 생각하는 중</strong></>
             : <strong>도는 중</strong>}
           <span className="wf-band-sep">도구 호출 {calls}회</span>
-          <span className="wf-band-note">도구를 누르면 입력 인자와 출력 원문을 볼 수 있어요.</span>
+          <span className="wf-band-note">도구를 누르면 입력 인자와 출력 원문을 볼 수 있습니다.</span>
         </footer>}
   </section>;
 }

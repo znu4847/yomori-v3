@@ -349,7 +349,7 @@ function WorkflowBody({ runId }: { runId: number }) {
             onExpand={desktop ? () => setExpand(true) : undefined} onOpenCall={desktop ? undefined : openCall} onRead={pin} />
         </div>}
     {layout === "tablet" && !finished && <p className="wf-hints">
-      <span>작업을 누르면 그 작업의 에이전트 흐름을 볼 수 있어요.</span><span>탭을 닫아도 작업은 계속됩니다.</span>
+      <span>작업을 누르면 그 작업의 에이전트 흐름을 볼 수 있습니다.</span><span>탭을 닫아도 작업은 계속됩니다.</span>
     </p>}
     {dialogCall && traceData && <CallDialog workflow={run} task={selected} events={traceData.events}
       view={callView(dialogCall, traceData.events, traceData.task)}

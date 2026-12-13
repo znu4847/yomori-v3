@@ -62,10 +62,10 @@ describe("글 만들기", () => {
     expect(tokens(1_234_567)).toBe("1.2M");
   });
   it("파일", () => {
-    expect(fileProblem(null)).toBe("파일을 고른다");
+    expect(fileProblem(null)).toBe("파일을 골라야 합니다");
     expect(fileProblem("0001.MD")).toBeNull();
     expect(fileProblem("카드.txt")).toBeNull();
-    expect(fileProblem("카드.pdf")).toBe(".md나 .txt 파일만 넣는다");
+    expect(fileProblem("카드.pdf")).toBe(".md나 .txt 파일만 넣을 수 있습니다");
   });
   it("넣기의 진행. 예문까지 모든 작업이 끝나야 끝남이다(서버의 finished_at)", () => {
     expect(progressText(run({ finished_at: null, active_tasks: 12, seconds: 185 }))).toBe("남은 작업 12개 · 3분 05초");
@@ -74,8 +74,8 @@ describe("글 만들기", () => {
   });
   it("앞 넣기가 남아 있으면 새 넣기를 막는다", () => {
     expect(blockedBy([run({ run_id: 5 }), run({ run_id: 4, finished_at: null, active_tasks: 7 })], serverModes()))
-      .toBe("넣기 #4 단계별 · 사전 찾기가 돌고 있다(남은 작업 7개). 끝난 뒤에 넣는다");
-    expect(blockedBy([run({ run_id: 4, finished_at: null, model: "gpt-6-luna" })], serverModes())).toContain("넣기 #4 단계별 · 사전 찾기 · gpt-6-luna가 돌고 있다");
+      .toBe("넣기 #4 단계별 · 사전 찾기가 돌고 있습니다(남은 작업 7개). 끝난 뒤에 넣을 수 있습니다");
+    expect(blockedBy([run({ run_id: 4, finished_at: null, model: "gpt-6-luna" })], serverModes())).toContain("넣기 #4 단계별 · 사전 찾기 · gpt-6-luna가 돌고 있습니다");
     expect(blockedBy([run()])).toBeNull();
   });
   it("비교 표의 칸", () => {
@@ -207,7 +207,7 @@ describe("AgentPage", () => {
 
   it("가져오기: 앞 넣기가 도는 동안은 파일을 골라도 분석 시작이 꺼진다", () => {
     const file = new File(["## 明 밝을 명"], "0001.md");
-    const blocked = "넣기 #4 단계별 · 사전 찾기가 돌고 있다(남은 작업 7개). 끝난 뒤에 넣는다";
+    const blocked = "넣기 #4 단계별 · 사전 찾기가 돌고 있습니다(남은 작업 7개). 끝난 뒤에 넣을 수 있습니다";
     const html = render(<ImportForm file={file} mode="A" busy={false} blocked={blocked}
       error={null} progress={null} onFile={() => {}} onMode={() => {}} onStart={() => {}} />);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>분석 시작/);
@@ -228,11 +228,11 @@ describe("AgentPage", () => {
   });
 
   it("비교: 넣기가 없으면 한 줄", () => {
-    expect(render(<CompareTable runs={[]} />)).toContain("아직 넣기가 없다");
+    expect(render(<CompareTable runs={[]} />)).toContain("아직 넣기가 없습니다");
   });
 
   it("판정: 넣기가 안 끝났으면 알린다", () => {
     expect(render(<SampleList sample={{ ...sample, finished: false }} pending={null} error={null} onJudge={() => {}} />))
-      .toContain("넣기가 끝난 뒤에 판정한다");
+      .toContain("넣기가 끝난 뒤에 판정합니다");
   });
 });

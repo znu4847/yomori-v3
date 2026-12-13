@@ -207,7 +207,7 @@ def test_overlapping_upload_says_which_run_is_still_going(session, notes, client
     assert upload(client, "0001.md", CARD, "B").status_code == 200
     response = upload(client, "0002.md", CARD.replace("明", "暗"), "A")
     assert response.status_code == 409
-    assert "넣기 #1 B가 아직 돌고 있다(남은 작업" in response.json()["message"]
+    assert "넣기 #1 B가 아직 돌고 있습니다(남은 작업" in response.json()["message"]
 
 
 def test_one_server_takes_runs_of_every_mode_in_turn(session, notes, client):

@@ -45,6 +45,6 @@ export function ReviewList({ compact, visible, canOpen }: PickerProps) {
             selected={isCurrent(fix)}
             onOpen={canOpen(fix.kind) ? open : undefined} />)}
         </ul>
-      : <p className="review-empty">확인할 것이 없다</p>)}
+      : <p className="review-empty">확인할 것이 없습니다</p>)}
   </div>;
 }

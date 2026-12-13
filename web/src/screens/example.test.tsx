@@ -105,7 +105,7 @@ describe("표현", () => {
     // 표현 노트의 예문에는 읽기가 없다. 빈 줄을 두지 않는다.
     expect(html).not.toContain('<p class="example-reading" lang="ja"></p>');
     expect(html).toContain("비슷한 것");
-    expect(html).toContain('<li><span lang="ja">〜ないわけにはいかない</span><span class="similar-note">단어장에 없다</span></li>');
+    expect(html).toContain('<li><span lang="ja">〜ないわけにはいかない</span><span class="similar-note">단어장에 없습니다</span></li>');
     // 비슷한 것으로 이어진 단어는 유의어에 다시 보이지 않는다. 다른 유의어는 그대로다.
     expect(html.split("〜しかない").length - 1).toBe(1);
     expect(html).toContain("やむを得ない");

@@ -23,7 +23,7 @@ const run = (fields: Partial<LabRun> = {}): LabRun => ({
 const data: LabRuns = {
   peers: [
     peer({ id: "exp-v2", label: "실험 #1 v2", port: 8751, url: "http://127.0.0.1:8751" }),
-    peer({ id: "exp-A", label: "실험 #1 A", port: 8752, url: "http://127.0.0.1:8752", state: "꺼짐", message: "닿지 않는다" }),
+    peer({ id: "exp-A", label: "실험 #1 A", port: 8752, url: "http://127.0.0.1:8752", state: "꺼짐", message: "닿지 않습니다" }),
     peer(),
     peer({ id: "run-2", label: "실험실 #2", port: 8772, url: "http://127.0.0.1:8772" }),
   ],
@@ -39,7 +39,7 @@ describe("실험실 표의 줄", () => {
     const rows = labRows(data);
     expect(rows.map((row) => row.key)).toEqual(["exp-v2:1", "exp-A", "run-1:2", "run-1:1", "run-2"]);
     expect(rows[1]).toEqual({ kind: "note", key: "exp-A", peer: "실험 #1 A · 8752", text: "꺼짐" });
-    expect(rows[4]).toMatchObject({ kind: "note", text: "넣기가 없다" });
+    expect(rows[4]).toMatchObject({ kind: "note", text: "넣기가 없습니다" });
     const first = rows[2];
     expect(first.kind === "run" && first.cells.map((cell) => cell.key)).toEqual(LAB_COLUMNS.map((column) => column.key));
     // 서버 하나에 넣기가 둘이라 번호가 붙고, 넣기 칸은 따로 없다
@@ -114,7 +114,7 @@ describe("실험실 화면", () => {
     expect(html).toContain("작게");
   });
   it("피어가 없으면 그렇게 말한다", () => {
-    expect(renderToStaticMarkup(<LabTable data={{ peers: [], runs: [] }} />)).toContain("피어가 없다");
+    expect(renderToStaticMarkup(<LabTable data={{ peers: [], runs: [] }} />)).toContain("피어가 없습니다");
   });
   it("틀과 보기 이름", () => {
     const html = renderToStaticMarkup(<LabLayout compare={<p>표</p>} judge={<p>판정</p>} />);

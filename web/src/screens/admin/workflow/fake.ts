@@ -24,10 +24,10 @@ export const serverModes = () => new Map(SERVER_MODES.map((item) => [item.code, 
 
 // 서버의 도구 표(`GET /api/tools`) 가운데 시안의 기록에 나오는 것. check_examples는 표에 없는 도구(이름만 보인다)다
 export const FAKE_TOOLS: ToolInfo[] = [
-  { name: "read_card", use: "보기", about: "맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 본다" },
-  { name: "check_example", use: "보기", about: "쓴 예문에 그 단어가 그 읽기로 들었는지 검사한다. 넣지는 않는다" },
-  { name: "propose_fix", use: "쓰기", about: "읽기, 뜻, 표기가 틀려 보이면 고칠 후보로 올린다. 값은 바꾸지 않고 사람이 확인에서 판정한다" },
-  { name: "add_example", use: "쓰기", about: "예문(문장, 읽기, 한국어 뜻)을 넣는다" },
+  { name: "read_card", use: "보기", about: "맡은 카드의 한자, 뜻, 적힌 단어를 꺼내 봅니다" },
+  { name: "check_example", use: "보기", about: "쓴 예문에 그 단어가 그 읽기로 들었는지 검사합니다. 넣지는 않습니다" },
+  { name: "propose_fix", use: "쓰기", about: "읽기, 뜻, 표기(표현은 붙는 꼴도)가 틀려 보이면 고칠 후보로 올립니다. 값은 바꾸지 않고 사람이 확인에서 판정합니다" },
+  { name: "add_example", use: "쓰기", about: "예문(문장, 읽기, 한국어 뜻)을 넣습니다" },
 ];
 
 export const FAKE_RUN = 15;

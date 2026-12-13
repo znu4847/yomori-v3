@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 
 PASTE_NOTE = "붙여넣은 글"
 # 서버를 다시 띄울 때 넣기를 마치지 못한 넣기에 적는 까닭
-INTERRUPTED = "넣는 도중 서버가 멈췄다"
+INTERRUPTED = "넣는 도중 서버가 멈췄습니다"
 
 
 # 단계. 명세 "v3 워크플로": 형식과 상관없이 읽기 → 검사 → 합치기 → 한자 정보 → 관련어 → 예문.
@@ -243,7 +243,7 @@ def start_next(session: Session, settings: Settings | None = None) -> Run | None
 
 
 # 노트의 단어와 표현이 모두 표기에 한자가 없을 때 남기는 까닭. 명세 "v3 워크플로"의 "1. 읽기"
-ALL_EXCLUDED = "표기에 한자가 든 항목이 없어 후속 작업 없이 끝냈다"
+ALL_EXCLUDED = "표기에 한자가 든 항목이 없어 후속 작업 없이 끝냈습니다"
 
 
 def end_all_excluded(session: Session, run: Run) -> bool:
@@ -343,7 +343,7 @@ def status(session: Session, run: Run) -> tuple[str, str | None]:
         # 넣다가 멈춘 것이다(노트 폴더의 넣기는 `recover`가 고치지 않는다).
         if import_lock.locked() and latest_started(session) == run.id:
             return "running", None
-        return "error", "넣기가 끝나지 않고 멈췄다"
+        return "error", "넣기가 끝나지 않고 멈췄습니다"
     return ("running" if active_tasks(session, run) else "done"), None
 
 

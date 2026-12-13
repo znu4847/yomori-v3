@@ -160,7 +160,7 @@ def block_spot(line: WordLine, field: str, current: str | None) -> Spot | None:
         return expression.reading
     if field == "뜻":
         if len(expression.glosses) > 1:
-            raise Unavailable(f"뜻이 여러 줄에 적혀 있다({line.file} {line.line}줄의 블록). 옵시디언에서 고친다")
+            raise Unavailable(f"뜻이 여러 줄에 적혀 있습니다({line.file} {line.line}줄의 블록). 옵시디언에서 고쳐야 합니다")
         return expression.glosses[0] if expression.glosses else None
     if field == "붙는 꼴":
         return expression.pattern
@@ -170,20 +170,20 @@ def block_spot(line: WordLine, field: str, current: str | None) -> Spot | None:
 
 def clean_value(field: str, value: Any, *, expression: bool = False) -> str:
     if not isinstance(value, str):
-        raise Invalid("value는 글이다")
+        raise Invalid("value는 글이어야 합니다")
     value = "".join(char for char in value if category(char) not in {"Cc", "Cf"} or char in "\t\n\r")
     value = " ".join(value.split())
     if not value:
-        raise Invalid("고칠 값이 비어 있다")
+        raise Invalid("고칠 값이 비어 있습니다")
     if field == "읽기" and not kana_only(value):
-        raise Invalid("읽기는 가나로만 적는다")
+        raise Invalid("읽기는 가나로만 적어야 합니다")
     if field == "표기" and expression:
         # 표현의 표기는 빈자리(`〜`)를 쓸 수 있다. 물결은 `〜`로 맞춘다.
         value = gapped(value).replace(" ", "")
         if not is_expression_text(value):
-            raise Invalid("표현의 표기는 한자, 가나, 〜로 적는다")
+            raise Invalid("표현의 표기는 한자, 가나, 〜로 적어야 합니다")
     elif field == "표기" and not all(is_kana(char) or is_kanji(char) or char == "々" for char in value):
-        raise Invalid("표기는 한자와 가나로 적는다")
+        raise Invalid("표기는 한자와 가나로 적어야 합니다")
     if field == EXAMPLE:
         parts = example_value(value)
         if isinstance(parts, str):
@@ -193,7 +193,7 @@ def clean_value(field: str, value: Any, *, expression: bool = False) -> str:
         # 나눈 뒤 다시 이은 꼴로 적는다. 화면에 보이는 값, 노트의 줄, 다시 의심하지 않으려고 견주는 값이 같아진다.
         value = ", ".join(split_glosses(value))
         if not value:
-            raise Invalid("고칠 값이 비어 있다")
+            raise Invalid("고칠 값이 비어 있습니다")
     return value
 
 
@@ -313,7 +313,7 @@ def plan_block(line: WordLine, field: str, value: str, current: str | None) -> d
         return None
     after = edit_block_line(spot.raw, field, value)
     if after is None:
-        raise Unavailable(f"노트의 줄을 고칠 수 없는 꼴이다({line.file} {spot.line}줄). 옵시디언에서 고친다")
+        raise Unavailable(f"노트의 줄을 고칠 수 없는 꼴입니다({line.file} {spot.line}줄). 옵시디언에서 고쳐야 합니다")
     return {"file": line.file, "line": spot.line, "before": spot.raw, "after": after}
 
 
@@ -323,7 +323,7 @@ def check_lines(folder: Path, texts: dict[str, str], rows: list[dict[str, Any]])
     for (file, before), count in Counter((row["file"], row["before"]) for row in rows).items():
         text = texts[file] if file in texts else read_text(files[file])
         if split_lines(text).count(before) != count:
-            raise Unavailable(f"같은 글의 줄이 다른 곳에도 있어 가릴 수 없다({file}: {before.strip()}). 옵시디언에서 고친다")
+            raise Unavailable(f"같은 글의 줄이 다른 곳에도 있어 가릴 수 없습니다({file}: {before.strip()}). 옵시디언에서 고쳐야 합니다")
 
 
 def plan_lines(
@@ -338,7 +338,7 @@ def plan_lines(
         if line.expression is not None:
             row = plan_block(line, field, value, None)
             if row is None:
-                raise Unavailable(f"블록에 {field} 줄이 없다({line.file} {line.line}줄의 블록). 옵시디언에서 고친다")
+                raise Unavailable(f"블록에 {field} 줄이 없습니다({line.file} {line.line}줄의 블록). 옵시디언에서 고쳐야 합니다")
             if row["after"] != row["before"]:
                 rows.append(row)
             continue
@@ -348,7 +348,7 @@ def plan_lines(
         parsed = parse_line(after, vocabulary=vocabulary) if after is not None else None
         # 고친 줄은 고친 뒤의 단어로 읽혀야 한다. 읽기 칸이 없는 줄(가나만으로 된 어휘 노트의 단어)이 섞이면 어긋난다.
         if parsed is None or (parsed.surface, parsed.reading) != new_key:
-            raise Unavailable(f"노트의 줄을 고칠 수 없는 꼴이다({where}). 옵시디언에서 고친다")
+            raise Unavailable(f"노트의 줄을 고칠 수 없는 꼴입니다({where}). 옵시디언에서 고쳐야 합니다")
         if after != line.raw:
             rows.append({"file": line.file, "line": line.line, "before": line.raw, "after": after})
     check_lines(folder, texts, rows)
@@ -693,7 +693,7 @@ def close(fix: Fix, value: str, now: datetime, note_status: str, reason: str | N
 def apply_kanji(session: Session, fix: Fix, value: str, now: datetime) -> dict[str, Any]:
     kanji = fix.kanji
     if value == (kanji.meaning or ""):
-        raise Invalid("지금 값과 같다. 맞으면 맞음을 누른다")
+        raise Invalid("지금 값과 같습니다. 맞으면 맞음을 눌러야 합니다")
     # 한자의 뜻은 카드의 제목이다. 노트에는 적용하지 않으므로 다시 넣을 때 덮이지 않게 `edited`를 켠다.
     kanji.meaning, kanji.edited = value, True
     for other in fixes_of(session, kanji, only_open=True):
@@ -707,9 +707,9 @@ def apply_kanji(session: Session, fix: Fix, value: str, now: datetime) -> dict[s
 def apply_fix(session: Session, fix: Fix, value: Any, settings: Settings, now: datetime) -> dict[str, Any]:
     """"고침". 데이터베이스를 바로 고치고, 같은 고침을 노트에 적용할 목록에 올린다."""
     if fix.status != OPEN:
-        raise Unavailable(f"이미 닫힌 후보다({fix.status})")
+        raise Unavailable(f"이미 닫힌 후보입니다({fix.status})")
     if fix.field not in VALUE_FIELDS:
-        raise Unavailable("값을 고칠 수 없는 후보다. 노트를 직접 고치거나 맞음으로 닫는다")
+        raise Unavailable("값을 고칠 수 없는 후보입니다. 노트를 직접 고치거나 맞음으로 닫아야 합니다")
     value = clean_value(fix.field, value, expression=fix.word is not None and is_expression(fix.word))
     # 넣기의 코드는 조회하기 전에 고친 것을 저절로 내보내는 세션을 전제로 한다.
     autoflush, session.autoflush = session.autoflush, True
@@ -736,11 +736,11 @@ def apply_word(session: Session, fix: Fix, value: str, settings: Settings, now: 
     old_key = word.surface, word.reading
     if field == "뜻":
         if split_glosses(value) == [line.gloss for line in word_glosses(session, word)]:
-            raise Invalid("지금 값과 같다. 맞으면 맞음을 누른다")
+            raise Invalid("지금 값과 같습니다. 맞으면 맞음을 눌러야 합니다")
         new_key = old_key
     else:
         if value == current_value(session, word, field):
-            raise Invalid("지금 값과 같다. 맞으면 맞음을 누른다")
+            raise Invalid("지금 값과 같습니다. 맞으면 맞음을 눌러야 합니다")
         if field == "읽기":
             new_key = word.surface, value
         elif is_expression(word) and kana_only(without_gaps(word.surface)) and without_gaps(word.surface) == word.reading:
@@ -761,7 +761,7 @@ def apply_word(session: Session, fix: Fix, value: str, settings: Settings, now: 
     # 노트에서 온 단어인데 서버에 노트 폴더가 없으면 어느 줄을 고칠지 알 수 없다. 데이터베이스만 고치지 않는다.
     # 폴더는 있는데 그 단어의 줄이 없으면(노트에서 사라진 단어) 노트에 적용할 것이 없다.
     if before is None and word.source_hash is not None:
-        raise Unavailable("서버에 노트 폴더가 없어 고칠 줄을 찾을 수 없다. 노트를 보낸 뒤에 고친다")
+        raise Unavailable("서버에 노트 폴더가 없어 고칠 줄을 찾을 수 없습니다. 노트를 보낸 뒤에 고칠 수 있습니다")
     if field == "표기" and lines and new_key != (value, word.reading) and all(line.expression for line in lines):
         written = {line.expression.reading is not None for line in lines}
         if written == {True}:
@@ -771,7 +771,7 @@ def apply_word(session: Session, fix: Fix, value: str, settings: Settings, now: 
     # 블록은 줄마다 다시 읽어 볼 수 없는 것(제목의 표기로 정해지는 읽기)이 있다. 고친 노트에서 그 단어가 같은 수만큼 읽혀야 한다.
     if rows and any(line.expression for line in lines) and len(occurrences(after, new_key)) != len(lines):
         raise Unavailable(
-            "고친 값의 표현이 노트에 이미 있거나, 고친 블록이 고친 값으로 읽히지 않는다. 옵시디언에서 고친다"
+            "고친 값의 표현이 노트에 이미 있거나, 고친 블록이 고친 값으로 읽히지 않습니다. 옵시디언에서 고쳐야 합니다"
         )
 
     groups_before = collect_words(before) if lines else {}
@@ -782,7 +782,7 @@ def apply_word(session: Session, fix: Fix, value: str, settings: Settings, now: 
     if was != now_is:
         other_key = next(key for key in [*was, *now_is] if was.get(key) != now_is.get(key))
         raise Unavailable(
-            f"이 줄의 뜻을 물려받는 줄이 있어({' '.join(other_key)}) 앱에서 고치면 그 단어의 뜻도 바뀐다. 옵시디언에서 고친다"
+            f"이 줄의 뜻을 물려받는 줄이 있어({' '.join(other_key)}) 앱에서 고치면 그 단어의 뜻도 바뀝니다. 옵시디언에서 고쳐야 합니다"
         )
     synced = bool(lines) and word.source_hash == word_hash(old_key[0], groups_before[old_key])
 
@@ -866,20 +866,20 @@ def apply_block_field(session: Session, fix: Fix, value: str, settings: Settings
     key = word.surface, word.reading
     current = fix.current if field == EXAMPLE else (word.pattern or "")
     if value == current:
-        raise Invalid("지금 값과 같다. 맞으면 맞음을 누른다")
+        raise Invalid("지금 값과 같습니다. 맞으면 맞음을 눌러야 합니다")
     if field == EXAMPLE and current not in example_values(session, word):
-        raise Unavailable("이 예문이 지금 단어장에 없다. 노트에서 바뀌었다")
+        raise Unavailable("이 예문이 지금 단어장에 없습니다. 노트에서 바뀌었습니다")
 
     folder = settings.notes_dir
     waiting = [row.note_lines for row in waiting_fixes(session) if row.note_lines]
     texts = virtual_texts(folder, waiting) if folder.is_dir() else {}
     before = read_notes(folder, texts) if folder.is_dir() else None
     if before is None and word.source_hash is not None:
-        raise Unavailable("서버에 노트 폴더가 없어 고칠 줄을 찾을 수 없다. 노트를 보낸 뒤에 고친다")
+        raise Unavailable("서버에 노트 폴더가 없어 고칠 줄을 찾을 수 없습니다. 노트를 보낸 뒤에 고칠 수 있습니다")
     lines = [line for line in occurrences(before, key) if line.expression is not None] if before is not None else []
     rows = [row for line in lines if (row := plan_block(line, field, value, current)) is not None]
     if lines and not rows:
-        raise Unavailable(f"노트의 블록에 {field} 줄이 없다. 옵시디언에서 적는다")
+        raise Unavailable(f"노트의 블록에 {field} 줄이 없습니다. 옵시디언에서 적어야 합니다")
     rows = [row for row in rows if row["after"] != row["before"]]
     if rows:
         check_lines(folder, texts, rows)
@@ -893,11 +893,11 @@ def apply_block_field(session: Session, fix: Fix, value: str, settings: Settings
             if other not in groups_before or other not in groups_after or (
                 word_hash(other[0], groups_before[other]) != word_hash(other[0], groups_after[other])
             ):
-                raise Unavailable(f"고치면 다른 단어({' '.join(other)})도 바뀐다. 옵시디언에서 고친다")
+                raise Unavailable(f"고치면 다른 단어({' '.join(other)})도 바뀝니다. 옵시디언에서 고쳐야 합니다")
         expression = note_expression(groups_after.get(key, {}))
         wanted = example_value(value) if field == EXAMPLE else value
         if expression is None or (wanted not in expression.examples if field == EXAMPLE else expression.pattern != value):
-            raise Unavailable("고친 블록이 고친 값으로 읽히지 않는다. 옵시디언에서 고친다")
+            raise Unavailable("고친 블록이 고친 값으로 읽히지 않습니다. 옵시디언에서 고쳐야 합니다")
     synced = bool(lines) and word.source_hash == word_hash(key[0], groups_before[key])
 
     if field == "붙는 꼴":

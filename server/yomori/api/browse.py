@@ -46,20 +46,20 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 def _find_kanji(session: Session, char: str) -> Kanji | JSONResponse:
     if len(char) != 1:
-        return _error(400, "invalid", "한자는 한 글자여야 한다")
+        return _error(400, "invalid", "한자는 한 글자여야 합니다")
     kanji = session.scalar(select(Kanji).where(Kanji.char == char))
     if kanji is None:
-        return _error(404, "not_found", "그런 한자가 없다")
+        return _error(404, "not_found", "그런 한자가 없습니다")
     return kanji
 
 
 def _find_word(session: Session, word_id: str) -> Word | JSONResponse:
     if re.fullmatch(r"[+-]?[0-9]+", word_id) is None:
-        return _error(400, "invalid", "단어 id는 숫자여야 한다")
+        return _error(400, "invalid", "단어 id는 숫자여야 합니다")
     # SQLite가 정수 열과 비교하므로 범위를 넘는 숫자도 조회할 수 있다.
     word = session.scalar(select(Word).where(Word.id == word_id))
     if word is None:
-        return _error(404, "not_found", "그런 단어가 없다")
+        return _error(404, "not_found", "그런 단어가 없습니다")
     return word
 
 

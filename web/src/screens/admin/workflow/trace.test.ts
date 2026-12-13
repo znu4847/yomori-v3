@@ -143,9 +143,9 @@ describe("응답 상태", () => {
   });
 
   it("서버의 말: 서버에 닿지 않은 결과와 서버의 기록만으로 붙인 호출", () => {
-    expect(eventNote(ev(1, "result", { text: "{}", message: "서버에 이 호출의 기록이 없다" }))).toBe("서버에 이 호출의 기록이 없다");
-    expect(eventNote(ev(2, "call", { tool: "add_example", message: "Hermes의 기록에서 이 호출을 찾지 못했다" })))
-      .toBe("Hermes의 기록에서 이 호출을 찾지 못했다");
+    expect(eventNote(ev(1, "result", { text: "{}", message: "서버에 이 호출의 기록이 없습니다" }))).toBe("서버에 이 호출의 기록이 없습니다");
+    expect(eventNote(ev(2, "call", { tool: "add_example", message: "Hermes의 기록에서 이 호출을 찾지 못했습니다" })))
+      .toBe("Hermes의 기록에서 이 호출을 찾지 못했습니다");
     expect(eventNote(ev(3, "refused", { message: "거절" }))).toBeNull();
     expect(eventNote(ev(4, "result", { text: "{}" }))).toBeNull();
   });

@@ -8,7 +8,7 @@ import { JapaneseText } from "./JapaneseText";
 import "../styles/review.css";
 
 function messageOf(error: Error) {
-  return error instanceof ApiError ? error.message : "하지 못했다";
+  return error instanceof ApiError ? error.message : "하지 못했습니다";
 }
 
 function targetLabel(fix: Fix) {
@@ -74,7 +74,7 @@ export function FixLine({ row, onOpen, selected = false }: {
                 onChange={(event) => { setValue(event.target.value); apply.reset(); confirm.reset(); }} />
             </>
           : fix.field === "줄" && <span className="fix-current">{fix.current} → {fix.suggestion}
-                <span className="muted"> · 노트에서 줄을 옮긴다</span></span>}
+                <span className="muted"> · 노트에서 줄을 옮겨야 합니다</span></span>}
       </div>
       <ul className="fix-reasons">
         {reasons.map((reason) => <li key={reason}><JapaneseText text={reason} /></li>)}

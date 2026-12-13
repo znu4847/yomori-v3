@@ -30,12 +30,12 @@ export function useWordLabel(nodeId: string, data: WordData | undefined) {
 function ProcessingBanner({ processing }: { processing: Processing }) {
   const { step, step_index, status } = processing;
   const stopped = status === "불가";
-  const state = stopped ? "처리가 멈췄다" : status === "대기" ? "대기" : "처리 중";
+  const state = stopped ? "처리가 멈췄습니다" : status === "대기" ? "대기" : "처리 중";
   return <div className={"processing-banner" + (stopped ? " stopped" : "")} role="status">
     <StepDots current={step_index} still={status !== "진행 중"} />
     <span className="processing-step">{state}{step && ` · ${step} ${step_index}/${STEP_COUNT}`}</span>
     <span className="processing-note">
-      {stopped ? "단어 추가에서 다시 시도하거나 닫는다" : "끝나면 화면을 다시 불러온다"}
+      {stopped ? "단어 추가에서 다시 시도하거나 닫을 수 있습니다" : "끝나면 화면을 다시 불러옵니다"}
     </span>
   </div>;
 }
@@ -88,7 +88,7 @@ function SimilarSection({ items, onWord }: { items: SimilarItem[]; onWord: (word
     {missing.length > 0 && <ul className="similar-missing">
       {missing.map((item) => <li key={item.text}>
         <span lang="ja">{item.text}</span>
-        <span className="similar-note">단어장에 없다</span>
+        <span className="similar-note">단어장에 없습니다</span>
       </li>)}
     </ul>}
   </section>;
@@ -106,7 +106,7 @@ export function WordDetail({ item, nodeId }: DetailProps) {
   const nav = useNav();
   const data = query.isError ? undefined : query.data;
   const label = useWordLabel(nodeId, data) ?? item.label;
-  if (query.isError) return <QueryError error={query.error} retry={() => void query.refetch()} missing="없는 단어다" />;
+  if (query.isError) return <QueryError error={query.error} retry={() => void query.refetch()} missing="없는 단어입니다" />;
   if (!data) return null;
 
   const { kanji, processing, reading, surface } = data;

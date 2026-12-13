@@ -27,8 +27,8 @@ WAITING_WINDOW = timedelta(seconds=20)
 WORKER_TYPES = ("prompt", "speech", "call", "result", "final", "error")
 PAGE = 500
 STATUS = {"대기": "queued", "진행 중": "running", "끝남": "done", "실패": "failed"}
-NO_SERVER_RECORD = "서버에 이 호출의 기록이 없다"
-NO_HERMES_RECORD = "시도가 닫힐 때까지 Hermes의 기록에서 이 호출을 찾지 못했다"
+NO_SERVER_RECORD = "서버에 이 호출의 기록이 없습니다"
+NO_HERMES_RECORD = "시도가 닫힐 때까지 Hermes의 기록에서 이 호출을 찾지 못했습니다"
 # 서버만의 호출(`server-<id>`)에 붙인 call_id의 머리
 SERVER_CALL = "server-"
 # 모델 응답 하나: Hermes의 어시스턴트 메시지 하나다. 작업꾼은 그 메시지의 말을 `m<id>`, 도구 호출을 `m<id>.<i>`,
@@ -388,7 +388,7 @@ def event_body(event: AgentEvent, response: int | None = None) -> dict[str, Any]
 def events_page(session: Session, task_id: int, after: int, now: datetime) -> tuple[int, dict[str, Any]]:
     task = session.get(Task, task_id)
     if task is None:
-        return 404, {"code": "not_found", "message": "그런 작업이 없다"}
+        return 404, {"code": "not_found", "message": "그런 작업이 없습니다"}
     attempts = attempt_rows(session, task_id)
     events = list(session.scalars(select(AgentEvent).where(
         AgentEvent.task_id == task_id, AgentEvent.seq > after,

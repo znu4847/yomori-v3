@@ -284,7 +284,7 @@ describe("한자 카드", () => {
     expect(loading).toContain('<span lang="ja">説</span>');
     expect(loading).not.toContain("kanji-meaning");
     const failed = body(undefined, new Error("끊김"));
-    expect(failed).toContain("불러오지 못했다");
+    expect(failed).toContain("불러오지 못했습니다");
     expect(failed).toContain("다시 시도");
   });
 

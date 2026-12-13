@@ -268,7 +268,7 @@ export function SphereFrame() {
     {kanji.error && <div className="sphere-status"><QueryError error={kanji.error} retry={() => void kanji.refetch()} /></div>}
     {kanji.isPending && <p className="sphere-status">불러오는 중</p>}
     {!!items.length && <p className="sphere-count">한자 {items.length.toLocaleString("ko-KR")}자</p>}
-    <p className="sphere-hint">끌어서 굴리기 · 두 손가락으로 확대 · 한자를 누르면 열린다</p>
+    <p className="sphere-hint">끌어서 굴리기 · 두 손가락으로 확대 · 한자를 누르면 열립니다</p>
     <div className="sphere-menu-button"><MenuButton onClick={() => setMenuOpen(true)} /></div>
     <button type="button" className={"sphere-fab sphere-lookback" + (graphOpen ? " on" : "")} aria-pressed={graphOpen}
       onClick={() => setGraphOpen((open) => !open)}>
@@ -293,7 +293,7 @@ export function SphereFrame() {
         </div>}
         {showDetailBody && current && currentId && <main className="detail-pane sphere-detail" ref={modalBody}
           onScroll={(event) => { scrolls.current.set(currentId, event.currentTarget.scrollTop); }}>
-          {Detail ? <Detail key={currentId} item={current} nodeId={currentId} canOpen={hasDetail} /> : <p>아직 볼 수 없는 화면이다</p>}
+          {Detail ? <Detail key={currentId} item={current} nodeId={currentId} canOpen={hasDetail} /> : <p>아직 볼 수 없는 화면입니다</p>}
         </main>}
       </div>
     </aside>

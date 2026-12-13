@@ -616,7 +616,7 @@ def test_lines_that_cannot_be_told_apart_or_found(session, notes, client, monkey
     session.commit()
     fix, = review.fixes_of(session, target, only_open=True)
     response = client.post(f"/api/fixes/{fix.id}/apply", json={"value": "かんがん"})
-    assert response.status_code == 409 and "가릴 수 없다" in response.json()["message"]
+    assert response.status_code == 409 and "가릴 수 없습니다" in response.json()["message"]
     session.expire_all()
     assert (fix.status, target.reading, target.needs_review) == ("대기", "かんあん", True)
 

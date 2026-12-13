@@ -14,7 +14,7 @@ function ExampleItem({ example }: { example: WordExample }) {
     {example.korean && <p className="example-korean">{example.korean}</p>}
     {example.unsure && <p className="example-unsure">
       <span className="small-tag">확신하지 못한 예문</span>
-      이 단어의 읽기나 뜻이 틀려 보이거나, 문장이 맞는지 자신이 없다
+      이 단어의 읽기나 뜻이 틀려 보이거나, 문장이 맞는지 자신이 없습니다
     </p>}
   </div>;
 }

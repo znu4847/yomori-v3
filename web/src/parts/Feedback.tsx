@@ -3,7 +3,7 @@ import { useReadOnly } from "../state/readOnly";
 import { JapaneseText } from "./JapaneseText";
 
 function messageOf(error: Error) {
-  return error instanceof ApiError ? error.message : "불러오지 못했다";
+  return error instanceof ApiError ? error.message : "불러오지 못했습니다";
 }
 
 export function QueryError({ error, retry, missing }: {

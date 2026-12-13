@@ -218,7 +218,7 @@ export function TrailPane({ narrow = false }: { narrow?: boolean }) {
     {confirm && <div className="overlay confirm-overlay">
       <button type="button" className="scrim" aria-label="취소" onClick={() => setConfirm(false)} />
       <section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="clear-trail-title">
-        <h2 id="clear-trail-title">지나온 길을 모두 지운다</h2>
+        <h2 id="clear-trail-title">지나온 길을 모두 지우시겠습니까?</h2>
         <div>
           <button type="button" onClick={() => setConfirm(false)}>취소</button>
           <button type="button" className="delete-confirm" onClick={() => {

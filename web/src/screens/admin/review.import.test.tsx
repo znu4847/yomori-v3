@@ -31,7 +31,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("리뷰: 지난 초안", () => {
   it("형식을 고를 때 초안이 지났다(404)고 하면 물음을 닫고, 입력은 남긴 채 다시 실행하게 한다", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/format")
-      ? json(404, { code: "not_found", message: "그런 초안이 없거나 지났다. 노트를 다시 넣는다" })
+      ? json(404, { code: "not_found", message: "그런 초안이 없거나 지났습니다. 노트를 다시 넣어야 합니다" })
       : json(200, { status: "ask", draft: "d1", probabilities: null })));
     const it = sender(pasted());
     await it.run.run();

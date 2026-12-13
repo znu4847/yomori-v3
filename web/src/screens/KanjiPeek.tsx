@@ -52,7 +52,7 @@ export function PeekBody({ char, data, error, retry }: {
     <KanjiTile char={char} hasReview={data?.needs_review} />
     <div className="kanji-peek-info">
       {error
-        ? <QueryError error={error} retry={retry} missing="없는 한자다" />
+        ? <QueryError error={error} retry={retry} missing="없는 한자입니다" />
         : data && <>
           <div className="kanji-title">
             {meaning && <p className="kanji-meaning">{meaning}</p>}

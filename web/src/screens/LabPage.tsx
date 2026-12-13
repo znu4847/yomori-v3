@@ -15,7 +15,7 @@ import {
 import "../styles/agent.css";
 
 function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "하지 못했다";
+  return error instanceof ApiError ? error.message : "하지 못했습니다";
 }
 
 export function LabLayout({ compare, judge, back = "/" }: { compare: ReactNode; judge: ReactNode; back?: string }) {
@@ -26,7 +26,7 @@ export function LabLayout({ compare, judge, back = "/" }: { compare: ReactNode; 
     </header>
     <main className="agent-body">
       <section className="agent-section"><h2>비교</h2>
-        <p className="agent-hint">넣기는 <code>tools/experiment lab new</code>로 시작한다. 넣기마다 서버가 따로 뜨고 여기에 모인다</p>
+        <p className="agent-hint">넣기는 <code>tools/experiment lab new</code>로 시작합니다. 넣기마다 서버가 따로 뜨고 여기에 모입니다</p>
         {compare}
       </section>
       <section className="agent-section"><h2>판정</h2>{judge}</section>
@@ -42,14 +42,14 @@ export function LabTable({ data, showHidden = false, onToggleHidden }:
   const hidden = hiddenPeers(data.peers);
   const down = downPeers(data.peers.filter((peer) => showHidden || !peer.hidden));
   const toggle = hidden > 0 && <p className="agent-hint">
-    확인용으로 숨긴 서버 {hidden}개{showHidden ? "가 보인다" : ""}
+    확인용으로 숨긴 서버 {hidden}개{showHidden ? "가 보입니다" : ""}
     {onToggleHidden && <button type="button" className="agent-hint-button" aria-pressed={showHidden}
       onClick={onToggleHidden}>{showHidden ? "감추기" : "보이기"}</button>}
   </p>;
-  if (rows.length === 0) return <>{toggle}<p className="agent-empty">피어가 없다. 피어 파일을 본다</p></>;
+  if (rows.length === 0) return <>{toggle}<p className="agent-empty">피어가 없습니다. 피어 파일을 확인해야 합니다</p></>;
   return <>
     {toggle}
-    {down > 0 && <p className="agent-hint" role="status">꺼진 서버 {down}개. 켜면 다시 보인다</p>}
+    {down > 0 && <p className="agent-hint" role="status">꺼진 서버 {down}개. 켜면 다시 보입니다</p>}
     <div className="agent-table-scroll">
       <table className="agent-table">
         <thead><tr>{LAB_COLUMNS.map(({ key, label, title }) =>
@@ -80,14 +80,14 @@ function JudgeSection({ runs }: { runs: LabRun[] }) {
   const judge = useLabJudge();
   const [pending, setPending] = useState<Pending>(null);
 
-  if (key === null || value === null) return <p className="agent-empty">판정할 넣기가 없다</p>;
+  if (key === null || value === null) return <p className="agent-empty">판정할 넣기가 없습니다</p>;
   return <div className="agent-judge">
     <select className="agent-picker" aria-label="판정할 넣기" value={value}
       onChange={(event) => { judge.reset(); setChosen(event.target.value); }}>
       {runs.map((run) => <option key={runKey(run)} value={runKey(run)}>
         {labRunLabel(run, (counts.get(run.peer) ?? 0) > 1)}</option>)}
     </select>
-    {sample.error ? <QueryError error={sample.error} retry={() => void sample.refetch()} missing="그런 넣기가 없다" />
+    {sample.error ? <QueryError error={sample.error} retry={() => void sample.refetch()} missing="그런 넣기가 없습니다" />
       : sample.data ? <SampleList sample={sample.data} pending={pending}
           error={judge.error ? messageOf(judge.error) : null}
           onJudge={(target, targetId, verdict) => {

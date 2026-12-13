@@ -272,7 +272,7 @@ def test_confirm_clears_only_review_flag(session, client):
 
 @pytest.mark.parametrize("method,suffix", [("GET", ""), ("POST", "/confirm")])
 def test_errors_have_api_shape(client, method, suffix):
-    for path, message in (("/api/kanji/明", "그런 한자가 없다"), ("/api/words/1", "그런 단어가 없다")):
+    for path, message in (("/api/kanji/明", "그런 한자가 없습니다"), ("/api/words/1", "그런 단어가 없습니다")):
         response = client.request(method, path + suffix)
         assert response.status_code == 404
         assert response.json() == {"code": "not_found", "message": message}

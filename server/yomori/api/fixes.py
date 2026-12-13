@@ -55,7 +55,7 @@ def open_fixes(session: Session, target: Word | Kanji) -> list[dict[str, Any]]:
 
 def find(session: Session, fix_id: int) -> Fix | JSONResponse:
     fix = session.get(Fix, fix_id)
-    return fix if fix is not None else error(404, "not_found", "그런 후보가 없다")
+    return fix if fix is not None else error(404, "not_found", "그런 후보가 없습니다")
 
 
 @router.get("/fixes")
@@ -88,7 +88,7 @@ def apply_fix(id: int, session: DatabaseSession, body: AnyBody = None):
     if isinstance(fix, JSONResponse):
         return fix
     if not isinstance(body, dict):
-        return error(400, "invalid", "받는 것은 객체다")
+        return error(400, "invalid", "객체를 보내야 합니다")
     try:
         result = notefix.apply_fix(session, fix, body.get("value"), get_settings(), utc_now())
     except notefix.Invalid as exc:
@@ -110,7 +110,7 @@ def confirm_fix(id: int, session: DatabaseSession):
     if isinstance(fix, JSONResponse):
         return fix
     if fix.status == "고침":
-        return error(409, "conflict", "이미 고친 후보다")
+        return error(409, "conflict", "이미 고친 후보입니다")
     target = fix.target
     if fix.status == review.OPEN:
         review.confirm(session, fix)

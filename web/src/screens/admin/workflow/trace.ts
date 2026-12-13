@@ -190,8 +190,8 @@ export function fullValue(value: unknown): string {
 }
 
 // 호출과 결과에 붙은 서버의 말.
-// 결과: 서버에 닿지 않은 호출(MCP 층이 인자를 받지 않음)이면 "서버에 이 호출의 기록이 없다"이고, 그때 글은 Hermes가 받은 것(대개 오류)이다.
-// 호출: Hermes의 기록과 잇지 못해 서버의 기록만으로 붙인 호출이면 "Hermes의 기록에서 이 호출을 찾지 못했다"이다.
+// 결과: 서버에 닿지 않은 호출(MCP 층이 인자를 받지 않음)이면 "서버에 이 호출의 기록이 없습니다"이고, 그때 글은 Hermes가 받은 것(대개 오류)이다.
+// 호출: Hermes의 기록과 잇지 못해 서버의 기록만으로 붙인 호출이면 "Hermes의 기록에서 이 호출을 찾지 못했습니다"이다.
 export function eventNote(event: TaskEvent | null) {
   return (event?.type === "result" || event?.type === "call") && event.message ? event.message : null;
 }

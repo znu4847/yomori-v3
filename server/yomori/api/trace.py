@@ -26,7 +26,7 @@ def error(status: int, code: str, message: str) -> JSONResponse:
 @router.get("/imports/{id}/tasks", response_model=None)
 def import_tasks(id: int, session: Annotated[Session, Depends(get_session)]) -> Any:
     if session.get(Run, id) is None:
-        return error(404, "not_found", "그런 넣기가 없다")
+        return error(404, "not_found", "그런 넣기가 없습니다")
     return {"items": trace.run_tasks(session, id, utc_now())}
 
 

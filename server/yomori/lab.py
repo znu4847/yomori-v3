@@ -107,7 +107,7 @@ def call(method: str, url: str, body: Any = None, timeout: float = PROXY_TIMEOUT
             try:
                 return error.code, json.load(error)
             except ValueError:
-                return error.code, {"code": "peer_error", "message": f"피어가 {error.code}로 답했다"}
+                return error.code, {"code": "peer_error", "message": f"피어가 {error.code}로 답했습니다"}
     except (OSError, ValueError) as error:
         raise PeerDown(str(error)) from error
 
@@ -118,10 +118,10 @@ def peer_runs(peer: Peer) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     try:
         status, body = call("GET", f"{peer.url}/api/experiment/runs", timeout=LIST_TIMEOUT)
     except PeerDown as error:
-        return {**head, "state": DOWN, "message": f"닿지 않는다: {error}"}, []
+        return {**head, "state": DOWN, "message": f"닿지 않습니다: {error}"}, []
     runs = body.get("runs") if status == 200 and isinstance(body, dict) else None
     if not isinstance(runs, list):
-        return {**head, "state": DOWN, "message": f"넣기 목록을 받지 못했다({status})"}, []
+        return {**head, "state": DOWN, "message": f"넣기 목록을 받지 못했습니다({status})"}, []
     rows = [{**run, "peer": peer.id, "peer_label": peer.label, "port": peer.port, "hidden": peer.hidden}
             for run in runs if isinstance(run, dict)]
     return {**head, "state": UP, "message": None}, rows
