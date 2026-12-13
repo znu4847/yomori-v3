@@ -97,11 +97,11 @@ class Flow:
     def finish(self, state: str | None, cookie_state: str | None, code: str | None) -> tuple[str, str | None]:
         """돌아온 요청을 확인하고 (Google의 `sub`, 확인된 이메일 또는 None)을 돌려준다. 이메일은 저장하지 않는다."""
         if not state or not code or not cookie_state or not secrets.compare_digest(state.encode(), cookie_state.encode()):
-            raise LoginFailed("state가 맞지 않는다")
+            raise LoginFailed("state가 맞지 않습니다")
         with self.lock:
             pending = self.pending.pop(state, None)
         if pending is None or time.time() - pending.created > PENDING_SECONDS:
-            raise LoginFailed("로그인을 다시 시작한다")
+            raise LoginFailed("로그인을 다시 시작해 주십시오")
         answer = self.exchange(self.client, code, pending.verifier)
         claims = id_claims(answer.get("id_token"))
         check_claims(claims, self.client.client_id, pending.nonce, time.time())
@@ -111,26 +111,26 @@ class Flow:
 
 def id_claims(token: object) -> dict:
     if not isinstance(token, str) or token.count(".") != 2:
-        raise LoginFailed("ID 토큰이 없다")
+        raise LoginFailed("ID 토큰이 없습니다")
     payload = token.split(".")[1]
     try:
         return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
     except ValueError as exc:
-        raise LoginFailed("ID 토큰을 읽지 못했다") from exc
+        raise LoginFailed("ID 토큰을 읽지 못했습니다") from exc
 
 
 def check_claims(claims: dict, client_id: str, nonce: str, now: float) -> None:
     if claims.get("iss") not in ISSUERS:
-        raise LoginFailed("발급자가 Google이 아니다")
+        raise LoginFailed("발급자가 Google이 아닙니다")
     audience = claims.get("aud")
     if audience != client_id and not (isinstance(audience, list) and client_id in audience):
-        raise LoginFailed("다른 클라이언트의 토큰이다")
+        raise LoginFailed("다른 클라이언트의 토큰입니다")
     if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] < now:
-        raise LoginFailed("토큰이 만료되었다")
+        raise LoginFailed("토큰이 만료되었습니다")
     if not isinstance(claims.get("nonce"), str) or not secrets.compare_digest(claims["nonce"].encode(), nonce.encode()):
-        raise LoginFailed("nonce가 맞지 않는다")
+        raise LoginFailed("nonce가 맞지 않습니다")
     if not isinstance(claims.get("sub"), str) or not claims["sub"]:
-        raise LoginFailed("sub가 없다")
+        raise LoginFailed("sub가 없습니다")
 
 
 def exchange_code(client: Client, code: str, verifier: str) -> dict:
@@ -144,4 +144,4 @@ def exchange_code(client: Client, code: str, verifier: str) -> dict:
             return json.loads(response.read())
     except Exception as exc:
         # 응답에는 비밀이 없지만 오류의 글은 남기지 않는다
-        raise LoginFailed("Google의 토큰 주소에서 받지 못했다") from exc
+        raise LoginFailed("Google의 토큰 주소에서 받지 못했습니다") from exc

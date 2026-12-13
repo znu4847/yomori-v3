@@ -95,7 +95,8 @@ export type Probabilities = { vocab: number; expression: number; kanji_card: num
 export type Ask = { status: "ask"; draft: string; probabilities: Probabilities | null };
 export type Submitted = Queued | Ask;
 
-export type NoteInput = { kind: "file"; file: File } | { kind: "paste"; text: string };
+// 붙여넣은 글. name이 있으면(고른 샘플의 파일 이름) 그 이름의 파일로 보내 넣기 목록에 이름이 보이게 한다
+export type NoteInput = { kind: "file"; file: File } | { kind: "paste"; text: string; name?: string };
 
 export const importListKey = ["imports", "list"] as const;
 export const workflowKey = (id: number) => ["imports", "workflow", id] as const;
@@ -138,6 +139,7 @@ export function useWorkflow(id: number) {
 export function submitNote(input: NoteInput, mode: ImportMode, requestKey?: string): Promise<Submitted> {
   const body = new FormData();
   if (input.kind === "file") body.append("file", input.file);
+  else if (input.name) body.append("file", new File([input.text], input.name, { type: "text/markdown" }));
   else body.append("text", input.text);
   body.append("mode", mode);
   if (requestKey) body.append("request_key", requestKey);

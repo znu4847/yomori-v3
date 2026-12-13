@@ -442,8 +442,8 @@ describe("완료 로그", () => {
     expect($(".wf-summary")?.textContent).toBe("결과 요약고칠 후보 1개넣은 단어 –예문 18개관련어 –");
     expect($(".wf-head .wf-meta")?.textContent).toBe("한자 카드카드 에이전트gpt-5.6-luna19분 전 시작19분38만 토큰");
     // 방식은 서버의 이름표로 적고, 한 줄 설명은 머리 아래와 마우스를 올린 때에 있다
-    expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다");
-    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "카드 에이전트")?.title).toContain("에이전트 하나가 맡는다");
+    expect($(".wf-mode-about")?.textContent).toBe("카드 에이전트 · 책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다");
+    expect(($$(".wf-head .wf-meta li") as HTMLElement[]).find((li) => li.textContent === "카드 에이전트")?.title).toContain("에이전트 하나가 맡습니다");
     // 데스크톱은 요약이 단계 줄(B는 에이전트가 한 일)의 자리에 들고, 확대하면 돌아온다. 토큰 줄은 늘 있다
     expect($(".wf-work")).toBeNull();
     expect($(".wf-tokens")).not.toBeNull();

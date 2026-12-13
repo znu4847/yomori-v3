@@ -30,10 +30,10 @@ describe("데모 / 내 단어장", () => {
     expect(html).not.toContain("연습 노트");
   });
 
-  it("내 단어장에 있으면 연습 노트를 고를 수 있다", () => {
+  it("내 단어장에 있어도 메뉴에 연습 노트는 없다(샘플은 새로 넣기에서 고른다)", () => {
     const html = renderEntries({ space: "mine", has_mine: true, start: true });
     expect(html).toMatch(/aria-current="true"[^>]*>.*내 단어장/);
-    expect(html).toContain("연습 노트");
+    expect(html).not.toContain("연습 노트");
     expect(html).not.toContain("처음이면 안내");
   });
 

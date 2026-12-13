@@ -134,6 +134,8 @@ class Instances:
             "YOMORI_HOST": "127.0.0.1", "YOMORI_PORT": str(port),
             "YOMORI_NOTE_MAX_BYTES": str(s.note_max_bytes),
         })
+        if s.format_threshold is not None:
+            env["YOMORI_FORMAT_THRESHOLD"] = str(s.format_threshold)
         if admin:
             # 관리자의 단어장은 개인용과 같은 기본 한도다(관문의 하루 몫에서 빠진다)
             env.update({"YOMORI_TOKEN_LIMIT": str(s.daily_tokens), "YOMORI_TOKEN_PAUSE_AT": str(s.daily_tokens)})
@@ -150,6 +152,9 @@ class Instances:
             })
         if s.web_dir is not None:
             env["YOMORI_WEB_DIR"] = str(s.web_dir)
+        # `YOMORI_*`는 위에서 빠지므로 관문의 단가표(넣기 화면의 가격)를 따로 넘긴다. 형식 판별 기준은 위에서 넘겼다
+        if s.prices_file is not None and s.prices_file.is_file():
+            env["YOMORI_PRICES"] = str(s.prices_file)
         return env
 
     def worker_env(self, instance: Instance) -> dict[str, str]:
@@ -163,9 +168,11 @@ class Instances:
             # 작업꾼이 Hermes를 부르는 임시 폴더를 사용자 폴더 안에 둔다. Hermes 세션의 cwd로 누구의 것인지 안다(맨 위 띠의 가격)
             "TMPDIR": str(instance.folder / "tmp"),
         })
-        # Hermes 응답 스트림의 유휴 기준(작업꾼이 Hermes에 넘긴다). `YOMORI_*`는 위에서 빠지므로 이것만 넘긴다
-        if os.environ.get("YOMORI_HERMES_STREAM_IDLE"):
-            env["YOMORI_HERMES_STREAM_IDLE"] = os.environ["YOMORI_HERMES_STREAM_IDLE"]
+        # Hermes 응답 스트림의 유휴 기준(작업꾼이 Hermes에 넘긴다)과, `YOMORI_*`는 위에서 빠지므로 이 둘만 넘긴다.
+        # 운영자가 관문에 정한 작업꾼의 luna 자리 모델(명세 "v3 개요" 공개 실습: gpt-6-luna). terra 자리(`YOMORI_HERMES_HEAVY_MODEL`)는 넘기지 않는다
+        for name in ("YOMORI_HERMES_STREAM_IDLE", "YOMORI_HERMES_MODEL"):
+            if os.environ.get(name):
+                env[name] = os.environ[name]
         return env
 
     # 토큰
@@ -530,6 +537,9 @@ class Instances:
             # 작업꾼이 쓸 MCP 등록(공용 프로필). 자리가 날 때만 더한다. 되지 않으면 붙이지 않고 다음에 다시 해 본다
             if not self.registry.ensure(instance.port):
                 continue
+            # 막 더한 등록은 Hermes 데몬이 도구를 실을 때까지 기다린다(그 전의 작업은 도구 없이 돌아 실패한다)
+            if not self.registry.ready(instance.port):
+                continue
             with self.lock:
                 if self.running_workers() >= self.settings.max_workers:
                     break
@@ -635,13 +645,17 @@ def hermes_state_databases() -> list[Path]:
 
 
 def read_prices(path: Path | None) -> dict[str, dict[str, float]]:
-    """정가 단가표. 없거나 읽지 못하면 빈 표(가격을 모른다)."""
+    """정가 단가표. 없거나 읽지 못하면 빈 표(가격을 모른다). 인스턴스 서버의 단가표(`YOMORI_PRICES`, 모델이
+    `models` 밑에 있다)와 같은 파일을 읽는다. 모델이 맨 위에 있는 예전 모양도 읽는다."""
     if path is None or not path.is_file():
         return {}
     try:
         table = json.loads(path.read_text(encoding="utf-8"))
-        return {str(model): {key: float(value) for key, value in unit.items()}
-                for model, unit in table.items() if isinstance(unit, dict) and "input" in unit and "output" in unit}
+        if isinstance(table.get("models"), dict):
+            table = table["models"]
+        return {str(model): {key: float(value) for key, value in unit.items() if type(value) in (int, float)}
+                for model, unit in table.items()
+                if not str(model).startswith("_") and isinstance(unit, dict) and "input" in unit and "output" in unit}
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
 

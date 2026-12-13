@@ -42,8 +42,8 @@ describe("리뷰: 지난 초안", () => {
     expect(canRun(form)).toBe(true);
     const markup = html(form);
     expect(markup).toContain(">다시 실행<");
-    expect(markup).toContain("다시 실행해 주세요");
-    expect(markup).not.toContain("이 노트를 무엇으로 읽을까요");
+    expect(markup).toContain("다시 실행해 주십시오");
+    expect(markup).not.toContain("이 노트를 무엇으로 읽을지 골라 주십시오");
     // 같은 형식을 다시 골라도 지난 초안으로 보내지 않는다
     await it.run.choose("vocab");
     expect(it.form().phase).toEqual({ kind: "error", message: DRAFT_GONE });

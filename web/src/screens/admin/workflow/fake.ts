@@ -8,17 +8,17 @@ import type {
 
 // 서버의 방식 이름표(`GET /api/modes`). C는 없는 것으로 둔다(코드 그대로 보이는지 본다)
 export const FAKE_MODES: ModeInfo[] = [
-  { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부른다. 모델은 도구 없이 답만 낸다" },
-  { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답한다" },
-  { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡는다. 차례와 도구는 에이전트가 정한다" },
+  { code: "v2", name: "단계별 · 도구 없음", about: "코드가 정한 단계마다 모델을 한 번씩 부릅니다. 모델은 도구 없이 답만 냅니다" },
+  { code: "A", name: "단계별 · 사전 찾기", about: "단계는 같고, 모델이 사전과 단어장을 찾아보며 답합니다" },
+  { code: "B", name: "카드 에이전트", about: "책에서 옮긴 한자 카드 한 장을 에이전트 하나가 맡습니다. 차례와 도구는 에이전트가 정합니다" },
 ];
 
 // 서버 이름표 전체(`server/yomori/values.py`의 MODE_NAMES와 같다). 에이전트와 워크플로를 고르는 화면의 시험이 쓴다
 export const SERVER_MODES: ModeInfo[] = [
   ...FAKE_MODES,
-  { code: "C", name: "단어 에이전트", about: "단어장에 없는 한자는 한자마다 에이전트가 도구로 조사하고, 단어는 몇 개씩 묶어 에이전트가 검사, 관련어, 예문을 맡는다. 차례와 도구는 에이전트가 정한다" },
-  { code: "agent", name: "에이전트", about: "jev가 가린 형식으로 워크플로가 정해진다. 한자 카드는 카드 에이전트, 어휘와 표현은 단어 에이전트로 간다" },
-  { code: "agent_waiting", name: "에이전트(형식 대기)", about: "형식을 고르면 워크플로가 정해진다" },
+  { code: "C", name: "단어 에이전트", about: "단어장에 없는 한자는 한자마다 에이전트가 도구로 조사하고, 단어는 몇 개씩 묶어 에이전트가 검사, 관련어, 예문을 맡습니다. 차례와 도구는 에이전트가 정합니다" },
+  { code: "agent", name: "에이전트", about: "jev가 가린 형식으로 워크플로가 정해집니다. 한자 카드는 카드 에이전트, 어휘와 표현은 단어 에이전트로 갑니다" },
+  { code: "agent_waiting", name: "에이전트(형식 대기)", about: "형식을 고르면 워크플로가 정해집니다" },
 ];
 export const serverModes = () => new Map(SERVER_MODES.map((item) => [item.code, item]));
 

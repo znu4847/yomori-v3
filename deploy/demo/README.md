@@ -30,9 +30,9 @@ YOMORI_GW_SHARED_DATABASES=<개인용 단어장>:<실험실 단어장들>  # 하
 YOMORI_GW_START=1                                   # 내 단어장(0이면 메뉴에 "준비 중")
 YOMORI_GW_MCP_REGISTER=1
 YOMORI_GW_SEED=<시드 단어장>/yomori.sqlite3
-YOMORI_GW_PRACTICE_NOTES=<연습 노트 폴더>
+YOMORI_GW_PRACTICE_NOTES=<테스터 샘플 노트 폴더>
 YOMORI_GW_PRACTICE_GUIDE=<안내 문서>
-YOMORI_GW_PRACTICE_FIRST=<먼저 넣을 노트 이름>
+YOMORI_GW_PRACTICE_FIRST=<샘플 목록의 맨 앞 노트 이름>
 ```
 
 가격 단가표는 `~/.config/yomori/prices.json`(`docs/login.md`의 "맨 위 띠"). 저장소 사본(작업 트리가 아닌 고정된 곳)의 `server/`에서:
