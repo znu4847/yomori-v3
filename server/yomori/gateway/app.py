@@ -48,8 +48,11 @@ USAGE_BAR = (
     "function f(n){return n>=1e6?(n/1e6).toFixed(1).replace(/\\.0$/,'')+'M':n>=1e3?Math.round(n/1e3)+'k':String(n)}"
     "function load(){fetch('/gw/usage',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(u){"
     "var price=u.price_usd==null?'\u2014':'$'+u.price_usd.toFixed(2)+(u.estimate?' (어림)':'');"
-    "el.textContent='모든 방문자가 오늘 함께 쓴 양 '+f(u.users_today)+' / '+f(u.users_daily)+' 토큰 \u00b7 정가 '+price"
-    "+(u.free?' \u00b7 무료 몫':'')+' \u00b7 '+u.resets_at+'에 다시 채워짐'+(u.waiting?' \u00b7 오늘 몫을 다 써서 기다리는 중':'')"
+    "var used=f(u.users_today)+' / '+f(u.users_daily)+' 토큰',wait=u.waiting?' \u00b7 오늘 몫을 다 써서 기다리는 중':'';"
+    "el.textContent='모든 방문자가 오늘 함께 쓴 양 '+used+' \u00b7 정가 '+price"
+    "+(u.free?' \u00b7 무료 몫':'')+' \u00b7 '+u.resets_at+'에 다시 채워짐'+wait;"
+    # 좁은 화면에서 넘치면 짧게 적는다
+    "if(el.scrollWidth>el.clientWidth)el.textContent='모든 방문자 오늘 '+used+' \u00b7 '+price+' \u00b7 '+u.resets_at+' 채움'+(u.waiting?' \u00b7 기다리는 중':'')"
     "}).catch(function(){})}load();setInterval(load,30000)})();</script>"
 )
 STATE_COOKIE = "yomori_gw_state"
